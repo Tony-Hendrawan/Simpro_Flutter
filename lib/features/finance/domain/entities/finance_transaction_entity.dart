@@ -6,6 +6,7 @@ class FinanceTransactionEntity {
   final double amount;
   final String date;
   final String type; // 'income', 'expense'
+  final String source; // 'manual', 'system', etc.
 
   const FinanceTransactionEntity({
     required this.id,
@@ -15,5 +16,6 @@ class FinanceTransactionEntity {
     required this.amount,
     required this.date,
     required this.type,
+    this.source = 'manual',
   });
 }

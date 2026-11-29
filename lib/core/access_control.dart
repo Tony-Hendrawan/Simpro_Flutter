@@ -1,73 +1,159 @@
 import 'package:flutter/material.dart';
 
-import '../features/authentication/data/data_sources/authentication_local_data_source_impl.dart';
-import '../features/authentication/data/repositories/authentication_repository_impl.dart';
-import '../features/authentication/domain/entities/authentication.dart';
+import 'di/app_services.dart';
+import '../../features/authentication/domain/entities/authentication.dart';
 
+/// Konstanta seluruh izin sistem sesuai Laravel `RoleAndPermissionSeeder`.
 class AppPermissions {
   static const dashboardView = 'dashboard.view';
+  static const dashboardActivities = 'dashboard.activities';
+
   static const clientsView = 'clients.view';
+  static const clientsCreate = 'clients.create';
+  static const clientsEdit = 'clients.edit';
+  static const clientsDelete = 'clients.delete';
+
   static const projectsView = 'projects.view';
+  static const projectsCreate = 'projects.create';
+  static const projectsEdit = 'projects.edit';
+  static const projectsDelete = 'projects.delete';
+
   static const progressView = 'progress.view';
+  static const progressCreate = 'progress.create';
+
   static const materialsView = 'materials.view';
+  static const materialsCreate = 'materials.create';
+  static const materialsEdit = 'materials.edit';
+
   static const materialRequestsView = 'material_requests.view';
+  static const materialRequestsCreate = 'material_requests.create';
+
   static const equipmentsView = 'equipments.view';
+  static const equipmentsCreate = 'equipments.create';
+  static const equipmentsEdit = 'equipments.edit';
+
   static const financeView = 'finance.view';
+  static const financeCreate = 'finance.create';
+
   static const documentsView = 'documents.view';
+  static const documentsCreate = 'documents.create';
+  static const documentsDelete = 'documents.delete';
+
   static const reportsView = 'reports.view';
   static const reportsExport = 'reports.export';
+
   static const usersView = 'users.view';
+  static const usersCreate = 'users.create';
+  static const usersEdit = 'users.edit';
+  static const usersManagePermissions = 'users.manage_permissions';
+
   static const siteSurveysView = 'site-surveys.view';
+  static const siteSurveysCreate = 'site-surveys.create';
   static const siteSurveysApprove = 'site-surveys.approve';
+
   static const settingsView = 'settings.view';
 }
 
 class AccessControl {
-  static const _allPermissions = {
-    AppPermissions.dashboardView,
-    AppPermissions.clientsView,
-    AppPermissions.projectsView,
-    AppPermissions.progressView,
-    AppPermissions.materialsView,
-    AppPermissions.materialRequestsView,
-    AppPermissions.equipmentsView,
-    AppPermissions.financeView,
-    AppPermissions.documentsView,
-    AppPermissions.reportsView,
-    AppPermissions.reportsExport,
-    AppPermissions.usersView,
-    AppPermissions.siteSurveysView,
-    AppPermissions.siteSurveysApprove,
-    AppPermissions.settingsView,
-  };
+  /// Cek izin aktif dari user API (`permissions[]` dinamis + bypass Owner).
+  static bool canPermission(String permission) {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUser;
+    if (user == null) return false;
+    return user.can(permission);
+  }
 
+  /// Mendukung pengecekan dengan objek [Authentication] maupun `String? role` lama.
+  /// Bila [roleOrUser] berupa String dan sesi API aktif ada, izin diambil dari `permissions[]` real user.
+  static bool can(Object? roleOrUser, String permission) {
+    if (roleOrUser is Authentication) {
+      return roleOrUser.can(permission);
+    }
+    if (AppServices.isInitialized) {
+      final liveUser = AppServices.instance.currentUser;
+      if (liveUser != null) {
+        return liveUser.can(permission);
+      }
+    }
+    if (roleOrUser is String && roleOrUser.trim().isNotEmpty) {
+      return rolePermissions[roleOrUser.toLowerCase()]?.contains(permission) ??
+          false;
+    }
+    return false;
+  }
+
+  static bool get isOwner {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUser;
+    if (user == null) return false;
+    return user.isOwner || user.role.toLowerCase() == 'owner';
+  }
+
+  static Future<Authentication?> currentUser() async {
+    if (!AppServices.isInitialized) return null;
+    final cached = AppServices.instance.currentUser;
+    if (cached != null) return cached;
+    return AppServices.instance.authRepository.getCurrentUser();
+  }
+
+  /// Fallback peran statis hanya bila sesi belum ter-hydrate saat pengujian terisolasi.
   static const Map<String, Set<String>> rolePermissions = {
-    'owner': _allPermissions,
-    'admin': _allPermissions,
+    'owner': {
+      AppPermissions.dashboardView,
+      AppPermissions.dashboardActivities,
+      AppPermissions.clientsView,
+      AppPermissions.projectsView,
+      AppPermissions.progressView,
+      AppPermissions.progressCreate,
+      AppPermissions.materialsView,
+      AppPermissions.materialRequestsView,
+      AppPermissions.equipmentsView,
+      AppPermissions.financeView,
+      AppPermissions.documentsView,
+      AppPermissions.reportsView,
+      AppPermissions.reportsExport,
+      AppPermissions.usersView,
+      AppPermissions.usersManagePermissions,
+      AppPermissions.siteSurveysView,
+      AppPermissions.siteSurveysApprove,
+      AppPermissions.settingsView,
+    },
+    'admin': {
+      AppPermissions.dashboardView,
+      AppPermissions.dashboardActivities,
+      AppPermissions.clientsView,
+      AppPermissions.projectsView,
+      AppPermissions.progressView,
+      AppPermissions.materialsView,
+      AppPermissions.materialRequestsView,
+      AppPermissions.equipmentsView,
+      AppPermissions.financeView,
+      AppPermissions.documentsView,
+      AppPermissions.reportsView,
+      AppPermissions.reportsExport,
+      AppPermissions.usersView,
+      AppPermissions.usersManagePermissions,
+      AppPermissions.siteSurveysView,
+      AppPermissions.siteSurveysApprove,
+      AppPermissions.settingsView,
+    },
     'pengawas': {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
       AppPermissions.progressView,
+      AppPermissions.progressCreate,
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsCreate,
       AppPermissions.equipmentsView,
       AppPermissions.documentsView,
       AppPermissions.reportsView,
       AppPermissions.siteSurveysView,
+      AppPermissions.siteSurveysCreate,
     },
     'logistik': {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
-      AppPermissions.materialsView,
-      AppPermissions.materialRequestsView,
-      AppPermissions.equipmentsView,
-      AppPermissions.documentsView,
-      AppPermissions.reportsView,
-    },
-    'pelaksana': {
-      AppPermissions.dashboardView,
-      AppPermissions.projectsView,
-      AppPermissions.progressView,
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
       AppPermissions.equipmentsView,
@@ -79,61 +165,100 @@ class AccessControl {
       AppPermissions.projectsView,
       AppPermissions.materialRequestsView,
       AppPermissions.financeView,
+      AppPermissions.financeCreate,
       AppPermissions.documentsView,
       AppPermissions.reportsView,
       AppPermissions.reportsExport,
     },
   };
-
-  static bool can(String? role, String permission) {
-    return rolePermissions[role?.toLowerCase()]?.contains(permission) ?? false;
-  }
-
-  static Future<Authentication?> currentUser() {
-    return const AuthenticationRepositoryImpl(
-      localDataSource: AuthenticationLocalDataSourceImpl(),
-    ).getCurrentUser();
-  }
 }
 
 class PermissionGuard extends StatelessWidget {
-  final String permission;
+  final String? permission;
   final Widget child;
 
   const PermissionGuard({
-    required this.permission,
+    this.permission,
     required this.child,
     super.key,
   });
 
+  bool _isAllowed(Authentication user) {
+    final perm = permission;
+    return perm == null || user.can(perm);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AppServices.isInitialized) {
+      return _buildDeniedScaffold();
+    }
+
+    return ValueListenableBuilder<Authentication?>(
+      valueListenable: AppServices.instance.currentUserNotifier,
+      builder: (context, liveUser, _) {
+        if (liveUser != null) {
+          return _isAllowed(liveUser) ? child : _buildDeniedScaffold();
+        }
+        return _AsyncPermissionGate(
+          permission: permission,
+          deniedBuilder: _buildDeniedScaffold,
+          child: child,
+        );
+      },
+    );
+  }
+
+  Scaffold _buildDeniedScaffold() {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Akses Ditolak')),
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Anda tidak memiliki izin untuk mengakses fitur ini.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AsyncPermissionGate extends StatefulWidget {
+  final String? permission;
+  final Widget Function() deniedBuilder;
+  final Widget child;
+
+  const _AsyncPermissionGate({
+    required this.permission,
+    required this.deniedBuilder,
+    required this.child,
+  });
+
+  @override
+  State<_AsyncPermissionGate> createState() => _AsyncPermissionGateState();
+}
+
+class _AsyncPermissionGateState extends State<_AsyncPermissionGate> {
+  late final Future<Authentication?> _future = AccessControl.currentUser();
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Authentication?>(
-      future: AccessControl.currentUser(),
+      future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
-
         final user = snapshot.data;
-        if (user != null && AccessControl.can(user.role, permission)) {
-          return child;
+        final perm = widget.permission;
+        if (user != null && (perm == null || user.can(perm))) {
+          return widget.child;
         }
-
-        return Scaffold(
-          appBar: AppBar(title: const Text('Akses Ditolak')),
-          body: const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Anda tidak memiliki izin untuk mengakses fitur ini.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        );
+        return widget.deniedBuilder();
       },
     );
   }

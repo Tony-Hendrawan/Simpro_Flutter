@@ -10,4 +10,8 @@ class GetDashboardUseCase {
   Future<Either<String, DashboardSummary>> call() async {
     return repository.getDashboardSummary();
   }
+
+  Future<DashboardSummary?> readCached() async {
+    return repository.getCachedDashboardSummary();
+  }
 }

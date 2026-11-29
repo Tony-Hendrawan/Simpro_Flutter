@@ -1,22 +1,42 @@
+class SurveyDocumentItem {
+  final String fileName;
+  final String fileType;
+  final String fileUrl;
+
+  const SurveyDocumentItem({
+    required this.fileName,
+    required this.fileType,
+    required this.fileUrl,
+  });
+
+  factory SurveyDocumentItem.fromJson(Map<String, dynamic> json) {
+    return SurveyDocumentItem(
+      fileName: json['file_name']?.toString() ?? 'lampiran',
+      fileType: json['file_type']?.toString() ?? 'document',
+      fileUrl: json['file_url']?.toString() ?? '',
+    );
+  }
+}
+
 class SurveyEntity {
   final int id;
-  final String surveyCode;
+  final int? projectId;
   final String projectName;
   final String surveyorName;
   final String surveyDate;
-  final String landCondition; // 'Datar', 'Bergelombang', 'Miring/Berbukit'
-  final String status; // 'pending', 'review', 'approved', 'rejected'
+  final String landCondition;
+  final String status; // 'draft', 'pending', 'review', 'approved', 'rejected'
   final String notes;
-  final double? areaSize; // Satuan: m2
-  final double? elevation; // Satuan: m
-  final String?
-  soilType; // Jenis Tanah: Tanah Lempung/Liat, Tanah Keras/Padas, dll.
-  final String? contour; // Kontur: Datar, Bergelombang, Miring/Berbukit
-  final String? accessibility; // Akses Jalan Menuju Lokasi
+  final double? areaSize;
+  final double? elevation;
+  final String? soilType;
+  final String? contour;
+  final String? accessibility;
+  final List<SurveyDocumentItem> documents;
 
   const SurveyEntity({
     required this.id,
-    required this.surveyCode,
+    this.projectId,
     required this.projectName,
     required this.surveyorName,
     required this.surveyDate,
@@ -28,5 +48,6 @@ class SurveyEntity {
     this.soilType,
     this.contour,
     this.accessibility,
+    this.documents = const [],
   });
 }

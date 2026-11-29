@@ -19,26 +19,53 @@ migrate_working_dir/
 .idea/
 
 # The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# VS Code which you may wish to be included in version control.
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.fvm/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
 .pub-cache/
 .pub/
 /build/
+**/build/
 /coverage/
+
+# Auto-generated platform plugin registrants & ephemeral builds
+**/generated_plugin_registrant.cc
+**/generated_plugin_registrant.h
+**/generated_plugins.cmake
+**/GeneratedPluginRegistrant.*
+/linux/flutter/ephemeral/
+/windows/flutter/ephemeral/
+/macos/Flutter/ephemeral/
+/ios/Flutter/ephemeral/
+
+# Android & Gradle local build caches
+/android/build/
+/android/.gradle/
+/android/.kotlin/
+/android/app/.cxx/
+/android/local.properties
+*.apk
+*.aab
 
 # Environment variables / secrets
 .env
 .env.*
 !.env.example
+env.*.json
+
+# Android signing keystore (Play Store)
+/android/key.properties
+*.jks
+*.keystore
+*.p12
 
 # Symbolication related
 app.*.symbols

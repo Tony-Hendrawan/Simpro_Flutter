@@ -1,110 +1,207 @@
 import 'package:flutter/material.dart';
-import 'features/authentication/presentation/pages/authentication_page.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
 import 'core/access_control.dart';
+import 'core/di/app_services.dart';
+import 'core/ui/app_components.dart';
+import 'features/authentication/presentation/pages/authentication_page.dart';
 import 'features/clients/presentation/pages/clients_page.dart';
 import 'features/dashboard/presentation/pages/dashboard_page.dart';
 import 'features/documents/presentation/pages/documents_page.dart';
 import 'features/equipments/presentation/pages/equipments_page.dart';
 import 'features/finance/presentation/pages/finance_page.dart';
+import 'features/invoices/presentation/pages/invoices_page.dart';
 import 'features/material_requests/presentation/pages/material_requests_page.dart';
 import 'features/materials/presentation/pages/materials_page.dart';
 import 'features/profile/presentation/pages/profile_page.dart';
-import 'features/progress/presentation/pages/progress_report_page.dart';
 import 'features/progress/presentation/pages/progress_history_page.dart';
+import 'features/progress/presentation/pages/progress_report_page.dart';
 import 'features/projects/presentation/pages/projects_page.dart';
 import 'features/reports/presentation/pages/reports_export_page.dart';
-import 'features/reports/presentation/pages/statistics_page.dart';
 import 'features/settings/presentation/pages/system_settings_page.dart';
 import 'features/surveys/presentation/pages/survey_approvals_page.dart';
 import 'features/surveys/presentation/pages/surveys_page.dart';
 import 'features/users/presentation/pages/users_management_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const SimproApp());
+  await initializeDateFormatting('id_ID');
+  var hasSession = false;
+  try {
+    final services = await AppServices.init();
+    hasSession = services.currentUser != null;
+  } catch (e, st) {
+    debugPrint('Inisialisasi layanan gagal: $e\n$st');
+  }
+
+  runApp(SimproApp(initialRoute: hasSession ? DashboardPage.routeName : AuthenticationPage.routeName));
 }
 
 class SimproApp extends StatelessWidget {
-  const SimproApp({super.key});
+  final String initialRoute;
+
+  const SimproApp({
+    super.key,
+    this.initialRoute = AuthenticationPage.routeName,
+  });
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'SIMPRO',
       debugShowCheckedModeBanner: false,
+      navigatorKey: AppServices.isInitialized
+          ? AppServices.instance.navigatorKey
+          : null,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1D4ED8)),
-        fontFamily: 'Inter',
+        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary),
+        scaffoldBackgroundColor: AppColors.background,
+        fontFamily: 'PlusJakartaSans',
+        textTheme: ThemeData.light().textTheme.apply(
+          fontFamily: 'PlusJakartaSans',
+          bodyColor: AppColors.ink,
+          displayColor: AppColors.ink,
+        ),
       ),
-      initialRoute: AuthenticationPage.routeName,
-      routes: {
-        AuthenticationPage.routeName: (_) => const AuthenticationPage(),
-        DashboardPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.dashboardView,
-          child: DashboardPage(),
-        ),
-        StatisticsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.reportsView,
-          child: StatisticsPage(),
-        ),
-        ProfilePage.routeName: (_) => const ProfilePage(),
-        SystemSettingsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.settingsView,
-          child: SystemSettingsPage(),
-        ),
-        ClientsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.clientsView,
-          child: ClientsPage(),
-        ),
-        SurveysPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.siteSurveysView,
-          child: SurveysPage(),
-        ),
-        SurveyApprovalsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.siteSurveysApprove,
-          child: SurveyApprovalsPage(),
-        ),
-        ProjectsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.projectsView,
-          child: ProjectsPage(),
-        ),
-        ProgressReportPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.progressView,
-          child: ProgressReportPage(),
-        ),
-        ProgressHistoryPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.progressView,
-          child: ProgressHistoryPage(),
-        ),
-        MaterialsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.materialsView,
-          child: MaterialsPage(),
-        ),
-        MaterialRequestsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.materialRequestsView,
-          child: MaterialRequestsPage(),
-        ),
-        EquipmentsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.equipmentsView,
-          child: EquipmentsPage(),
-        ),
-        FinancePage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.financeView,
-          child: FinancePage(),
-        ),
-        DocumentsPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.documentsView,
-          child: DocumentsPage(),
-        ),
-        ReportsExportPage.routeName: (_) => const PermissionGuard(
-          permission: AppPermissions.reportsExport,
-          child: ReportsExportPage(),
-        ),
-        UsersManagementPage.routeName: (_) => PermissionGuard(
-          permission: AppPermissions.usersView,
-          child: UsersManagementPage(),
-        ),
+      initialRoute: initialRoute,
+      onGenerateRoute: _onGenerateRoute,
+    );
+  }
+
+  static Route<dynamic> _onGenerateRoute(RouteSettings settings) {
+    final routes = <String, WidgetBuilder>{
+      '/': (_) => const AuthenticationPage(),
+      AuthenticationPage.routeName: (_) => const AuthenticationPage(),
+      '/login': (_) => const AuthenticationPage(),
+      DashboardPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.dashboardView,
+            child: DashboardPage(),
+          ),
+      ProfilePage.routeName: (_) => const PermissionGuard(
+            child: ProfilePage(),
+          ),
+      SystemSettingsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.settingsView,
+            child: SystemSettingsPage(),
+          ),
+      ClientsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.clientsView,
+            child: ClientsPage(),
+          ),
+      SurveysPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.siteSurveysView,
+            child: SurveysPage(),
+          ),
+      SurveyApprovalsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.siteSurveysApprove,
+            child: SurveyApprovalsPage(),
+          ),
+      ProjectsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.projectsView,
+            child: ProjectsPage(),
+          ),
+      ProgressReportPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.progressView,
+            child: ProgressReportPage(),
+          ),
+      ProgressHistoryPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.progressView,
+            child: ProgressHistoryPage(),
+          ),
+      MaterialsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.materialsView,
+            child: MaterialsPage(),
+          ),
+      MaterialRequestsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.materialRequestsView,
+            child: MaterialRequestsPage(),
+          ),
+      EquipmentsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.equipmentsView,
+            child: EquipmentsPage(),
+          ),
+      FinancePage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.financeView,
+            child: FinancePage(),
+          ),
+      InvoicesPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.financeView,
+            child: InvoicesPage(),
+          ),
+      DocumentsPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.documentsView,
+            child: DocumentsPage(),
+          ),
+      ReportsExportPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.reportsExport,
+            child: ReportsExportPage(),
+          ),
+      UsersManagementPage.routeName: (_) => PermissionGuard(
+            permission: AppPermissions.usersView,
+            child: UsersManagementPage(),
+          ),
+    };
+
+    final builder =
+        routes[settings.name] ?? routes[AuthenticationPage.routeName]!;
+
+    return buildSlideRoute<dynamic>(builder, settings: settings);
+  }
+
+  /// Transisi berpasangan Slide-In & Slide-Out halus untuk seluruh perpindahan halaman.
+  static PageRouteBuilder<T> buildSlideRoute<T>(
+    WidgetBuilder builder, {
+    RouteSettings? settings,
+  }) {
+    return PageRouteBuilder<T>(
+      settings: settings,
+      transitionDuration: const Duration(milliseconds: 340),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final inCurve = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        final outCurve = CurvedAnimation(
+          parent: secondaryAnimation,
+          curve: Curves.easeInOutCubic,
+          reverseCurve: Curves.easeInOutCubic,
+        );
+
+        final slideIn = Tween<Offset>(
+          begin: const Offset(0.28, 0),
+          end: Offset.zero,
+        ).animate(inCurve);
+        final fadeIn = CurvedAnimation(
+          parent: animation,
+          curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
+        );
+
+        final slideOut = Tween<Offset>(
+          begin: Offset.zero,
+          end: const Offset(-0.18, 0),
+        ).animate(outCurve);
+        final fadeOut = Tween<double>(
+          begin: 1.0,
+          end: 0.90,
+        ).animate(outCurve);
+
+        return SlideTransition(
+          position: slideOut,
+          child: FadeTransition(
+            opacity: fadeOut,
+            child: FadeTransition(
+              opacity: fadeIn,
+              child: SlideTransition(
+                position: slideIn,
+                child: child,
+              ),
+            ),
+          ),
+        );
       },
     );
   }

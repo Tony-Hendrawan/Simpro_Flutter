@@ -1,88 +1,33 @@
+import '../../../../core/ui/app_formatters.dart';
 import '../../domain/entities/user_account_entity.dart';
 
 class UserAccountModel extends UserAccountEntity {
+  final String roleLabel;
+  final bool isOwner;
+  final bool canManagePermissions;
+
   const UserAccountModel({
     required super.id,
     required super.name,
     required super.username,
     required super.role,
-    required super.email,
-    required super.status,
+    this.roleLabel = '',
+    this.isOwner = false,
+    this.canManagePermissions = false,
     required super.joinDate,
   });
 
-  static List<UserAccountModel> get mockUsers => [
-        UserAccountModel(
-          id: 1,
-          name: 'Owner',
-          username: 'owner',
-          role: 'owner',
-          email: 'owner@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 2,
-          name: 'Admin Sistem',
-          username: 'admin',
-          role: 'admin',
-          email: 'admin@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 3,
-          name: 'Administrasi',
-          username: 'administrasi',
-          role: 'administrasi',
-          email: 'administrasi@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 4,
-          name: 'Konsultan Teknik',
-          username: 'konsultan',
-          role: 'konsultan',
-          email: 'konsultan@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 5,
-          name: 'Pengawas Lapangan',
-          username: 'pengawas',
-          role: 'pengawas',
-          email: 'pengawas@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 6,
-          name: 'Logistik',
-          username: 'logistik',
-          role: 'logistik',
-          email: 'logistik@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 7,
-          name: 'Marketing',
-          username: 'marketing',
-          role: 'marketing',
-          email: 'marketing@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-        UserAccountModel(
-          id: 8,
-          name: 'Keuangan',
-          username: 'keuangan',
-          role: 'keuangan',
-          email: 'keuangan@arthamasgraha.com',
-          status: 'aktif',
-          joinDate: '16/11/2026',
-        ),
-      ];
+  factory UserAccountModel.fromJson(Map<String, dynamic> json) {
+    final role = json['role'] as String? ?? '';
+    return UserAccountModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name'] as String? ?? '-',
+      username: json['username'] as String? ?? '-',
+      role: role,
+      roleLabel: json['role_label'] as String? ?? role.toUpperCase(),
+      isOwner: json['is_owner'] as bool? ?? false,
+      canManagePermissions: json['can_manage_permissions'] as bool? ?? false,
+      joinDate: AppFormatters.dateShort(json['created_at'] as String?),
+    );
+  }
 }

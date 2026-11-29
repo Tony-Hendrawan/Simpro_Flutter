@@ -4,14 +4,32 @@ class Authentication {
   final String username;
   final String email;
   final String role;
+  final String roleLabel;
+  final bool isOwner;
+  final bool canManagePermissions;
+  final List<String> roles;
+  final List<String> permissions;
   final String token;
 
   const Authentication({
     required this.id,
     required this.name,
     required this.username,
-    required this.email,
+    this.email = '',
     required this.role,
+    this.roleLabel = '',
+    this.isOwner = false,
+    this.canManagePermissions = false,
+    this.roles = const [],
+    this.permissions = const [],
     required this.token,
   });
+
+  bool can(String permission) {
+    if (isOwner || role.toLowerCase() == 'owner') return true;
+    return permissions.contains(permission);
+  }
+
+  String get displayRole =>
+      roleLabel.isNotEmpty ? roleLabel : role.toUpperCase();
 }

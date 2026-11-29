@@ -1,0 +1,6 @@
+# Salin file ini menjadi android/key.properties saat akan membangun APK/AAB rilis Play Store.
+# JANGAN pernah commit file key.properties atau file .jks/.keystore ke Git.
+storePassword=GANTI_DENGAN_PASSWORD_KEYSTORE
+keyPassword=GANTI_DENGAN_PASSWORD_KEY
+keyAlias=simpro
+storeFile=../simpro-release.jks

@@ -18,11 +18,15 @@ class DashboardLoading extends DashboardState {
 
 class DashboardSuccess extends DashboardState {
   final DashboardSummary summary;
+  final bool isRefreshing;
 
-  const DashboardSuccess(this.summary);
+  const DashboardSuccess(
+    this.summary, {
+    this.isRefreshing = false,
+  });
 
   @override
-  List<Object?> get props => [summary];
+  List<Object?> get props => [summary, isRefreshing];
 }
 
 class DashboardFailure extends DashboardState {
