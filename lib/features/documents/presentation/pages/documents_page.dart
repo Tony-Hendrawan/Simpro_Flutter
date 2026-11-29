@@ -1,9 +1,18 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/access_control.dart';
-import '../../../../core/widgets/summary_widgets.dart';
-import '../../../authentication/domain/entities/authentication.dart';
+import '../../../../core/di/app_services.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_formatters.dart';
 import '../../../projects/data/models/project_model.dart';
+import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/models/document_model.dart';
 import '../../domain/entities/document_entity.dart';
 
@@ -16,1511 +25,1074 @@ class DocumentsPage extends StatefulWidget {
   State<DocumentsPage> createState() => _DocumentsPageState();
 }
 
-class _DocumentsPageState extends State<DocumentsPage> {
-  final List<DocumentEntity> _documents = List.from(DocumentModel.mockDocuments);
-  final TextEditingController _searchController = TextEditingController();
+class _DocumentsPageState extends State<DocumentsPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabCtrl;
+  final _projectsRepo = ProjectsRepository();
+  final _searchCtrl = TextEditingController();
 
+  List<DocumentEntity> _documents = const [];
   String _selectedCategory = 'semua';
-  int? _selectedProjectId;
-  int _activeTab = 0; // 0: Dokumen Aktif, 1: Arsip Dokumen
-  Authentication? _currentUser;
+  bool _loading = true;
+  bool _fromCache = false;
+  String? _error;
+
+  static const _categories = [
+    ('semua', 'Semua'),
+    ('legal', 'Legalitas'),
+    ('kontrak', 'Kontrak SPK'),
+    ('gambar_kerja', 'Gambar DED'),
+    ('rab', 'RAB'),
+    ('laporan', 'Laporan'),
+    ('lainnya', 'Lainnya'),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _loadCurrentUser();
-  }
-
-  Future<void> _loadCurrentUser() async {
-    final user = await AccessControl.currentUser();
-    if (mounted) setState(() => _currentUser = user);
-  }
-
-  bool get _canDelete {
-    final role = _currentUser?.role?.toLowerCase();
-    return role == 'owner' || role == 'admin';
+    _tabCtrl = TabController(length: 2, vsync: this);
+    _tabCtrl.addListener(() {
+      if (!_tabCtrl.indexIsChanging) _load();
+    });
+    _load();
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _tabCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
-  final List<Map<String, dynamic>> _categoryFilters = const [
-    {'key': 'semua', 'label': 'Semua Dokumen', 'icon': Icons.folder_copy_outlined},
-    {'key': 'legal', 'label': 'Legalitas & Perizinan', 'icon': Icons.gavel_rounded},
-    {'key': 'kontrak', 'label': 'Kontrak Kerja (SPK)', 'icon': Icons.assignment_outlined},
-    {'key': 'gambar_kerja', 'label': 'Gambar Kerja (DED)', 'icon': Icons.architecture_rounded},
-    {'key': 'rab', 'label': 'RAB & Estimasi', 'icon': Icons.table_chart_outlined},
-    {'key': 'laporan', 'label': 'Laporan Proyek', 'icon': Icons.description_outlined},
-    {'key': 'lainnya', 'label': 'Dokumen Lainnya', 'icon': Icons.more_horiz_rounded},
-  ];
+  Future<void> _load() async {
+    if (!AppServices.isInitialized) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Layanan aplikasi belum siap.';
+        _loading = false;
+      });
+      return;
+    }
+    final tab = _tabCtrl.index == 1 ? 'archived' : 'active';
+    final cacheKey = 'documents.list.$tab';
+    final services = AppServices.instance;
 
-  List<DocumentEntity> get _filteredDocuments {
-    final baseList = _documents
-        .where((d) => _activeTab == 0 ? !d.isArchived : d.isArchived)
-        .toList();
-    final q = _searchController.text.trim().toLowerCase();
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
 
-    return baseList.where((d) {
-      final matchesCat = _selectedCategory == 'semua' ||
-          d.category.toLowerCase() == _selectedCategory.toLowerCase();
-      final matchesProject = _selectedProjectId == null ||
-          d.projectId == _selectedProjectId;
-      final matchesSearch = q.isEmpty ||
-          d.name.toLowerCase().contains(q) ||
-          d.projectName.toLowerCase().contains(q) ||
-          (d.projectCode ?? '').toLowerCase().contains(q);
-      return matchesCat && matchesProject && matchesSearch;
+    try {
+      final res = await services.apiClient.get(
+        '/documents',
+        query: {
+          'tab': tab,
+          if (_selectedCategory != 'semua') 'category': _selectedCategory,
+          if (_searchCtrl.text.trim().isNotEmpty)
+            'search': _searchCtrl.text.trim(),
+          'per_page': 40,
+        },
+      );
+      if (_selectedCategory == 'semua' && _searchCtrl.text.trim().isEmpty) {
+        await services.db.writeCache(cacheKey, res.dataList);
+      }
+      final list = _parseList(res.dataList);
+      if (!mounted) return;
+      setState(() {
+        _documents = list;
+        _fromCache = false;
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (e.isRetryable) {
+        final cached = await services.db.readCacheList(cacheKey);
+        if (cached != null && mounted) {
+          setState(() {
+            _documents = _parseList(cached);
+            _fromCache = true;
+            _loading = false;
+          });
+          return;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  List<DocumentEntity> _parseList(List<dynamic> raw) {
+    return raw.whereType<Map>().map((item) {
+      final m = Map<String, dynamic>.from(item);
+      final proj = m['project'] is Map
+          ? Map<String, dynamic>.from(m['project'] as Map)
+          : null;
+      final downloadUrl = m['download_url']?.toString();
+      return DocumentModel(
+        id: (m['id'] as num?)?.toInt() ?? 0,
+        name: m['name']?.toString() ?? '-',
+        category: m['category']?.toString() ?? 'lainnya',
+        projectName: proj?['name']?.toString() ?? '-',
+        projectId: (m['project_id'] as num?)?.toInt(),
+        size: m['size']?.toString() ?? '-',
+        uploadedBy: m['uploaded_by']?.toString() ?? '-',
+        isArchived: m['is_archived'] == true,
+        createdAt: DateTime.tryParse('${m['created_at'] ?? ''}'),
+        googleDriveUrl: m['google_drive_url']?.toString(),
+        hasSystemFile: m['has_system_file'] is bool
+            ? m['has_system_file'] as bool
+            : ((downloadUrl ?? '').trim().isNotEmpty),
+        filePath: downloadUrl,
+      );
     }).toList();
   }
 
-  String _formatDate(DateTime? dt) {
-    if (dt == null) return '16/11/2026';
-    final d = dt.day.toString().padLeft(2, '0');
-    final m = dt.month.toString().padLeft(2, '0');
-    final y = dt.year.toString();
-    return '$d/$m/$y';
-  }
-
-  Map<String, dynamic> _getFileMeta(String fileName) {
-    final lower = fileName.toLowerCase();
-    if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) {
-      return {
-        'icon': Icons.table_chart_rounded,
-        'color': const Color(0xFF059669),
-        'bg': const Color(0xFFECFDF5),
-      };
-    } else if (lower.endsWith('.pdf')) {
-      return {
-        'icon': Icons.picture_as_pdf_rounded,
-        'color': const Color(0xFFE11D48),
-        'bg': const Color(0xFFFFF1F2),
-      };
-    } else if (lower.endsWith('.dwg') || lower.endsWith('.dxf')) {
-      return {
-        'icon': Icons.architecture_rounded,
-        'color': const Color(0xFF0284C7),
-        'bg': const Color(0xFFF0F9FF),
-      };
-    } else if (lower.endsWith('.doc') || lower.endsWith('.docx')) {
-      return {
-        'icon': Icons.description_rounded,
-        'color': const Color(0xFF2563EB),
-        'bg': const Color(0xFFEFF6FF),
-      };
-    } else if (lower.endsWith('.zip') || lower.endsWith('.rar')) {
-      return {
-        'icon': Icons.folder_zip_rounded,
-        'color': const Color(0xFFD97706),
-        'bg': const Color(0xFFFFFBEB),
-      };
+  Future<void> _openUploadSheet() async {
+    List<ProjectModel> projects = const [];
+    try {
+      projects = (await _projectsRepo.fetchProjects()).projects;
+    } catch (_) {
+      projects = (await _projectsRepo.readCached())?.projects ?? const [];
     }
-    return {
-      'icon': Icons.insert_drive_file_rounded,
-      'color': const Color(0xFF64748B),
-      'bg': const Color(0xFFF8FAFC),
-    };
+    if (!mounted) return;
+    if (projects.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Belum ada proyek terdaftar. Buat proyek dahulu sebelum mengunggah dokumen.',
+          ),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _UploadDocumentSheet(
+        projects: projects,
+        categories: _categories.where((c) => c.$1 != 'semua').toList(),
+        decoBuilder: _deco,
+      ),
+    );
+    if (ok == true && mounted) unawaited(_load());
   }
 
-  Map<String, dynamic> _getCategoryMeta(String cat) {
+  String _inferExtension(DocumentEntity doc) {
+    final nameDot = doc.name.lastIndexOf('.');
+    if (nameDot >= 0 && nameDot < doc.name.length - 1) {
+      return doc.name.substring(nameDot + 1);
+    }
+    final path = doc.filePath ?? '';
+    final pathDot = path.lastIndexOf('.');
+    if (pathDot >= 0 && pathDot < path.length - 1) {
+      final candidate = path.substring(pathDot + 1).split('?').first;
+      if (RegExp(r'^[A-Za-z0-9]{1,8}$').hasMatch(candidate)) return candidate;
+    }
+    return 'pdf';
+  }
+
+  Future<void> _copyDriveLink(DocumentEntity doc) async {
+    final driveUrl = (doc.googleDriveUrl ?? '').trim();
+    if (driveUrl.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: driveUrl));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Tautan Google Drive disalin ke clipboard.',
+        ),
+        backgroundColor: AppColors.success,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _download(DocumentEntity doc) async {
+    if (!AppServices.isInitialized) return;
+    final url = (doc.filePath ?? '').trim();
+    if (!doc.hasSystemFile || url.isEmpty) {
+      if ((doc.googleDriveUrl ?? '').trim().isNotEmpty) {
+        await _copyDriveLink(doc);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Berkas dokumen tidak tersedia di server.'),
+            backgroundColor: AppColors.warning,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+    try {
+      final safeName = sanitizeDownloadFilename(
+        doc.name,
+        fallbackExtension: _inferExtension(doc),
+      );
+      final savedLocation = await AppServices.instance.media.downloadToFile(
+        url,
+        filename: safeName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Tersimpan: $savedLocation'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+      );
+    }
+  }
+
+  Future<void> _toggleArchive(DocumentEntity doc) async {
+    if (!AppServices.isInitialized) return;
+    try {
+      final action = doc.isArchived ? 'restore' : 'archive';
+      final res = await AppServices.instance.apiClient.patch(
+        '/documents/${doc.id}/$action',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      unawaited(_load());
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteDocument(DocumentEntity doc) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Hapus Dokumen?',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Dokumen "${doc.name}" akan dihapus permanen.',
+          style: const TextStyle(fontSize: 13, color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted || !AppServices.isInitialized) return;
+
+    try {
+      final res = await AppServices.instance.apiClient.delete(
+        '/documents/${doc.id}',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      unawaited(_load());
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  ({IconData icon, Color color, String label}) _categoryVisual(String cat) {
     switch (cat.toLowerCase()) {
       case 'legal':
-      case 'legalitas':
-        return {
-          'label': 'Legalitas & Perizinan',
-          'color': const Color(0xFF4338CA),
-          'bg': const Color(0xFFEEF2FF),
-          'border': const Color(0xFFC7D2FE),
-        };
+        return (
+          icon: Icons.gavel_rounded,
+          color: const Color(0xFF7C3AED),
+          label: 'Legalitas',
+        );
       case 'kontrak':
-        return {
-          'label': 'Kontrak Kerja (SPK)',
-          'color': const Color(0xFF1D4ED8),
-          'bg': const Color(0xFFEFF6FF),
-          'border': const Color(0xFFBFDBFE),
-        };
+        return (
+          icon: Icons.handshake_rounded,
+          color: AppColors.primary,
+          label: 'Kontrak SPK',
+        );
       case 'gambar_kerja':
-      case 'gambar':
-        return {
-          'label': 'Gambar Kerja (DED)',
-          'color': const Color(0xFF0284C7),
-          'bg': const Color(0xFFF0F9FF),
-          'border': const Color(0xFFBAE6FD),
-        };
+        return (
+          icon: Icons.architecture_rounded,
+          color: const Color(0xFF0284C7),
+          label: 'Gambar DED',
+        );
       case 'rab':
-        return {
-          'label': 'RAB & Estimasi',
-          'color': const Color(0xFF059669),
-          'bg': const Color(0xFFECFDF5),
-          'border': const Color(0xFFA7F3D0),
-        };
+        return (
+          icon: Icons.calculate_rounded,
+          color: AppColors.success,
+          label: 'RAB',
+        );
       case 'laporan':
-        return {
-          'label': 'Laporan Proyek',
-          'color': const Color(0xFFE11D48),
-          'bg': const Color(0xFFFFF1F2),
-          'border': const Color(0xFFFECDD3),
-        };
-      case 'lainnya':
+        return (
+          icon: Icons.summarize_rounded,
+          color: AppColors.warning,
+          label: 'Laporan',
+        );
       default:
-        return {
-          'label': 'Dokumen Lainnya',
-          'color': const Color(0xFF475569),
-          'bg': const Color(0xFFF8FAFC),
-          'border': const Color(0xFFE2E8F0),
-        };
+        return (
+          icon: Icons.insert_drive_file_rounded,
+          color: AppColors.muted,
+          label: 'Dokumen',
+        );
     }
-  }
-
-  int _countByCategory(String catKey) {
-    final activeDocs = _documents.where((d) => !d.isArchived);
-    if (catKey == 'semua') return activeDocs.length;
-    return activeDocs.where((d) => d.category.toLowerCase() == catKey.toLowerCase()).length;
-  }
-
-  // Modal Unggah Dokumen Proyek (Sesuai Versi Web)
-  void _showUploadDialog() {
-    final projects = ProjectModel.mockProjects;
-    int? selectedProjectId = projects.isNotEmpty ? projects.first.id : 1;
-    final nameController = TextEditingController();
-    final driveUrlController = TextEditingController();
-    String category = 'kontrak';
-    String selectedFileName = '';
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header Modal
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.cloud_upload_outlined,
-                            size: 20,
-                            color: Color(0xFF1D4ED8),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: const [
-                            Text(
-                              'Unggah Dokumen Proyek',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Tambahkan berkas digital ke repositori arsip proyek.',
-                              style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B), size: 20),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Pilihan Proyek Terkait
-                const Text(
-                  'Proyek Terkait *',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                ),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<int>(
-                  value: selectedProjectId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  items: projects.map((p) {
-                    final code = p.code.startsWith('PR') ? p.code : 'PR0${p.id}';
-                    return DropdownMenuItem<int>(
-                      value: p.id,
-                      child: Text(
-                        '$code - ${p.name}',
-                        style: const TextStyle(fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) setModalState(() => selectedProjectId = val);
-                  },
-                ),
-                const SizedBox(height: 12),
-
-                // Nama Dokumen & Kategori Dokumen (2 Kolom)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Nama Dokumen *',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                          ),
-                          const SizedBox(height: 6),
-                          TextField(
-                            controller: nameController,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: InputDecoration(
-                              hintText: 'Contoh: SPK_Final_Pekerjaan.pdf',
-                              hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Kategori Dokumen *',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                          ),
-                          const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
-                            value: category,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            items: const [
-                              DropdownMenuItem(value: 'legal', child: Text('Legalitas & Perizinan', style: TextStyle(fontSize: 11))),
-                              DropdownMenuItem(value: 'kontrak', child: Text('Kontrak Kerja (SPK)', style: TextStyle(fontSize: 11))),
-                              DropdownMenuItem(value: 'gambar_kerja', child: Text('Gambar Kerja (DED)', style: TextStyle(fontSize: 11))),
-                              DropdownMenuItem(value: 'rab', child: Text('RAB & Estimasi', style: TextStyle(fontSize: 11))),
-                              DropdownMenuItem(value: 'laporan', child: Text('Laporan Proyek', style: TextStyle(fontSize: 11))),
-                              DropdownMenuItem(value: 'lainnya', child: Text('Dokumen Lainnya', style: TextStyle(fontSize: 11))),
-                            ],
-                            onChanged: (val) {
-                              if (val != null) setModalState(() => category = val);
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                // Pilih Berkas Dokumen Fisik
-                const Text(
-                  'Pilih Berkas Dokumen',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                ),
-                const SizedBox(height: 2),
-                const Text(
-                  'Format: PDF, Word, Excel, DWG, ZIP, atau Gambar (Maks. 25 MB)',
-                  style: TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
-                ),
-                const SizedBox(height: 6),
-                InkWell(
-                  onTap: () {
-                    // Simulasi pemilihan file berkas
-                    final suggestedName = nameController.text.trim().isNotEmpty
-                        ? nameController.text.trim()
-                        : 'Berkas_${category.toUpperCase()}_${DateTime.now().millisecondsSinceEpoch % 1000}.pdf';
-                    setModalState(() {
-                      selectedFileName = suggestedName;
-                      if (nameController.text.trim().isEmpty) {
-                        nameController.text = suggestedName;
-                      }
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: selectedFileName.isNotEmpty ? const Color(0xFF1D4ED8) : const Color(0xFFE2E8F0),
-                        style: BorderStyle.solid,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          selectedFileName.isNotEmpty ? Icons.check_circle_rounded : Icons.attach_file_rounded,
-                          color: selectedFileName.isNotEmpty ? const Color(0xFF059669) : const Color(0xFF64748B),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            selectedFileName.isNotEmpty ? selectedFileName : 'Klik untuk memilih berkas dari perangkat...',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: selectedFileName.isNotEmpty ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
-                              fontWeight: selectedFileName.isNotEmpty ? FontWeight.w600 : FontWeight.normal,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFBFDBFE)),
-                          ),
-                          child: const Text(
-                            'Pilih File',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Tautan Google Drive Manual (Opsional)
-                const Text(
-                  'Atau Tautan Google Drive Manual (Opsional)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: driveUrlController,
-                  style: const TextStyle(fontSize: 12),
-                  decoration: InputDecoration(
-                    hintText: 'https://drive.google.com/file/d/...',
-                    hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                    prefixIcon: const Icon(Icons.link_rounded, size: 18, color: Color(0xFF94A3B8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                // Warning Banner
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFFBEB),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFFDE68A)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFD97706)),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Penting: Pastikan setelan akses tautan Google Drive diatur ke "Siapa saja yang memiliki link" agar dapat diunduh tim.',
-                          style: TextStyle(fontSize: 10, color: Color(0xFF92400E)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // Tombol Aksi Modal
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Batal', style: TextStyle(color: Color(0xFF64748B))),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                      label: const Text('Simpan Dokumen', style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1D4ED8),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () {
-                        if (nameController.text.trim().isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Nama dokumen wajib diisi!'),
-                              backgroundColor: Color(0xFFE11D48),
-                            ),
-                          );
-                          return;
-                        }
-
-                        final selectedProject = projects.firstWhere(
-                          (p) => p.id == selectedProjectId,
-                          orElse: () => projects.first,
-                        );
-                        final pCode = selectedProject.code.startsWith('PR')
-                            ? selectedProject.code
-                            : 'PR0${selectedProject.id}';
-
-                        final uploaderRole = _currentUser?.role != null
-                            ? _currentUser!.role.substring(0, 1).toUpperCase() + _currentUser!.role.substring(1)
-                            : 'Administrasi';
-
-                        setState(() {
-                          _documents.insert(
-                            0,
-                            DocumentEntity(
-                              id: DateTime.now().millisecondsSinceEpoch,
-                              name: nameController.text.trim(),
-                              category: category,
-                              projectId: selectedProject.id,
-                              projectCode: pCode,
-                              projectName: selectedProject.name,
-                              size: selectedFileName.isNotEmpty ? '3.5 MB' : 'Drive Link',
-                              uploadedBy: _currentUser?.name ?? uploaderRole,
-                              createdAt: DateTime.now(),
-                              googleDriveUrl: driveUrlController.text.trim().isNotEmpty
-                                  ? driveUrlController.text.trim()
-                                  : null,
-                            ),
-                          );
-                        });
-
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Dokumen "${nameController.text.trim()}" berhasil ditambahkan!'),
-                            behavior: SnackBarBehavior.floating,
-                            backgroundColor: const Color(0xFF059669),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _confirmDelete(DocumentEntity doc) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Dokumen?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        content: Text(
-          'Dokumen "${doc.name}" akan dihapus dari repositori digital.',
-          style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF64748B))),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE11D48),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              setState(() {
-                _documents.removeWhere((d) => d.id == doc.id);
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Dokumen "${doc.name}" berhasil dihapus.'),
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: const Color(0xFFE11D48),
-                ),
-              );
-            },
-            child: const Text('Hapus', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmArchive(DocumentEntity doc) {
-    final willArchive = !doc.isArchived;
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: willArchive ? const Color(0xFFFFFBEB) : const Color(0xFFECFDF5),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                willArchive ? Icons.inventory_2_outlined : Icons.unarchive_outlined,
-                size: 20,
-                color: willArchive ? const Color(0xFFD97706) : const Color(0xFF059669),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                willArchive ? 'Arsipkan Dokumen?' : 'Pulihkan Dokumen?',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          willArchive
-              ? 'Pindahkan dokumen "${doc.name}" ke arsip? Dokumen tetap tersimpan aman di repositori.'
-              : 'Pulihkan dokumen "${doc.name}" kembali ke daftar Dokumen Aktif?',
-          style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF64748B))),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: willArchive ? const Color(0xFFD97706) : const Color(0xFF059669),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              final idx = _documents.indexWhere((d) => d.id == doc.id);
-              if (idx != -1) {
-                setState(() {
-                  _documents[idx] = doc.copyWith(
-                    isArchived: willArchive,
-                    archivedAt: willArchive ? DateTime.now() : null,
-                  );
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      willArchive
-                          ? 'Dokumen "${doc.name}" berhasil dipindahkan ke tab Arsip.'
-                          : 'Dokumen "${doc.name}" berhasil dipulihkan ke Dokumen Aktif.',
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: willArchive ? const Color(0xFFD97706) : const Color(0xFF059669),
-                  ),
-                );
-              }
-            },
-            child: Text(
-              willArchive ? 'Arsipkan' : 'Pulihkan',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  int get _activeFilterCount {
-    int count = 0;
-    if (_selectedCategory != 'semua') count++;
-    if (_selectedProjectId != null) count++;
-    return count;
-  }
-
-  // Modal Bottom Sheet Filter (Opsi 2: Hemat Ruang)
-  void _showFilterModal() {
-    String tempCategory = _selectedCategory;
-    int? tempProjectId = _selectedProjectId;
-    final projects = ProjectModel.mockProjects;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Header
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.tune_rounded,
-                              size: 18,
-                              color: Color(0xFF1D4ED8),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: const [
-                              Text(
-                                'Filter Dokumen',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0F172A),
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Saring berkas berdasarkan kategori dan proyek.',
-                                style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B), size: 20),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Proyek Terkait
-                  const Text(
-                    'Proyek Terkait',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<int?>(
-                    value: tempProjectId,
-                    isExpanded: true,
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: Color(0xFF64748B)),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                      ),
-                    ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text(
-                          '-- Semua Proyek --',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
-                        ),
-                      ),
-                      ...projects.map((p) {
-                        final code = p.code.startsWith('PR') ? p.code : 'PR0${p.id}';
-                        return DropdownMenuItem<int?>(
-                          value: p.id,
-                          child: Text(
-                            '$code - ${p.name}',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF0F172A)),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      }),
-                    ],
-                    onChanged: (val) {
-                      setModalState(() => tempProjectId = val);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Kategori Dokumen
-                  const Text(
-                    'Kategori Dokumen',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _categoryFilters.map((cat) {
-                      final isSel = tempCategory.toLowerCase() == cat['key'].toString().toLowerCase();
-                      final count = _countByCategory(cat['key'].toString());
-
-                      return InkWell(
-                        onTap: () {
-                          setModalState(() => tempCategory = cat['key'].toString());
-                        },
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: isSel ? const Color(0xFF1D4ED8) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: isSel ? const Color(0xFF1D4ED8) : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                cat['icon'] as IconData,
-                                size: 14,
-                                color: isSel ? Colors.white : const Color(0xFF64748B),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                cat['label'].toString(),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
-                                  color: isSel ? Colors.white : const Color(0xFF334155),
-                                ),
-                              ),
-                              if (count > 0 || cat['key'] == 'semua') ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: isSel ? const Color(0xFF1E3A8A) : const Color(0xFFE2E8F0),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '$count',
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                      color: isSel ? Colors.white : const Color(0xFF475569),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Action Buttons
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            setModalState(() {
-                              tempCategory = 'semua';
-                              tempProjectId = null;
-                            });
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF64748B),
-                            side: const BorderSide(color: Color(0xFFCBD5E1)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          child: const Text('Reset Filter', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            setState(() {
-                              _selectedCategory = tempCategory;
-                              _selectedProjectId = tempProjectId;
-                            });
-                            Navigator.pop(ctx);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1D4ED8),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          child: const Text('Terapkan Filter', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final list = _filteredDocuments;
-    final activeDocs = _documents.where((d) => !d.isArchived).toList();
-    final archivedDocs = _documents.where((d) => d.isArchived).toList();
-
-    final totalActive = activeDocs.length;
-    final totalArchived = archivedDocs.length;
-
-    // Stat metric calculations (Sesuai 4 kartu web)
-    final legalKontrak = activeDocs
-        .where((d) => d.category == 'legal' || d.category == 'kontrak')
-        .length;
-    final gambarDed = activeDocs.where((d) => d.category == 'gambar_kerja').length;
-    final rabLaporan = activeDocs
-        .where((d) => d.category == 'rab' || d.category == 'laporan')
-        .length;
-
-    final projects = ProjectModel.mockProjects;
+    final canCreate =
+        AccessControl.canPermission(AppPermissions.documentsCreate);
+    final canDelete =
+        AccessControl.canPermission(AppPermissions.documentsDelete);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
+          key: const Key('documents_back_button'),
           icon: const Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: Color(0xFF0F172A),
-            size: 20,
+            color: AppColors.ink,
+            size: 19,
           ),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: const Text(
           'Dokumen Proyek',
           style: TextStyle(
             fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: Color(0xFF0F172A),
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
           ),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: const Color(0xFFE2E8F0), height: 1),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.add_circle_rounded,
-              color: Color(0xFF1E3A8A),
-              size: 24,
+          if (canCreate)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: TextButton.icon(
+                key: const Key('documents_upload_button'),
+                onPressed: _openUploadSheet,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  backgroundColor: AppColors.primarySoft,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+                icon: const Icon(Icons.upload_file_rounded, size: 17),
+                label: const Text(
+                  'Unggah',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
             ),
-            tooltip: 'Unggah Dokumen',
-            onPressed: _showUploadDialog,
-          ),
-          const SizedBox(width: 8),
         ],
+        bottom: TabBar(
+          controller: _tabCtrl,
+          labelColor: AppColors.primary,
+          unselectedLabelColor: AppColors.muted,
+          indicatorColor: AppColors.primary,
+          labelStyle: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+          tabs: const [
+            Tab(text: 'Dokumen Aktif'),
+            Tab(text: 'Arsip'),
+          ],
+        ),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Ringkasan Statistik Repositori (Desain Sama Persis Fitur Survei, Validasi & Alat Berat)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Total Dokumen',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '$totalActive',
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Divider(height: 1, color: Color(0xFFE2E8F0)),
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppStatusMetricBox(
-                            label: 'Legal & SPK',
-                            value: legalKontrak,
-                            indicatorColor: const Color(0xFF6366F1), // indigo
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: AppStatusMetricBox(
-                            label: 'Gambar (DED)',
-                            value: gambarDed,
-                            indicatorColor: const Color(0xFF0284C7), // sky
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: AppStatusMetricBox(
-                            label: 'RAB & Laporan',
-                            value: rabLaporan,
-                            indicatorColor: const Color(0xFF059669), // emerald
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+      body: Column(
+        children: [
+          const OfflineSyncBanner(),
+          Expanded(
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFFEEF4FD), AppColors.background],
+                  stops: [0.0, 0.35],
                 ),
               ),
-              const SizedBox(height: 14),
-
-              // Tab Switcher: Dokumen Aktif vs Arsip Dokumen (Sesuai Web)
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                padding: const EdgeInsets.all(4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => setState(() => _activeTab = 0),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _activeTab == 0 ? const Color(0xFF1D4ED8) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.folder_open_rounded,
-                                size: 16,
-                                color: _activeTab == 0 ? Colors.white : const Color(0xFF64748B),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Dokumen Aktif',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: _activeTab == 0 ? Colors.white : const Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: _activeTab == 0
-                                      ? Colors.white.withAlpha(64)
-                                      : const Color(0xFFE2E8F0),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '$totalActive',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: _activeTab == 0 ? Colors.white : const Color(0xFF475569),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => setState(() => _activeTab = 1),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _activeTab == 1 ? const Color(0xFFD97706) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.inventory_2_outlined,
-                                size: 16,
-                                color: _activeTab == 1 ? Colors.white : const Color(0xFF64748B),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Arsip Dokumen',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: _activeTab == 1 ? Colors.white : const Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: _activeTab == 1
-                                      ? Colors.white.withAlpha(64)
-                                      : const Color(0xFFE2E8F0),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '$totalArchived',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: _activeTab == 1 ? Colors.white : const Color(0xFF475569),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Filter & Pencarian (Opsi 2: Search Bar + Tombol Filter Modal Pop-up)
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Baris Utama: Search Bar + Tombol Filter
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            onChanged: (_) => setState(() {}),
-                            style: const TextStyle(fontSize: 12),
-                            decoration: InputDecoration(
-                              hintText: 'Cari nama dokumen atau kode proyek...',
-                              hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                              prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF94A3B8)),
-                              suffixIcon: _searchController.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear_rounded, size: 16),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        setState(() {});
-                                      },
-                                    )
-                                  : null,
-                              filled: true,
-                              fillColor: const Color(0xFFF8FAFC),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-
-                        // Tombol Buka Modal Filter
-                        InkWell(
-                          onTap: _showFilterModal,
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            height: 40,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: _activeFilterCount > 0 ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: _activeFilterCount > 0 ? const Color(0xFF1D4ED8) : const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.tune_rounded,
-                                  size: 17,
-                                  color: _activeFilterCount > 0 ? const Color(0xFF1D4ED8) : const Color(0xFF475569),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Filter',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: _activeFilterCount > 0 ? const Color(0xFF1D4ED8) : const Color(0xFF475569),
-                                  ),
-                                ),
-                                if (_activeFilterCount > 0) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF1D4ED8),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '$_activeFilterCount',
-                                      style: const TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                        height: 1,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Daftar Berkas Dokumen (List Cards Persis Web)
-              if (list.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+              child: RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        _activeTab == 0 ? Icons.folder_open_rounded : Icons.inventory_2_outlined,
-                        size: 44,
-                        color: const Color(0xFFCBD5E1),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        _activeTab == 0 ? 'Tidak Ada Dokumen Aktif' : 'Arsip Dokumen Kosong',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF334155),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _activeTab == 0
-                            ? 'Tidak ada berkas yang sesuai dengan kriteria penyaringan yang dipilih.'
-                            : 'Tidak ada dokumen yang sedang berada di tab arsip.',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ListView.separated(
-                  physics: const NeverScrollableScrollPhysics(),
-                  shrinkWrap: true,
-                  itemCount: list.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final d = list[index];
-                    final fileMeta = _getFileMeta(d.name);
-                    final catMeta = _getCategoryMeta(d.category);
-
-                    return Container(
-                      padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFDCE6F4)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Header: Ikon File & Badge Kategori
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: fileMeta['bg'] as Color,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Icon(
-                                  fileMeta['icon'] as IconData,
-                                  color: fileMeta['color'] as Color,
-                                  size: 19,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  d.name,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF0F172A),
+                          TextField(
+                            controller: _searchCtrl,
+                            onChanged: (_) => setState(() {}),
+                            onSubmitted: (_) => _load(),
+                            decoration:
+                                _deco('Cari nama dokumen atau proyek...').copyWith(
+                              prefixIcon:
+                                  const Icon(Icons.search_rounded, size: 18),
+                              suffixIcon: _searchCtrl.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() {});
+                                        _load();
+                                      },
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: _categories.map((c) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    label: Text(
+                                      c.$2,
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    selected: _selectedCategory == c.$1,
+                                    onSelected: (_) {
+                                      setState(() => _selectedCategory = c.$1);
+                                      _load();
+                                    },
                                   ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_fromCache)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Menampilkan daftar tersimpan (offline)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    if (_loading && _documents.isEmpty)
+                      const AppLoadingSkeleton(itemCount: 4)
+                    else if (_error != null && _documents.isEmpty)
+                      AppErrorCard(message: _error!, onRetry: _load)
+                    else if (_documents.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 34,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFDCE6F4)),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(
+                              Icons.folder_open_rounded,
+                              size: 38,
+                              color: AppColors.subtle,
+                            ),
+                            SizedBox(height: 10),
+                            Text(
+                              'Belum ada dokumen proyek.',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: catMeta['bg'] as Color,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: catMeta['border'] as Color),
-                                ),
-                                child: Text(
-                                  catMeta['label'].toString(),
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: catMeta['color'] as Color,
-                                  ),
-                                ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      ..._documents.map((doc) {
+                        final vis = _categoryVisual(doc.category);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: const Color(0xFFDCE6F4)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x080F172A),
+                                blurRadius: 10,
+                                offset: Offset(0, 3),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-
-                          // Informasi Proyek Terkait & Kode Proyek
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.folder_rounded, size: 14, color: Color(0xFF94A3B8)),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    d.projectName,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF334155),
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (d.projectCode != null) ...[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    d.projectCode!,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontFamily: 'monospace',
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF64748B),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-
-                          // Footer Kartu: Tanggal, Pengunggah, Ukuran & Tombol Aksi
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Icon(Icons.calendar_today_outlined, size: 11, color: Color(0xFF94A3B8)),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          _formatDate(d.createdAt),
-                                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          '• ${d.size}',
-                                          style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
-                                        ),
-                                      ],
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: vis.color.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(11),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Row(
+                                    child: Icon(
+                                      vis.icon,
+                                      size: 20,
+                                      color: vis.color,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(Icons.person_outline_rounded, size: 11, color: Color(0xFF94A3B8)),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            d.uploadedBy,
-                                            style: const TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF475569),
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
+                                        Text(
+                                          doc.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${doc.projectName} · ${doc.size}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.muted,
                                           ),
                                         ),
                                       ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-
-                              // Tombol Unduh (Sesuai Web)
-                              OutlinedButton.icon(
-                                icon: const Icon(Icons.download_rounded, size: 14),
-                                label: const Text('Unduh', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: const Color(0xFF1D4ED8),
-                                  side: const BorderSide(color: Color(0xFFBFDBFE)),
-                                  backgroundColor: const Color(0xFFEFF6FF),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  visualDensity: VisualDensity.compact,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                ),
-                                onPressed: () {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Mengunduh berkas ${d.name}...'),
-                                      behavior: SnackBarBehavior.floating,
-                                      backgroundColor: const Color(0xFF1D4ED8),
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(width: 4),
-
-                              // Tombol Arsipkan / Pulihkan (Sesuai Web)
-                              IconButton(
-                                icon: Icon(
-                                  d.isArchived ? Icons.unarchive_outlined : Icons.inventory_2_outlined,
-                                  size: 17,
-                                  color: d.isArchived ? const Color(0xFF059669) : const Color(0xFF94A3B8),
-                                ),
-                                tooltip: d.isArchived ? 'Pulihkan dari Arsip' : 'Arsipkan Dokumen',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () => _confirmArchive(d),
-                              ),
-
-                              // Tombol Hapus (Hanya untuk Owner / Admin sesuai Web)
-                              if (_canDelete)
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 17,
-                                    color: Color(0xFFE11D48),
                                   ),
-                                  tooltip: 'Hapus Dokumen',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _confirmDelete(d),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    fit: FlexFit.loose,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: vis.color.withValues(alpha: 0.11),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        vis.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: vis.color,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Oleh ${doc.uploadedBy} · ${AppFormatters.dateTimeShort(doc.createdAt)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.subtle,
                                 ),
+                              ),
+                              const SizedBox(height: 10),
+                              const Divider(
+                                height: 1,
+                                color: Color(0xFFF1F5F9),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.end,
+                                children: [
+                                  if (canDelete)
+                                    TextButton(
+                                      onPressed: () => _deleteDocument(doc),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppColors.danger,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        'Hapus',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  if (canCreate)
+                                    TextButton(
+                                      onPressed: () => _toggleArchive(doc),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppColors.muted,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: Text(
+                                        doc.isArchived
+                                            ? 'Pulihkan'
+                                            : 'Arsipkan',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  if (doc.hasSystemFile)
+                                    OutlinedButton.icon(
+                                      onPressed: () => _download(doc),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.primary,
+                                        side: const BorderSide(
+                                          color: Color(0xFFBFDBFE),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.download_outlined,
+                                        size: 15,
+                                      ),
+                                      label: const Text(
+                                        'Unduh',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    )
+                                  else if ((doc.googleDriveUrl ?? '')
+                                      .trim()
+                                      .isNotEmpty)
+                                    OutlinedButton.icon(
+                                      onPressed: () => _copyDriveLink(doc),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.primary,
+                                        side: const BorderSide(
+                                          color: Color(0xFFBFDBFE),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.link_rounded,
+                                        size: 15,
+                                      ),
+                                      label: const Text(
+                                        'Salin Link Drive',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
-                        ],
-                      ),
-                    );
-                  },
+                        );
+                      }),
+                  ],
                 ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _deco(String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(fontSize: 12.5),
+      filled: true,
+      fillColor: AppColors.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+    );
+  }
+}
+
+class _UploadDocumentSheet extends StatefulWidget {
+  final List<ProjectModel> projects;
+  final List<(String, String)> categories;
+  final InputDecoration Function(String) decoBuilder;
+
+  const _UploadDocumentSheet({
+    required this.projects,
+    required this.categories,
+    required this.decoBuilder,
+  });
+
+  @override
+  State<_UploadDocumentSheet> createState() => _UploadDocumentSheetState();
+}
+
+class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _driveCtrl = TextEditingController();
+
+  late int _projectId;
+  String _category = 'laporan';
+  String? _pickedPath;
+  Uint8List? _pickedBytes;
+  String? _pickedName;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _projectId = widget.projects.first.id;
+    if (widget.categories.isNotEmpty) {
+      _category = widget.categories.any((c) => c.$1 == 'laporan')
+          ? 'laporan'
+          : widget.categories.first.$1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _driveCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickFile() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(withData: kIsWeb);
+      if (!mounted) return;
+      if (picked != null && picked.files.isNotEmpty) {
+        final f = picked.files.single;
+        if (f.size > 25 * 1024 * 1024) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Ukuran file melebihi batas maksimal 25 MB.'),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+          return;
+        }
+        final localPath = kIsWeb ? null : f.path;
+        if (localPath != null || f.bytes != null) {
+          setState(() {
+            _pickedPath = localPath;
+            _pickedBytes = f.bytes;
+            _pickedName = f.name;
+            if (_nameCtrl.text.trim().isEmpty) {
+              _nameCtrl.text = f.name;
+            }
+          });
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih berkas: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!AppServices.isInitialized) return;
+    if (!_formKey.currentState!.validate()) return;
+    final hasFile = _pickedPath != null || _pickedBytes != null;
+    final hasDrive = _driveCtrl.text.trim().isNotEmpty;
+    if (!hasFile && !hasDrive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih file dokumen atau isi tautan Google Drive.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await AppServices.instance.apiClient.request(
+        'POST',
+        '/documents',
+        body: {
+          'name': _nameCtrl.text.trim(),
+          'category': _category,
+          'project_id': '$_projectId',
+          if (hasDrive) 'google_drive_url': _driveCtrl.text.trim(),
+        },
+        files: hasFile
+            ? [
+                ApiFile(
+                  field: 'document_file',
+                  path: _pickedPath ?? '',
+                  filename: _pickedName,
+                  bytes: _pickedBytes,
+                ),
+              ]
+            : const [],
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safeProject = safeDropdownValue<int>(
+      _projectId,
+      widget.projects.map((p) => p.id),
+      fallback: widget.projects.first.id,
+    )!;
+    final safeCat = safeDropdownValue<String>(
+      _category,
+      widget.categories.map((c) => c.$1),
+      fallback: widget.categories.first.$1,
+    )!;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 16,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Unggah Dokumen Proyek',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: safeProject,
+                isExpanded: true,
+                decoration: widget.decoBuilder('Proyek'),
+                items: widget.projects
+                    .map(
+                      (p) => DropdownMenuItem<int>(
+                        value: p.id,
+                        child: Text(
+                          '${p.code} — ${p.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _projectId = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: safeCat,
+                isExpanded: true,
+                decoration: widget.decoBuilder('Kategori'),
+                items: widget.categories
+                    .map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c.$1,
+                        child: Text(
+                          c.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _category = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: widget.decoBuilder('Nama Dokumen'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Nama dokumen wajib diisi' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _driveCtrl,
+                decoration: widget.decoBuilder('Tautan Google Drive (opsional)'),
+                validator: (v) {
+                  final val = (v ?? '').trim();
+                  if (val.isNotEmpty) {
+                    final uri = Uri.tryParse(val);
+                    if (uri == null ||
+                        !(uri.isScheme('http') || uri.isScheme('https'))) {
+                      return 'Tautan harus diawali http:// atau https://';
+                    }
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _pickFile,
+                icon: const Icon(Icons.attach_file, size: 16),
+                label: Text(
+                  (_pickedPath == null && _pickedBytes == null)
+                      ? 'Pilih File (maks 25 MB)'
+                      : (_pickedName ?? 'File Dipilih'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                  ),
+                  child: Text(_saving ? 'Menyimpan...' : 'Simpan Dokumen'),
+                ),
+              ),
             ],
           ),
         ),
