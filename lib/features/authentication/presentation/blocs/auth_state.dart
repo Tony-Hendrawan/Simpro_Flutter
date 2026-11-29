@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../domain/entities/auth_error.dart';
 import '../../domain/entities/authentication.dart';
 
 abstract class AuthState extends Equatable {
@@ -26,10 +27,10 @@ class AuthSuccess extends AuthState {
 }
 
 class AuthFailure extends AuthState {
-  final String message;
+  final AuthError error;
 
-  const AuthFailure(this.message);
+  const AuthFailure(this.error);
 
   @override
-  List<Object?> get props => [message];
+  List<Object?> get props => [error];
 }
