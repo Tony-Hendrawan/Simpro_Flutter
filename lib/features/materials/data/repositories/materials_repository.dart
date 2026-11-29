@@ -1,0 +1,289 @@
+import '../../../../core/di/app_services.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../material_requests/data/models/material_request_model.dart';
+import '../models/material_model.dart';
+
+class MaterialsCatalogResult {
+  final List<MaterialModel> materials;
+  final List<String> knownUnits;
+  final Map<String, dynamic> stats;
+  final bool fromCache;
+
+  const MaterialsCatalogResult({
+    required this.materials,
+    this.knownUnits = const [],
+    this.stats = const {},
+    this.fromCache = false,
+  });
+}
+
+class MaterialsRepository {
+  static const _cacheCatalog = 'materials.catalog';
+  static const _cacheProjectItems = 'materials.project_items';
+  static const _cacheTransactions = 'materials.transactions';
+
+  Future<MaterialsCatalogResult> fetchCatalog({
+    String search = '',
+    String stockStatus = '',
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final services = AppServices.instance;
+    final filtered = search.trim().isNotEmpty || stockStatus.trim().isNotEmpty;
+    try {
+      final res = await services.apiClient.get(
+        '/materials',
+        query: {
+          if (search.trim().isNotEmpty) 'search': search.trim(),
+          if (stockStatus.trim().isNotEmpty) 'stock_status': stockStatus,
+          'per_page': 100,
+        },
+      );
+      final items = res.dataList
+          .whereType<Map>()
+          .map((e) => MaterialModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      final meta = res.meta ?? const <String, dynamic>{};
+      final units = (meta['known_units'] as List? ?? const [])
+          .map((e) => '$e')
+          .toList();
+      final stats = meta['stats'] is Map
+          ? Map<String, dynamic>.from(meta['stats'] as Map)
+          : const <String, dynamic>{};
+
+      if (!filtered) {
+        await services.db.writeCache(_cacheCatalog, {
+          'items': res.dataList,
+          'units': units,
+          'stats': stats,
+        });
+      }
+      return MaterialsCatalogResult(
+        materials: items,
+        knownUnits: units,
+        stats: stats,
+      );
+    } on ApiException catch (e) {
+      if (e.isRetryable) {
+        final cached = await services.db.readCacheMap(_cacheCatalog);
+        if (cached != null) {
+          var items = (cached['items'] as List? ?? const [])
+              .whereType<Map>()
+              .map((e) => MaterialModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          if (stockStatus == 'low') {
+            items = items
+                .where((m) => m.stock > 0 && m.stock <= m.minimumStock)
+                .toList();
+          } else if (stockStatus == 'out') {
+            items = items.where((m) => m.stock <= 0).toList();
+          } else if (stockStatus == 'safe') {
+            items = items
+                .where((m) => m.stock > 0 && m.stock > m.minimumStock)
+                .toList();
+          }
+          if (search.trim().isNotEmpty) {
+            final q = search.trim().toLowerCase();
+            items = items
+                .where((m) => m.name.toLowerCase().contains(q))
+                .toList();
+          }
+          return MaterialsCatalogResult(
+            materials: items,
+            knownUnits: (cached['units'] as List? ?? const [])
+                .map((e) => '$e')
+                .toList(),
+            stats: cached['stats'] is Map
+                ? Map<String, dynamic>.from(cached['stats'] as Map)
+                : const {},
+            fromCache: true,
+          );
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<MaterialModel> createCatalog(Map<String, dynamic> payload) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/materials',
+      body: payload,
+    );
+    return MaterialModel.fromJson(res.dataMap);
+  }
+
+  Future<MaterialModel> updateCatalog(
+    int id,
+    Map<String, dynamic> payload,
+  ) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.put(
+      '/materials/$id',
+      body: payload,
+    );
+    return MaterialModel.fromJson(res.dataMap);
+  }
+
+  Future<List<MaterialRequestModel>> fetchProjectItems({
+    String search = '',
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final services = AppServices.instance;
+    try {
+      final res = await services.apiClient.get(
+        '/materials/project-items',
+        query: {
+          if (search.trim().isNotEmpty) 'search': search.trim(),
+          'per_page': 60,
+        },
+      );
+      if (search.trim().isEmpty) {
+        await services.db.writeCache(_cacheProjectItems, res.dataList);
+      }
+      return res.dataList
+          .whereType<Map>()
+          .map(
+            (e) => MaterialRequestModel.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList();
+    } on ApiException catch (e) {
+      if (e.isRetryable) {
+        final raw = await services.db.readCacheList(_cacheProjectItems);
+        if (raw != null) {
+          var items = raw
+              .whereType<Map>()
+              .map(
+                (e) => MaterialRequestModel.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList();
+          if (search.trim().isNotEmpty) {
+            final q = search.trim().toLowerCase();
+            items = items
+                .where(
+                  (r) =>
+                      r.materialName.toLowerCase().contains(q) ||
+                      r.projectName.toLowerCase().contains(q),
+                )
+                .toList();
+          }
+          return items;
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<String> returnProjectLeftover({
+    required int materialRequestId,
+    required int quantity,
+    String? notes,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/materials/project-items/$materialRequestId/return-to-warehouse',
+      body: {
+        'quantity': quantity,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    return res.message;
+  }
+
+  Future<List<MaterialTransactionModel>> fetchTransactions({
+    String type = '',
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final services = AppServices.instance;
+    try {
+      final res = await services.apiClient.get(
+        '/materials/transactions',
+        query: {
+          if (type.isNotEmpty) 'type': type,
+          'per_page': 40,
+        },
+      );
+      if (type.isEmpty) {
+        await services.db.writeCache(_cacheTransactions, res.dataList);
+      }
+      return res.dataList
+          .whereType<Map>()
+          .map(
+            (e) => MaterialTransactionModel.fromJson(
+              Map<String, dynamic>.from(e),
+            ),
+          )
+          .toList();
+    } on ApiException catch (e) {
+      if (e.isRetryable) {
+        final raw = await services.db.readCacheList(_cacheTransactions);
+        if (raw != null) {
+          var items = raw
+              .whereType<Map>()
+              .map(
+                (e) => MaterialTransactionModel.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList();
+          if (type.trim().isNotEmpty) {
+            items = items.where((t) => t.type == type.trim()).toList();
+          }
+          return items;
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<String> recordTransaction({
+    required int materialId,
+    required String type,
+    required int quantity,
+    required String transactionDate,
+    String? supplier,
+    int? projectId,
+    String? deliveryOrderPath,
+    ApiFile? deliveryOrderFile,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final fields = <String, String>{
+      'material_id': '$materialId',
+      'type': type,
+      'quantity': '$quantity',
+      'transaction_date': transactionDate,
+      if (supplier != null && supplier.trim().isNotEmpty)
+        'supplier': supplier.trim(),
+      if (projectId != null) 'project_id': '$projectId',
+    };
+    final files = deliveryOrderFile != null
+        ? [deliveryOrderFile]
+        : ((deliveryOrderPath != null && deliveryOrderPath.isNotEmpty)
+            ? [ApiFile(field: 'delivery_order_path', path: deliveryOrderPath)]
+            : const <ApiFile>[]);
+
+    final res = await AppServices.instance.apiClient.request(
+      'POST',
+      '/materials/transactions',
+      body: fields,
+      files: files,
+    );
+    return res.message;
+  }
+}
