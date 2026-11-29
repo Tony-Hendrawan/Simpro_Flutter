@@ -1,0 +1,158 @@
+import '../../../../core/di/app_services.dart';
+import '../../../../core/network/api_exception.dart';
+import '../models/equipment_model.dart';
+
+class EquipmentsFetchResult {
+  final List<EquipmentModel> equipments;
+  final Map<String, dynamic> stats;
+  final bool fromCache;
+
+  const EquipmentsFetchResult({
+    required this.equipments,
+    this.stats = const {},
+    this.fromCache = false,
+  });
+}
+
+class EquipmentsRepository {
+  static const _cacheEquipments = 'equipments.list';
+  static const _cacheRentals = 'equipments.rentals';
+
+  Future<EquipmentsFetchResult> fetchEquipments({
+    String status = '',
+    String search = '',
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final services = AppServices.instance;
+    final filtered = status.isNotEmpty || search.trim().isNotEmpty;
+    try {
+      final res = await services.apiClient.get(
+        '/equipments',
+        query: {
+          if (status.isNotEmpty && status != 'all') 'status': status,
+          if (search.trim().isNotEmpty) 'search': search.trim(),
+          'per_page': 60,
+        },
+      );
+      final items = res.dataList
+          .whereType<Map>()
+          .map((e) => EquipmentModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      final stats = res.meta?['stats'] is Map
+          ? Map<String, dynamic>.from(res.meta!['stats'] as Map)
+          : const <String, dynamic>{};
+
+      if (!filtered) {
+        await services.db.writeCache(_cacheEquipments, {
+          'items': res.dataList,
+          'stats': stats,
+        });
+      }
+      return EquipmentsFetchResult(equipments: items, stats: stats);
+    } on ApiException catch (e) {
+      if (e.isRetryable) {
+        final cached = await services.db.readCacheMap(_cacheEquipments);
+        if (cached != null) {
+          var items = (cached['items'] as List? ?? const [])
+              .whereType<Map>()
+              .map((e) => EquipmentModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          if (status.isNotEmpty && status != 'all') {
+            items = items.where((eq) => eq.status == status).toList();
+          }
+          if (search.trim().isNotEmpty) {
+            final q = search.trim().toLowerCase();
+            items = items
+                .where(
+                  (eq) =>
+                      eq.name.toLowerCase().contains(q) ||
+                      eq.code.toLowerCase().contains(q),
+                )
+                .toList();
+          }
+          return EquipmentsFetchResult(
+            equipments: items,
+            stats: cached['stats'] is Map
+                ? Map<String, dynamic>.from(cached['stats'] as Map)
+                : const {},
+            fromCache: true,
+          );
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<List<EquipmentRentalModel>> fetchRentals() async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final services = AppServices.instance;
+    try {
+      final res = await services.apiClient.get(
+        '/equipments/rentals',
+        query: {'per_page': 40},
+      );
+      await services.db.writeCache(_cacheRentals, res.dataList);
+      return res.dataList
+          .whereType<Map>()
+          .map(
+            (e) =>
+                EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList();
+    } on ApiException catch (e) {
+      if (e.isRetryable) {
+        final raw = await services.db.readCacheList(_cacheRentals);
+        if (raw != null) {
+          return raw
+              .whereType<Map>()
+              .map(
+                (e) => EquipmentRentalModel.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList();
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<String> createEquipment(Map<String, dynamic> payload) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/equipments',
+      body: payload,
+    );
+    return res.message;
+  }
+
+  Future<String> updateStatus({
+    required int id,
+    required String status,
+    int? currentProjectId,
+    String? condition,
+    String? notes,
+    bool allowWithoutDp = false,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.patch(
+      '/equipments/$id/status',
+      body: {
+        'status': status,
+        'current_project_id': ?currentProjectId,
+        'condition': ?condition,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        if (allowWithoutDp) 'allow_without_dp': true,
+      },
+    );
+    return res.message;
+  }
+}
