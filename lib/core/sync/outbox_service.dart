@@ -78,8 +78,16 @@ enum EnqueueStatus {
 class EnqueueOutcome {
   final EnqueueStatus status;
   final String message;
+  final int? statusCode;
 
-  const EnqueueOutcome(this.status, this.message);
+  const EnqueueOutcome(
+    this.status,
+    this.message, {
+    this.statusCode,
+  });
+
+  bool get isPayloadTooLarge =>
+      statusCode == 413 || ApiException.looksLikeTooLargeMessage(message);
 }
 
 /// Mengelola antrean sinkronisasi offline -> server dan sinkronisasi latar belakang.
@@ -167,7 +175,11 @@ class OutboxService {
         return EnqueueOutcome(EnqueueStatus.syncedImmediately, response.message);
       } on ApiException catch (e) {
         if (!e.isRetryable) {
-          return EnqueueOutcome(EnqueueStatus.rejectedByServer, e.message);
+          return EnqueueOutcome(
+            EnqueueStatus.rejectedByServer,
+            e.message,
+            statusCode: e.statusCode,
+          );
         }
         // Gangguan jaringan/timeout -> lanjut simpan ke Outbox agar tidak hilang.
       }

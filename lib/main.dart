@@ -20,6 +20,7 @@ import 'features/projects/presentation/pages/projects_page.dart';
 import 'features/reports/presentation/pages/reports_export_page.dart';
 import 'features/settings/presentation/pages/system_settings_page.dart';
 import 'features/surveys/presentation/pages/survey_approvals_page.dart';
+import 'features/surveys/presentation/pages/survey_submission_page.dart';
 import 'features/surveys/presentation/pages/surveys_page.dart';
 import 'features/users/presentation/pages/users_management_page.dart';
 
@@ -83,6 +84,7 @@ class SimproApp extends StatelessWidget {
           ),
       SystemSettingsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.settingsView,
+            settingsAccess: true,
             child: SystemSettingsPage(),
           ),
       ClientsPage.routeName: (_) => const PermissionGuard(
@@ -92,6 +94,10 @@ class SimproApp extends StatelessWidget {
       SurveysPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.siteSurveysView,
             child: SurveysPage(),
+          ),
+      SurveySubmissionPage.routeName: (_) => const PermissionGuard(
+            permission: AppPermissions.siteSurveysCreate,
+            child: SurveySubmissionPage(),
           ),
       SurveyApprovalsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.siteSurveysApprove,
@@ -113,9 +119,18 @@ class SimproApp extends StatelessWidget {
             permission: AppPermissions.materialsView,
             child: MaterialsPage(),
           ),
+      MaterialsPage.projectItemsRouteName: (_) => const PermissionGuard(
+            permission: AppPermissions.materialsView,
+            child: MaterialsPage(initialTabIndex: 1),
+          ),
       MaterialRequestsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.materialRequestsView,
             child: MaterialRequestsPage(),
+          ),
+      MaterialRequestsPage.approvalsRouteName: (_) => const PermissionGuard(
+            permission: AppPermissions.materialRequestsView,
+            ownerOnly: true,
+            child: MaterialRequestsPage(approvalsMode: true),
           ),
       EquipmentsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.equipmentsView,
@@ -134,7 +149,7 @@ class SimproApp extends StatelessWidget {
             child: DocumentsPage(),
           ),
       ReportsExportPage.routeName: (_) => const PermissionGuard(
-            permission: AppPermissions.reportsExport,
+            permission: AppPermissions.reportsView,
             child: ReportsExportPage(),
           ),
       UsersManagementPage.routeName: (_) => PermissionGuard(
@@ -145,6 +160,28 @@ class SimproApp extends StatelessWidget {
 
     final builder =
         routes[settings.name] ?? routes[AuthenticationPage.routeName]!;
+
+    final isAuthRoute = settings.name == '/' ||
+        settings.name == AuthenticationPage.routeName ||
+        settings.name == '/login' ||
+        !routes.containsKey(settings.name);
+    if (isAuthRoute) {
+      return PageRouteBuilder<dynamic>(
+        settings: settings,
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            builder(context),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+            FadeTransition(
+          opacity: CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          ),
+          child: child,
+        ),
+      );
+    }
 
     return buildSlideRoute<dynamic>(builder, settings: settings);
   }

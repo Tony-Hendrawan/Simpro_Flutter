@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../dashboard/presentation/widgets/dashboard_bottom_nav.dart';
 import '../../../equipments/presentation/pages/equipments_page.dart';
@@ -8,6 +9,7 @@ import '../../../finance/presentation/pages/finance_page.dart';
 import '../../../invoices/presentation/pages/invoices_page.dart';
 import '../../../material_requests/presentation/pages/material_requests_page.dart';
 import '../../../projects/presentation/pages/projects_page.dart';
+import '../../../surveys/presentation/pages/survey_approvals_page.dart';
 import '../../../surveys/presentation/pages/surveys_page.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../../domain/entities/notification_entity.dart';
@@ -205,7 +207,17 @@ class _NotificationsBodyState extends State<NotificationsBody> {
       case 'project':
         Navigator.pushNamed(context, ProjectsPage.routeName);
       case 'site_survey':
-        Navigator.pushNamed(context, SurveysPage.routeName);
+        final canApproveSurvey =
+            AccessControl.canPermission(AppPermissions.siteSurveysApprove);
+        final isSubmissionNotif = item.title.toLowerCase().contains('diajukan') ||
+            item.message.toLowerCase().contains('diajukan') ||
+            item.message.toLowerCase().contains('direview');
+        Navigator.pushNamed(
+          context,
+          (canApproveSurvey && isSubmissionNotif)
+              ? SurveyApprovalsPage.routeName
+              : SurveysPage.routeName,
+        );
       case 'material_request':
         Navigator.pushNamed(context, MaterialRequestsPage.routeName);
       case 'equipment':

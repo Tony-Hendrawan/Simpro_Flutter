@@ -134,9 +134,9 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
 
   static const List<(String, String)> _statusFilters = [
     ('pending', 'Menunggu'),
-    ('review', 'Ditinjau'),
-    ('approved', 'Disetujui'),
-    ('rejected', 'Revisi'),
+    ('review', 'Sedang Ditinjau'),
+    ('approved', 'Diterima'),
+    ('rejected', 'Ditolak'),
     ('all', 'Semua'),
   ];
 
@@ -242,18 +242,12 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
     );
   }
 
-  /// Kartu validasi: garis aksen status, avatar surveyor, chip data lahan, dan aksi tinjau.
+  /// Kartu validasi: garis aksen status, avatar surveyor, spesifikasi fisik lahan (Luas/Elevasi/Tanah/Kontur), dan aksi tinjau.
   Widget _buildCard(SurveyModel s) {
     final canReview = s.status == 'pending' || s.status == 'review';
     final accent = surveyStatusColor(s.status);
     final initial =
         s.surveyorName.trim().isEmpty ? '?' : s.surveyorName.trim()[0].toUpperCase();
-    final chips = <(IconData, String)>[
-      if ((s.soilType ?? '').isNotEmpty) (Icons.layers_rounded, s.soilType!),
-      if ((s.contour ?? '').isNotEmpty) (Icons.landscape_rounded, s.contour!),
-      if (s.areaSize != null) (Icons.square_foot_rounded, '${s.areaSize} m²'),
-      if (s.elevation != null) (Icons.terrain_rounded, '${s.elevation} mdpl'),
-    ];
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -271,12 +265,20 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
         borderRadius: BorderRadius.circular(20),
         child: Stack(
           children: [
-            Container(
+            Material(
               color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: InkWell(
+                onTap: () => showSurveyDetailSheet(
+                  context,
+                  survey: s,
+                  repo: _repo,
+                  onOpenDocument: _downloadAttachment,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   Row(
                     children: [
                       Container(
@@ -328,23 +330,25 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                       SurveyStatusBadge(status: s.status),
                     ],
                   ),
-                  if (chips.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final c in chips) _InfoChip(icon: c.$1, label: c.$2),
-                      ],
-                    ),
-                  ],
+                  const SizedBox(height: 10),
+                  SurveyLandSpecsBox(survey: s),
                   if ((s.accessibility ?? '').isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'Akses: ${s.accessibility}',
+                      'Keterangan: ${s.accessibility}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                  if (s.notes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Catatan revisi: ${s.notes}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.danger,
                       ),
                     ),
                   ],
@@ -409,7 +413,7 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                               onPressed: () => _review(s, 'approve'),
                               icon: const Icon(Icons.verified_rounded, size: 16),
                               label: const Text(
-                                'Setujui (ACC)',
+                                'Terima',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -430,6 +434,8 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                   ],
                 ],
               ),
+            ),
+            ),
             ),
             Positioned(
               left: 0,
@@ -521,52 +527,17 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                 children: [
                   stat('Menunggu', count('pending'), AppColors.warning),
                   const SizedBox(width: 6),
-                  stat('Ditinjau', count('review'), const Color(0xFF1D4ED8)),
+                  stat('Sedang Ditinjau', count('review'), const Color(0xFF1D4ED8)),
                   const SizedBox(width: 6),
-                  stat('Disetujui', count('approved'), AppColors.success),
+                  stat('Diterima', count('approved'), AppColors.success),
                   const SizedBox(width: 6),
-                  stat('Revisi', count('rejected'), AppColors.danger),
+                  stat('Ditolak', count('rejected'), AppColors.danger),
                 ],
               ),
             ),
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Chip informasi data lahan pada kartu validasi.
-class _InfoChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _InfoChip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFD6E3F4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: const Color(0xFF1E3A8A)),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E3A8A),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

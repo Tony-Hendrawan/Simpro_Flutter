@@ -132,7 +132,7 @@ class ApiClient {
         );
         if (mp != null) request.files.add(mp);
       }
-      final streamed = await _client.send(request).timeout(timeout * 4);
+      final streamed = await _client.send(request).timeout(timeout * 8);
       final response = await http.Response.fromStream(streamed);
       return _handle(response);
     } on ApiException {
@@ -354,6 +354,22 @@ class ApiClient {
       resolved = errors.values.first.first;
     }
 
+    final isTooLarge = status == 413 ||
+        ApiException.looksLikeTooLargeMessage(rawText) ||
+        ApiException.looksLikeTooLargeMessage(resolved);
+    if (isTooLarge) {
+      final hasServerDiag = parsedJson &&
+          (resolved.contains('post_max_size') ||
+              resolved.contains('upload_max_filesize') ||
+              resolved.contains('server API'));
+      throw ApiException(
+        hasServerDiag
+            ? resolved
+            : 'Ukuran gambar terlalu besar. Pilih gambar dengan ukuran lebih kecil atau kompres terlebih dahulu lalu coba lagi.',
+        statusCode: 413,
+      );
+    }
+
     throw ApiException(resolved, statusCode: status, errors: errors);
   }
 
@@ -365,6 +381,8 @@ class ApiClient {
         return 'Anda tidak memiliki izin untuk aksi ini.';
       case 404:
         return 'Data tidak ditemukan.';
+      case 413:
+        return 'Ukuran gambar terlalu besar. Pilih gambar dengan ukuran lebih kecil atau kompres terlebih dahulu lalu coba lagi.';
       case 422:
         return 'Data yang dikirim tidak valid.';
       case 429:

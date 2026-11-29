@@ -17,9 +17,15 @@ import '../../data/models/material_model.dart';
 import '../../data/repositories/materials_repository.dart';
 
 class MaterialsPage extends StatefulWidget {
-  const MaterialsPage({super.key});
+  const MaterialsPage({
+    super.key,
+    this.initialTabIndex = 0,
+  });
 
   static const String routeName = '/materials';
+  static const String projectItemsRouteName = '/material-projects';
+
+  final int initialTabIndex;
 
   @override
   State<MaterialsPage> createState() => _MaterialsPageState();
@@ -46,7 +52,11 @@ class _MaterialsPageState extends State<MaterialsPage>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
+    );
     _loadAll();
   }
 
@@ -199,9 +209,9 @@ class _MaterialsPageState extends State<MaterialsPage>
         backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Material & Gudang',
-          style: TextStyle(
+        title: Text(
+          widget.initialTabIndex == 1 ? 'Material Proyek' : 'Material & Gudang',
+          style: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.bold,
             color: AppColors.ink,

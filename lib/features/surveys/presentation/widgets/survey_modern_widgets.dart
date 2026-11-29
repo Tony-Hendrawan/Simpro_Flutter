@@ -3,17 +3,188 @@ import 'package:flutter/material.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/models/survey_model.dart';
+import '../../data/repositories/surveys_repository.dart';
 import '../../domain/entities/survey_entity.dart';
 
+/// Parse input angka survei (mendukung format Indonesia `1.500`, `12,5`, maupun unit seperti `m2` / `mdpl`).
+double? parseSurveyMetric(String raw) {
+  var cleaned = raw
+      .trim()
+      .toLowerCase()
+      .replaceAll('m²', '')
+      .replaceAll('m2', '')
+      .replaceAll('mdpl', '')
+      .replaceAll(RegExp(r'\s+'), '');
+  if (cleaned.isEmpty) return null;
+
+  if (cleaned.contains('.') && cleaned.contains(',')) {
+    cleaned = cleaned.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(cleaned)) {
+    cleaned = cleaned.replaceAll('.', '');
+  } else {
+    cleaned = cleaned.replaceAll(',', '.');
+  }
+
+  return double.tryParse(cleaned);
+}
+
+/// Format angka luas/elevasi dengan pemisah ribuan Indonesia yang rapi (tanpa `.0` berlebih).
+String formatSurveyMetric(
+  double? value, {
+  String unit = '',
+  String empty = '-',
+}) {
+  if (value == null) return empty;
+  final whole = value.truncate();
+  final fraction = (value - whole).abs();
+  final formattedWhole = whole == 0
+      ? '0'
+      : '${value < 0 ? '-' : ''}${AppFormatters.formatThousandDots(whole.abs())}';
+  final fractionDigits = fraction
+      .toStringAsFixed(2)
+      .substring(2)
+      .replaceFirst(RegExp(r'0+$'), '');
+  final numText =
+      fractionDigits.isEmpty ? formattedWhole : '$formattedWhole,$fractionDigits';
+  return unit.isEmpty ? numText : '$numText $unit';
+}
+
+/// Kartu ringkas spesifikasi fisik lahan (Luas Lahan, Elevasi, Jenis Tanah, Kontur).
+class SurveyLandSpecsBox extends StatelessWidget {
+  final SurveyModel survey;
+
+  const SurveyLandSpecsBox({super.key, required this.survey});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget cell(IconData icon, String label, String value) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: const Color(0xFFD6E3F4)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 13, color: const Color(0xFF1E3A8A)),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F8FF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFDCE6F4)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: cell(
+                  Icons.square_foot_rounded,
+                  'Luas Lahan',
+                  formatSurveyMetric(
+                    survey.areaSize,
+                    unit: 'm²',
+                    empty: 'Belum diisi',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: cell(
+                  Icons.terrain_rounded,
+                  'Elevasi',
+                  formatSurveyMetric(
+                    survey.elevation,
+                    unit: 'mdpl',
+                    empty: 'Belum diisi',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: cell(
+                  Icons.layers_rounded,
+                  'Jenis Tanah',
+                  (survey.soilType ?? '').isNotEmpty ? survey.soilType! : '-',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: cell(
+                  Icons.landscape_rounded,
+                  'Kontur',
+                  (survey.contour ?? '').isNotEmpty ? survey.contour! : '-',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Warna status survei yang dipakai bersama halaman Survei Lokasi & Validasi Survei.
-Color surveyStatusColor(String status) => switch (status) {
-      'approved' => AppColors.success,
+Color surveyStatusColor(String status) => switch (status.trim().toLowerCase()) {
+      'approved' || 'accepted' => AppColors.success,
       'rejected' => AppColors.danger,
-      'pending' || 'review' => AppColors.warning,
+      'review' => const Color(0xFF1D4ED8),
+      'pending' => AppColors.warning,
       _ => AppColors.muted,
+    };
+
+/// Label status survei dalam Bahasa Indonesia untuk lencana & ringkasan status.
+String surveyStatusLabel(String status) => switch (status.trim().toLowerCase()) {
+      'draft' => 'Draf',
+      'pending' => 'Menunggu',
+      'review' => 'Sedang Ditinjau',
+      'approved' || 'accepted' => 'Diterima',
+      'rejected' => 'Ditolak',
+      final other => other.isEmpty
+          ? '-'
+          : '${other[0].toUpperCase()}${other.substring(1)}',
     };
 
 /// Dekorasi input modern untuk form & dropdown survei.
@@ -80,7 +251,7 @@ class SurveyCardShell extends StatelessWidget {
   }
 }
 
-/// Lencana status survei (Draft, Diajukan, Disetujui, dst.).
+/// Lencana status survei berbahasa Indonesia (Draf, Menunggu, Sedang Ditinjau, Diterima, Ditolak).
 class SurveyStatusBadge extends StatelessWidget {
   final String status;
 
@@ -96,11 +267,11 @@ class SurveyStatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(
-        status.toUpperCase(),
+        surveyStatusLabel(status),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 10.5,
           fontWeight: FontWeight.w800,
           color: color,
         ),
@@ -264,6 +435,264 @@ class SurveyDocumentsStrip extends StatelessWidget {
                   ),
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sheet detail survei yang otomatis memuat `GET /site-surveys/{id}` agar data & status baca notifikasi terbaru.
+Future<void> showSurveyDetailSheet(
+  BuildContext context, {
+  required SurveyModel survey,
+  required SurveysRepository repo,
+  ValueChanged<SurveyDocumentItem>? onOpenDocument,
+  List<Widget> Function(BuildContext sheetContext, SurveyModel current)?
+      actionsBuilder,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0x66091020),
+    builder: (ctx) => _SurveyDetailSheet(
+      initialSurvey: survey,
+      repo: repo,
+      onOpenDocument: onOpenDocument,
+      actionsBuilder: actionsBuilder,
+    ),
+  );
+}
+
+class _SurveyDetailSheet extends StatefulWidget {
+  final SurveyModel initialSurvey;
+  final SurveysRepository repo;
+  final ValueChanged<SurveyDocumentItem>? onOpenDocument;
+  final List<Widget> Function(BuildContext sheetContext, SurveyModel current)?
+      actionsBuilder;
+
+  const _SurveyDetailSheet({
+    required this.initialSurvey,
+    required this.repo,
+    this.onOpenDocument,
+    this.actionsBuilder,
+  });
+
+  @override
+  State<_SurveyDetailSheet> createState() => _SurveyDetailSheetState();
+}
+
+class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
+  late SurveyModel _survey = widget.initialSurvey;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLatest();
+  }
+
+  Future<void> _loadLatest() async {
+    if (!AppServices.isInitialized || _survey.id <= 0) return;
+    setState(() => _refreshing = true);
+    try {
+      final latest = await widget.repo.fetchSurveyDetail(_survey.id);
+      if (!mounted) return;
+      setState(() {
+        _survey = latest;
+        _refreshing = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _survey;
+    final actions = widget.actionsBuilder?.call(context, s) ?? const <Widget>[];
+
+    Widget row(String label, String val) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 112,
+                child: Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  val,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: Container(
+        color: Colors.white,
+        padding: EdgeInsets.fromLTRB(
+          20,
+          10,
+          20,
+          MediaQuery.of(context).padding.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD6E3F4),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (s.projectCode.isNotEmpty)
+                          Text(
+                            s.projectCode,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        Text(
+                          s.projectName,
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${s.surveyorName} · ${s.surveyDate}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SurveyStatusBadge(status: s.status),
+                ],
+              ),
+              if (_refreshing) ...[
+                const SizedBox(height: 10),
+                const LinearProgressIndicator(minHeight: 2),
+              ],
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFDCE6F4)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (s.projectLocation.isNotEmpty)
+                      row('Lokasi', s.projectLocation),
+                    row(
+                      'Luas Lahan',
+                      formatSurveyMetric(s.areaSize, unit: 'm²'),
+                    ),
+                    row(
+                      'Elevasi',
+                      formatSurveyMetric(s.elevation, unit: 'mdpl'),
+                    ),
+                    row(
+                      'Jenis Tanah',
+                      (s.soilType ?? '').isNotEmpty ? s.soilType! : '-',
+                    ),
+                    row(
+                      'Kontur',
+                      (s.contour ?? '').isNotEmpty ? s.contour! : '-',
+                    ),
+                    row(
+                      'Keterangan',
+                      (s.accessibility ?? '').isNotEmpty
+                          ? s.accessibility!
+                          : '-',
+                    ),
+                  ],
+                ),
+              ),
+              if (s.notes.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerSoft,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFECDD3)),
+                  ),
+                  child: Text(
+                    'Catatan Revisi: ${s.notes}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              if (s.documents.isNotEmpty && AppServices.isInitialized) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Lampiran Survei',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SurveyDocumentsStrip(
+                  survey: s,
+                  onOpenDocument: widget.onOpenDocument,
+                ),
+              ],
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ],
             ],
           ),
         ),
