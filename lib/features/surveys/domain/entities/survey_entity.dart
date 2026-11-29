@@ -20,8 +20,11 @@ class SurveyDocumentItem {
 
 class SurveyEntity {
   final int id;
+  final int? userId;
   final int? projectId;
+  final String projectCode;
   final String projectName;
+  final String projectLocation;
   final String surveyorName;
   final String surveyDate;
   final String landCondition;
@@ -36,8 +39,11 @@ class SurveyEntity {
 
   const SurveyEntity({
     required this.id,
+    this.userId,
     this.projectId,
+    this.projectCode = '',
     required this.projectName,
+    this.projectLocation = '',
     required this.surveyorName,
     required this.surveyDate,
     required this.landCondition,

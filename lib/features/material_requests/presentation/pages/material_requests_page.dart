@@ -18,9 +18,15 @@ import '../../data/models/material_request_model.dart';
 import '../../data/repositories/material_requests_repository.dart';
 
 class MaterialRequestsPage extends StatefulWidget {
-  const MaterialRequestsPage({super.key});
+  const MaterialRequestsPage({
+    super.key,
+    this.approvalsMode = false,
+  });
 
   static const String routeName = '/material-requests';
+  static const String approvalsRouteName = '/material-approvals';
+
+  final bool approvalsMode;
 
   @override
   State<MaterialRequestsPage> createState() => _MaterialRequestsPageState();
@@ -49,6 +55,9 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.approvalsMode) {
+      _selectedStatus = 'pending';
+    }
     _load();
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
@@ -286,16 +295,16 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
         backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Pengajuan Material',
-          style: TextStyle(
+        title: Text(
+          widget.approvalsMode ? 'Validasi Material' : 'Pengajuan Material',
+          style: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.bold,
             color: AppColors.ink,
           ),
         ),
         actions: [
-          if (canCreate)
+          if (canCreate && !widget.approvalsMode)
             IconButton(
               icon: const Icon(Icons.add_shopping_cart_outlined,
                   color: AppColors.primary),

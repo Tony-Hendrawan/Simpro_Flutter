@@ -164,41 +164,57 @@ class _AuthenticationViewState extends State<_AuthenticationView>
         backgroundColor: _showWelcome ? const Color(0xFF0A1429) : AppColors.background,
         body: BlocListener<AuthBloc, AuthState>(
           listener: _handleAuthState,
-        child: Stack(
-          children: [
-            _ModernHeroBackdrop(fullScreen: _showWelcome),
-            SafeArea(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 650),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) {
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.04),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  );
-                },
-                child: _showWelcome
-                    ? _WelcomeIntroStage(
-                        key: const ValueKey('welcome_stage'),
-                        fade: _welcomeFade,
-                        scale: _welcomeScale,
-                        slide: _welcomeSlide,
-                        pulseCtrl: _pulseCtrl,
-                        onSkip: _proceedToLogin,
-                      )
-                    : const _LoginStage(key: ValueKey('login_stage')),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _ModernHeroBackdrop(fullScreen: _showWelcome),
               ),
-            ),
-          ],
+              Positioned.fill(
+                child: SafeArea(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 650),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      fit: StackFit.expand,
+                      alignment: Alignment.center,
+                      children: [
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
+                    ),
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.04),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: _showWelcome
+                        ? _WelcomeIntroStage(
+                            key: const ValueKey('welcome_stage'),
+                            fade: _welcomeFade,
+                            scale: _welcomeScale,
+                            slide: _welcomeSlide,
+                            pulseCtrl: _pulseCtrl,
+                            onSkip: _proceedToLogin,
+                          )
+                        : const _LoginStage(key: ValueKey('login_stage')),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -230,7 +246,10 @@ class _WelcomeIntroStage extends StatelessWidget {
         builder: (context, constraints) {
           return SingleChildScrollView(
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              constraints: BoxConstraints(
+                minWidth: constraints.maxWidth,
+                minHeight: constraints.maxHeight,
+              ),
               child: IntrinsicHeight(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -238,6 +257,7 @@ class _WelcomeIntroStage extends StatelessWidget {
                     vertical: 24,
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
               const Spacer(),
               FadeTransition(
@@ -436,7 +456,7 @@ class _ModernHeroBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
     final targetHeight = fullScreen
         ? screenHeight
         : (screenHeight * 0.44).clamp(320.0, 410.0);

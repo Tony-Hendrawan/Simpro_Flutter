@@ -11,6 +11,7 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -123,6 +124,16 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     }
   }
 
+  Future<void> _addValidatedPhotos(List<XFile> candidates) async {
+    final accepted = await filterPickedImagesWithinLimit(
+      context,
+      candidates,
+      remainingSlots: (5 - _pickedPhotos.length).clamp(0, 5),
+    );
+    if (!mounted || accepted.isEmpty) return;
+    setState(() => _pickedPhotos.addAll(accepted));
+  }
+
   Future<void> _pickPhotos(ImageSource source) async {
     if (_pickedPhotos.length >= 5) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -142,7 +153,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
           maxWidth: 1600,
         );
         if (photo != null && mounted) {
-          setState(() => _pickedPhotos.add(photo));
+          await _addValidatedPhotos([photo]);
         }
       } else {
         final list = await _picker.pickMultiImage(
@@ -151,7 +162,15 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
         );
         if (list.isNotEmpty && mounted) {
           final remaining = 5 - _pickedPhotos.length;
-          setState(() => _pickedPhotos.addAll(list.take(remaining)));
+          await _addValidatedPhotos(list.take(remaining).toList());
+          if (mounted && list.length > remaining) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Sebagian foto dilewati karena batas maksimal 5 file.'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
         }
       }
     } catch (e) {
@@ -226,13 +245,17 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     setState(() => _submitting = false);
 
     if (outcome.status == EnqueueStatus.rejectedByServer) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(outcome.message),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      if (outcome.isPayloadTooLarge) {
+        await showImageTooLargePopup(context, serverMessage: outcome.message);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(outcome.message),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
       return;
     }
 
@@ -636,6 +659,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
             ),
             const SizedBox(height: 12),
             TextField(
+              key: const Key('progress_notes_field'),
               controller: _notesCtrl,
               maxLines: 3,
               style: const TextStyle(fontSize: 12.5),
@@ -715,6 +739,11 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            const Text(
+              'Opsional • maks. 5 foto, ukuran maksimal 20 MB per file (JPG, PNG, WEBP).',
+              style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+            ),
             AnimatedSize(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
@@ -782,6 +811,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
+                  key: const Key('progress_submit_button'),
                   onPressed: _submitting ? null : _submit,
                   icon: _submitting
                       ? const SizedBox(

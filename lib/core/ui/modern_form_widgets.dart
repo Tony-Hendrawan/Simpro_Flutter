@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'app_components.dart';
+
+/// Batas ukuran maksimal unggahan gambar per file (20 MB).
+const int kMaxImageUploadBytes = 20 * 1024 * 1024;
 
 /// Dekorasi input modern (isian biru muda, sudut membulat, fokus navy) untuk formulir & dropdown aplikasi.
 InputDecoration appModernInputDecoration(String label, {IconData? icon}) {
@@ -304,4 +308,206 @@ class AppInfoPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Menyaring daftar file hasil picker agar hanya menerima berkas <= [maxBytes] (bawaan 20 MB),
+/// sambil menampilkan pop-up [showImageTooLargePopup] jika ada file yang melampaui batas.
+Future<List<XFile>> filterPickedImagesWithinLimit(
+  BuildContext context,
+  List<XFile> candidates, {
+  required int remainingSlots,
+  int maxBytes = kMaxImageUploadBytes,
+}) async {
+  final accepted = <XFile>[];
+  String? oversizedName;
+  int? oversizedBytes;
+
+  for (final file in candidates) {
+    if (accepted.length >= remainingSlots) break;
+    var len = 0;
+    try {
+      len = await file.length();
+    } catch (_) {}
+
+    if (len > maxBytes) {
+      oversizedName ??= file.name;
+      oversizedBytes ??= len;
+      continue;
+    }
+    accepted.add(file);
+  }
+
+  if (oversizedName != null && context.mounted) {
+    await showImageTooLargePopup(
+      context,
+      fileName: oversizedName,
+      sizeBytes: oversizedBytes,
+    );
+  }
+
+  return accepted;
+}
+
+/// Pop-up modern dan sederhana untuk memberi tahu pengguna bila ukuran gambar/lampiran terlalu besar.
+Future<void> showImageTooLargePopup(
+  BuildContext context, {
+  String? fileName,
+  int? sizeBytes,
+  String? serverMessage,
+}) {
+  final sizeMb = sizeBytes != null && sizeBytes > 0
+      ? '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+      : null;
+  final showServerDiag = serverMessage != null &&
+      (serverMessage.contains('post_max_size') ||
+          serverMessage.contains('upload_max_filesize') ||
+          serverMessage.contains('server API'));
+
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Ukuran Gambar Terlalu Besar',
+    barrierColor: const Color(0x88091020),
+    transitionDuration: const Duration(milliseconds: 240),
+    pageBuilder: (dialogCtx, _, _) {
+      return SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: Material(
+                color: Colors.white,
+                elevation: 16,
+                shadowColor: const Color(0x220F172A),
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: AppColors.dangerSoft,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFFFE4E6)),
+                        ),
+                        child: const Icon(
+                          Icons.photo_size_select_large_rounded,
+                          color: AppColors.danger,
+                          size: 27,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Ukuran Gambar Terlalu Besar',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (fileName != null && fileName.isNotEmpty) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Text(
+                            sizeMb != null ? '$fileName ($sizeMb)' : fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const Text(
+                        'Maksimal ukuran gambar adalah 20 MB per file. Pilih foto dengan ukuran lebih kecil atau perkecil resolusi gambar, lalu coba lagi.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.8,
+                          height: 1.45,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      if (showServerDiag) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.warningSoft,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFDE68A)),
+                          ),
+                          child: Text(
+                            serverMessage,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              height: 1.35,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          key: const Key('image_too_large_ok_button'),
+                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1E3A8A),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: const Text(
+                            'Mengerti',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (ctx, animation, _, child) {
+      final scale = Tween<double>(begin: 0.88, end: 1.0).animate(
+        CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+      );
+      return FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(scale: scale, child: child),
+      );
+    },
+  );
 }

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../authentication/domain/entities/authentication.dart';
@@ -470,7 +469,7 @@ List<AppModuleDestination> collectAccessiblePages(Authentication? user) {
   return [
     for (final section in appModuleCatalog)
       for (final item in section.items)
-        if (AccessControl.can(user, item.permission)) item,
+        if (item.isAccessibleBy(user)) item,
   ];
 }
 
@@ -487,7 +486,7 @@ class DashboardAccessiblePagesScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allItems = collectAccessiblePages(user);
-    final homeItems = allItems.take(12).toList();
+    final homeItems = allItems;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -613,7 +612,7 @@ class _CenteredServicesGrid extends StatelessWidget {
         crossAxisCount: 4,
         crossAxisSpacing: 8,
         mainAxisSpacing: 14,
-        mainAxisExtent: (88 * textScale).ceilToDouble(),
+        mainAxisExtent: (96 * textScale).ceilToDouble(),
       ),
       itemBuilder: (context, index) => _CenteredPageGridItem(
         item: items[index],
@@ -642,7 +641,7 @@ class _CenteredPageGridItem extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Container(
@@ -660,14 +659,15 @@ class _CenteredPageGridItem extends StatelessWidget {
                 size: 24,
               ),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 6),
             Text(
               item.shortLabel,
               textAlign: TextAlign.center,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 11.5,
+                fontSize: 11,
+                height: 1.15,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
               ),
@@ -1086,67 +1086,81 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
         accent: spentAccent,
         route: FinancePage.routeName,
       ));
-    } else {
-      if (summary.cap('can_view_material_requests')) {
-        items.add((
-          label: 'PENGAJUAN MATERIAL',
-          value: '${op.mrPending + op.mrApproved}',
-          sub: '${op.mrPending} menunggu proses',
-          accent: op.mrPending > 0 ? AppColors.warning : AppColors.primary,
-          route: MaterialRequestsPage.routeName,
-        ));
-      }
-      if (summary.cap('can_view_materials')) {
-        items.add((
-          label: 'STOK GUDANG',
-          value: '${op.warehouseTotal}',
-          sub: op.warehouseLowStock > 0
-              ? '${op.warehouseLowStock} item stok menipis'
-              : 'Semua stok mencukupi',
-          accent: op.warehouseLowStock > 0 ? AppColors.danger : AppColors.success,
-          route: MaterialsPage.routeName,
-        ));
-      }
-      if (summary.cap('can_view_equipments')) {
-        items.add((
-          label: 'ALAT TERSEDIA',
-          value: '${summary.availableEquipmentsCount}',
-          sub: '${summary.borrowedEquipmentsCount} sedang dipinjam',
-          accent: AppColors.primary,
-          route: EquipmentsPage.routeName,
-        ));
-      }
-      if (summary.cap('can_view_clients')) {
-        items.add((
-          label: 'DATA KLIEN',
-          value: '${op.clientsTotal}',
-          sub: 'Mitra & klien terdaftar',
-          accent: AppColors.primary,
-          route: ClientsPage.routeName,
-        ));
-      }
-      if (summary.cap('can_view_documents')) {
-        items.add((
-          label: 'DOKUMEN PROYEK',
-          value: '${op.documentsTotal}',
-          sub: 'Berkas proyek aktif',
-          accent: AppColors.primary,
-          route: DocumentsPage.routeName,
-        ));
-      }
-      if (summary.cap('can_approve_surveys') ||
-          summary.cap('can_view_site_surveys')) {
-        items.add((
-          label: 'SURVEI MENUNGGU',
-          value: '${summary.fieldSurveys?.pending ?? summary.pendingSurveysCount}',
-          sub: 'Perlu tinjauan',
-          accent: AppColors.warning,
-          route: SurveysPage.routeName,
-        ));
-      }
     }
 
-    return items.take(4).toList();
+    final isOwnerOrApprover = summary.cap('is_owner') ||
+        summary.cap('can_approve_material_requests');
+    if (isOwnerOrApprover && summary.cap('can_view_material_requests')) {
+      items.add((
+        label: 'VALIDASI MATERIAL',
+        value: '${op.mrPending}',
+        sub: op.mrPending > 0
+            ? '${op.mrPending} menunggu ACC owner'
+            : 'Tidak ada antrean ACC',
+        accent: op.mrPending > 0 ? AppColors.warning : AppColors.success,
+        route: MaterialRequestsPage.approvalsRouteName,
+      ));
+    } else if (summary.cap('can_view_material_requests')) {
+      items.add((
+        label: 'PENGAJUAN MATERIAL',
+        value: '${op.mrPending + op.mrApproved}',
+        sub: '${op.mrPending} menunggu proses',
+        accent: op.mrPending > 0 ? AppColors.warning : AppColors.primary,
+        route: MaterialRequestsPage.routeName,
+      ));
+    }
+    if (summary.cap('can_view_materials')) {
+      items.add((
+        label: 'STOK GUDANG',
+        value: '${op.warehouseTotal}',
+        sub: op.warehouseLowStock > 0
+            ? '${op.warehouseLowStock} item stok menipis'
+            : 'Semua stok mencukupi',
+        accent: op.warehouseLowStock > 0 ? AppColors.danger : AppColors.success,
+        route: MaterialsPage.routeName,
+      ));
+    }
+    if (summary.cap('can_view_equipments')) {
+      items.add((
+        label: 'ALAT TERSEDIA',
+        value: '${summary.availableEquipmentsCount}',
+        sub: '${summary.borrowedEquipmentsCount} sedang dipinjam',
+        accent: AppColors.primary,
+        route: EquipmentsPage.routeName,
+      ));
+    }
+    if (summary.cap('can_view_clients')) {
+      items.add((
+        label: 'DATA KLIEN',
+        value: '${op.clientsTotal}',
+        sub: 'Mitra & klien terdaftar',
+        accent: AppColors.primary,
+        route: ClientsPage.routeName,
+      ));
+    }
+    if (summary.cap('can_view_documents')) {
+      items.add((
+        label: 'DOKUMEN PROYEK',
+        value: '${op.documentsTotal}',
+        sub: 'Berkas proyek aktif',
+        accent: AppColors.primary,
+        route: DocumentsPage.routeName,
+      ));
+    }
+    if (summary.cap('can_approve_surveys') ||
+        summary.cap('can_view_site_surveys')) {
+      items.add((
+        label: 'SURVEI MENUNGGU',
+        value: '${summary.fieldSurveys?.pending ?? summary.pendingSurveysCount}',
+        sub: 'Perlu tinjauan',
+        accent: AppColors.warning,
+        route: summary.cap('can_approve_surveys')
+            ? SurveyApprovalsPage.routeName
+            : SurveysPage.routeName,
+      ));
+    }
+
+    return items;
   }
 
   @override

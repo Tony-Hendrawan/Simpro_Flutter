@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/native.dart';
@@ -9,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:simpro/core/access_control.dart';
 import 'package:simpro/core/config/app_config.dart';
 import 'package:simpro/core/db/app_database.dart';
 import 'package:simpro/core/di/app_services.dart';
@@ -36,6 +39,8 @@ import 'package:simpro/features/equipments/presentation/pages/equipments_page.da
 import 'package:simpro/features/invoices/data/repositories/invoices_repository.dart';
 import 'package:simpro/features/invoices/domain/entities/company_document_entity.dart';
 import 'package:simpro/features/invoices/presentation/pages/invoices_page.dart';
+import 'package:simpro/features/material_requests/presentation/pages/material_requests_page.dart';
+import 'package:simpro/features/materials/presentation/pages/materials_page.dart';
 import 'package:simpro/features/notifications/data/repositories/notification_repository.dart';
 import 'package:simpro/features/notifications/domain/entities/notification_entity.dart';
 import 'package:simpro/features/notifications/presentation/pages/notifications_body.dart';
@@ -43,10 +48,13 @@ import 'package:simpro/features/profile/presentation/pages/profile_page.dart';
 import 'package:simpro/features/progress/presentation/pages/progress_history_page.dart';
 import 'package:simpro/features/progress/presentation/pages/progress_report_page.dart';
 import 'package:simpro/features/projects/presentation/pages/projects_page.dart';
+import 'package:simpro/features/reports/presentation/pages/reports_export_page.dart';
+import 'package:simpro/features/settings/presentation/pages/system_settings_page.dart';
 import 'package:simpro/features/surveys/presentation/pages/survey_approvals_page.dart';
+import 'package:simpro/features/surveys/presentation/pages/survey_submission_page.dart';
 import 'package:simpro/features/surveys/presentation/pages/surveys_page.dart';
 import 'package:simpro/features/surveys/presentation/widgets/survey_modern_widgets.dart';
-import 'package:simpro/features/settings/presentation/pages/system_settings_page.dart';
+import 'package:simpro/features/users/presentation/pages/users_management_page.dart';
 import 'package:simpro/main.dart';
 
 class _WidgetTestConnectivity extends ConnectivityService {
@@ -512,26 +520,34 @@ void main() {
       final gridDelegate =
           homeGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
       expect(gridDelegate.crossAxisCount, 4);
-      expect(
-        find.descendant(of: homeGridFinder, matching: find.text('Proyek')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: homeGridFinder, matching: find.text('Alat Berat')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: homeGridFinder, matching: find.text('Invoice')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: homeGridFinder, matching: find.text('Dokumen')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: homeGridFinder, matching: find.text('Pengaturan')),
-        findsNothing,
-      );
+      for (final expectedLabel in const [
+        'Proyek',
+        'Progres',
+        'Survei',
+        'Pengajuan Survei',
+        'Validasi Survei',
+        'Klien',
+        'Stok Gudang',
+        'Material Proyek',
+        'Pengajuan',
+        'Validasi Material',
+        'Alat Berat',
+        'Keuangan',
+        'Invoice',
+        'Dokumen',
+        'Laporan',
+        'Pengguna',
+        'Pengaturan',
+      ]) {
+        expect(
+          find.descendant(
+            of: homeGridFinder,
+            matching: find.text(expectedLabel),
+          ),
+          findsOneWidget,
+          reason: 'Owner harus melihat "$expectedLabel" langsung di grid beranda',
+        );
+      }
 
       // Ketuk "Lihat semua" -> muncul Scaffold ~3/4 layar tanpa menggeser background DashboardPage
       final posBeforeSheet = tester.getTopLeft(find.byType(DashboardPage));
@@ -577,10 +593,13 @@ void main() {
       expect(find.byType(AllAccessiblePagesScreen), findsNothing);
 
       // Tiap komponen Dashboard (Halaman & Layanan vs Monitoring/Insight) terpisah oleh jarak
-      await tester.ensureVisible(
-        find.byType(DashboardAccessiblePagesScaffold),
-      );
-      await tester.pumpAndSettle();
+      final mainScrollable = find.byType(Scrollable).first;
+      for (var step = 0;
+          step < 12 && find.text('Monitoring Ringkas').evaluate().isEmpty;
+          step++) {
+        await tester.drag(mainScrollable, const Offset(0, -100));
+        await tester.pumpAndSettle();
+      }
       final insightsFinder = find.byType(DashboardSimpleInsightsSection);
       expect(insightsFinder, findsOneWidget);
       expect(
@@ -848,7 +867,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.descendant(
           of: scaffoldFinder,
-          matching: find.text('Material'),
+          matching: find.text('Stok Gudang'),
         ),
         180,
         scrollable: find.byType(Scrollable).first,
@@ -856,7 +875,14 @@ void main() {
       expect(
         find.descendant(
           of: scaffoldFinder,
-          matching: find.text('Material'),
+          matching: find.text('Stok Gudang'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: scaffoldFinder,
+          matching: find.text('Material Proyek'),
         ),
         findsOneWidget,
       );
@@ -873,6 +899,20 @@ void main() {
           matching: find.text('Alat Berat'),
         ),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: scaffoldFinder,
+          matching: find.text('Validasi Material'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: scaffoldFinder,
+          matching: find.text('Validasi Survei'),
+        ),
+        findsNothing,
       );
       await tester.scrollUntilVisible(
         find.text('Cat Dasar Putih'),
@@ -2146,8 +2186,11 @@ void main() {
                   'project': {'name': 'Lahan Bogor'},
                   'surveyor': {'name': 'Rina'},
                   'status': 'pending',
+                  'area_size': 1500,
+                  'elevation': 0,
                   'soil_type': 'Tanah Berpasir',
                   'contour': 'Landai',
+                  'accessibility': 'Kontur rata, truk material dapat masuk.',
                   'documents': [],
                 },
               ],
@@ -2182,6 +2225,15 @@ void main() {
         );
         expect(find.text('Validasi Survei Lokasi'), findsOneWidget);
         expect(find.text('Lahan Bogor'), findsOneWidget);
+        expect(find.text('Luas Lahan'), findsOneWidget);
+        expect(find.text('1.500 m²'), findsOneWidget);
+        expect(find.text('Elevasi'), findsOneWidget);
+        expect(find.text('0 mdpl'), findsOneWidget);
+        expect(
+          find.text('Keterangan: Kontur rata, truk material dapat masuk.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Akses:'), findsNothing);
 
         // Latar validasi memakai lapisan putih opacity 90%, sementara kartu & panel filter solid putih
         final bgWhiteOverlay = tester.widget<DecoratedBox>(
@@ -2393,6 +2445,821 @@ void main() {
         await tester.tap(find.byKey(const Key('client_delete_confirm_button')));
         await tester.pumpAndSettle();
         expect(deletedId, 1);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'Logout navigates to fullscreen centered Welcome screen without sideways offset or narrow layout',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase(NativeDatabase.memory());
+        final mockHttp = MockClient((req) async {
+          return http.Response(jsonEncode({'success': true}), 200);
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-logout'),
+          connectivity: _WidgetTestConnectivity(),
+          httpClient: mockHttp,
+        );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 9,
+          name: 'Andi Pratama',
+          username: 'andi',
+          role: 'owner',
+          roleLabel: 'Owner',
+          isOwner: true,
+          token: 'tok-logout',
+          permissions: ['dashboard.view'],
+        );
+
+        await tester.pumpWidget(
+          const SimproApp(initialRoute: ProfilePage.routeName),
+        );
+        await tester.pumpAndSettle();
+
+        final logoutBtn = find.text('Keluar dari Akun');
+        await tester.ensureVisible(logoutBtn);
+        await tester.tap(logoutBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Konfirmasi Keluar'), findsOneWidget);
+        await tester.tap(find.text('Keluar'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Saat transisi logout maupun setelah masuk Welcome Screen, harus full 1 layar & tidak menyamping
+        final welcomeFinder = find.byKey(const Key('welcome_stage'));
+        expect(welcomeFinder, findsOneWidget);
+        final rectMid = tester.getRect(welcomeFinder);
+        expect(rectMid.left, closeTo(0.0, 0.5));
+        expect(rectMid.width, closeTo(390.0, 0.5));
+
+        await tester.pump(const Duration(milliseconds: 500));
+        final rectSettled = tester.getRect(welcomeFinder);
+        expect(rectSettled.left, closeTo(0.0, 0.5));
+        expect(rectSettled.width, closeTo(390.0, 0.5));
+        expect(rectSettled.height, closeTo(844.0, 0.5));
+
+        final simproRect = tester.getRect(find.text('SIMPRO'));
+        expect((simproRect.center.dx - 195.0).abs(), lessThan(2.0));
+
+        // Lanjut ke form Login setelah timer Welcome selesai
+        await tester.pump(const Duration(milliseconds: 2200));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('CV. Arthamas Graha Login'), findsOneWidget);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'Role parity: Owner sees all 16 Web modules & Monitoring Ringkas shows Validasi Material/Stok Gudang, while Admin/Pengawas/Logistik are scoped strictly',
+      (WidgetTester tester) async {
+        const owner = Authentication(
+          id: 1,
+          name: 'Owner Sistem',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-owner',
+        );
+        const admin = Authentication(
+          id: 2,
+          name: 'Admin Sistem',
+          username: 'admin',
+          role: 'admin',
+          isOwner: false,
+          token: 'tok-admin',
+          permissions: [
+            AppPermissions.dashboardView,
+            AppPermissions.clientsView,
+            AppPermissions.projectsView,
+            AppPermissions.progressView,
+            AppPermissions.materialsView,
+            AppPermissions.materialRequestsView,
+            AppPermissions.equipmentsView,
+            AppPermissions.financeView,
+            AppPermissions.documentsView,
+            AppPermissions.reportsView,
+            AppPermissions.reportsExport,
+            AppPermissions.usersView,
+            AppPermissions.siteSurveysView,
+            AppPermissions.siteSurveysCreate,
+            AppPermissions.siteSurveysApprove,
+            AppPermissions.settingsView,
+          ],
+        );
+        const pengawas = Authentication(
+          id: 3,
+          name: 'Pengawas Lapangan',
+          username: 'pengawas',
+          role: 'pengawas',
+          isOwner: false,
+          token: 'tok-pengawas',
+          permissions: [
+            AppPermissions.dashboardView,
+            AppPermissions.projectsView,
+            AppPermissions.progressView,
+            AppPermissions.siteSurveysView,
+            AppPermissions.siteSurveysCreate,
+            AppPermissions.siteSurveysEdit,
+            AppPermissions.siteSurveysApprove,
+            AppPermissions.materialRequestsView,
+            AppPermissions.documentsView,
+            AppPermissions.reportsView,
+          ],
+        );
+
+        final ownerRoutes =
+            collectAccessiblePages(owner).map((e) => e.route).toSet();
+        expect(ownerRoutes.length, 17);
+        expect(ownerRoutes, contains(SurveySubmissionPage.routeName));
+        expect(ownerRoutes, contains(MaterialRequestsPage.approvalsRouteName));
+        expect(ownerRoutes, contains(MaterialsPage.projectItemsRouteName));
+        expect(ownerRoutes, contains(MaterialsPage.routeName));
+        expect(ownerRoutes, contains(SystemSettingsPage.routeName));
+        expect(ownerRoutes, contains(ReportsExportPage.routeName));
+
+        final adminRoutes =
+            collectAccessiblePages(admin).map((e) => e.route).toSet();
+        expect(adminRoutes, contains(SurveySubmissionPage.routeName));
+        expect(adminRoutes, contains(SystemSettingsPage.routeName));
+        expect(adminRoutes, contains(UsersManagementPage.routeName));
+        expect(
+          adminRoutes,
+          isNot(contains(MaterialRequestsPage.approvalsRouteName)),
+        );
+
+        final pengawasRoutes =
+            collectAccessiblePages(pengawas).map((e) => e.route).toSet();
+        expect(pengawasRoutes, contains(SurveySubmissionPage.routeName));
+        expect(pengawasRoutes, contains(ReportsExportPage.routeName));
+        expect(pengawasRoutes, contains(SurveyApprovalsPage.routeName));
+        expect(pengawasRoutes, isNot(contains(MaterialsPage.routeName)));
+        expect(
+          pengawasRoutes,
+          isNot(contains(MaterialRequestsPage.approvalsRouteName)),
+        );
+        expect(
+          pengawasRoutes,
+          isNot(contains(SystemSettingsPage.routeName)),
+        );
+
+        const fullOwnerSummary = DashboardSummary(
+          activeProjects: 5,
+          finishedProjects: 2,
+          totalProjects: 7,
+          totalBudgetValue: 900000000,
+          totalSpentValue: 400000000,
+          totalRemainingBudgetValue: 500000000,
+          totalRab: 'Rp 900.000.000',
+          realisasiBiaya: 'Rp 400.000.000',
+          sisaAnggaran: 'Rp 500.000.000',
+          realisasiPercent: 44.4,
+          budgetStatus: 'Aman',
+          projectProgress: [],
+          expenseCategories: [],
+          capabilities: {
+            'is_owner': true,
+            'can_view_projects': true,
+            'can_view_finance': true,
+            'can_view_materials': true,
+            'can_view_material_requests': true,
+            'can_approve_material_requests': true,
+            'can_view_equipments': true,
+            'can_view_clients': true,
+            'can_view_documents': true,
+            'can_approve_surveys': true,
+          },
+          widgets: {
+            'kpi_cards': true,
+            'kpi_finance': true,
+          },
+          operationalStats: DashboardOperationalStats(
+            mrPending: 4,
+            warehouseTotal: 18,
+            warehouseLowStock: 2,
+            equipAvailable: 9,
+            equipBorrowed: 1,
+            clientsTotal: 6,
+            documentsTotal: 14,
+          ),
+        );
+        final bloc = DashboardBloc(
+          getDashboardUseCase: GetDashboardUseCase(
+            _FakeDashboardRepo(result: Right(fullOwnerSummary)),
+          ),
+        )..add(const DashboardLoadRequested());
+        addTearDown(bloc.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DashboardPage(
+              dashboardBloc: bloc,
+              userOverride: owner,
+              currentDateOverride: DateTime(2026, 11, 29),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final insightsFinder = find.byType(DashboardSimpleInsightsSection);
+        await tester.scrollUntilVisible(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('VALIDASI MATERIAL'),
+          ),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('VALIDASI MATERIAL'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('STOK GUDANG'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: insightsFinder, matching: find.text('TOTAL RAB')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Route /materials/proyek opens tab Material Proyek and /material-requests/approvals restricts access to Owner only',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.contains('/materials/project-items')) {
+            return http.Response(jsonEncode({'data': []}), 200);
+          }
+          if (req.url.path.contains('/materials/transactions')) {
+            return http.Response(jsonEncode({'data': []}), 200);
+          }
+          if (req.url.path.contains('/materials')) {
+            return http.Response(
+              jsonEncode({'data': [], 'units': ['Sak'], 'stats': {}}),
+              200,
+            );
+          }
+          if (req.url.path.contains('/material-requests')) {
+            return http.Response(jsonEncode({'data': []}), 200);
+          }
+          return http.Response(jsonEncode({'data': {}}), 200);
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-route-check'),
+          connectivity: _WidgetTestConnectivity(),
+          httpClient: mockHttp,
+        );
+
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner Test',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-route-check',
+        );
+
+        await tester.pumpWidget(
+          const SimproApp(
+            key: ValueKey('materials_proyek'),
+            initialRoute: MaterialsPage.projectItemsRouteName,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+        expect(tabBar.controller?.index, 1);
+
+        // Non-owner ditolak di /material-approvals
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 2,
+          name: 'Admin Biasa',
+          username: 'admin',
+          role: 'admin',
+          isOwner: false,
+          token: 'tok-route-check',
+          permissions: [AppPermissions.materialRequestsView],
+        );
+
+        await tester.pumpWidget(
+          const SimproApp(
+            key: ValueKey('admin_material_approvals'),
+            initialRoute: MaterialRequestsPage.approvalsRouteName,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Akses Ditolak'), findsOneWidget);
+
+        // Owner diizinkan & langsung fokus Validasi Material (filter Menunggu)
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner Test',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-route-check',
+        );
+
+        await tester.pumpWidget(
+          const SimproApp(
+            key: ValueKey('owner_material_approvals'),
+            initialRoute: MaterialRequestsPage.approvalsRouteName,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Validasi Material'), findsOneWidget);
+        final pendingChip = tester.widget<ChoiceChip>(
+          find.widgetWithText(ChoiceChip, 'Menunggu'),
+        );
+        expect(pendingChip.selected, isTrue);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'SurveySubmissionPage and SurveysPage integrate POST, GET detail, PUT revise, POST submit, and DELETE APIs with Keterangan label',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        Map<String, dynamic>? createdBody;
+        Map<String, dynamic>? updatedBody;
+        bool detailFetched = false;
+        bool draftSubmitted = false;
+        int? deletedSurveyId;
+
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/projects') && req.method == 'GET') {
+            return http.Response(jsonEncode({'data': []}), 200);
+          }
+          if (req.url.path.endsWith('/site-surveys') && req.method == 'POST') {
+            createdBody = jsonDecode(req.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({'success': true, 'message': 'Survei diajukan'}),
+              201,
+            );
+          }
+          if (req.url.path.endsWith('/site-surveys/15') && req.method == 'GET') {
+            detailFetched = true;
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'id': 15,
+                  'user_id': 1,
+                  'project_id': 2,
+                  'project': {
+                    'id': 2,
+                    'project_code': 'PRJ-002',
+                    'name': 'Ruko Deltamas',
+                    'location': 'Bekasi',
+                  },
+                  'surveyor': {'id': 3, 'name': 'Budi'},
+                  'status': 'rejected',
+                  'area_size': 350,
+                  'elevation': 12,
+                  'soil_type': 'Tanah Berpasir',
+                  'contour': 'Datar',
+                  'accessibility': 'Lahan siap bangun dekat jalan utama',
+                  'reviewer_notes': 'Lengkapi keterangan elevasi & foto',
+                  'documents': [],
+                },
+              }),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/site-surveys/15') && req.method == 'PUT') {
+            updatedBody = jsonDecode(req.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({'success': true, 'message': 'Revisi survei disimpan'}),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/site-surveys/15/submit') &&
+              req.method == 'POST') {
+            draftSubmitted = true;
+            return http.Response(
+              jsonEncode({'success': true, 'message': 'Survei diajukan ulang'}),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/site-surveys/15') &&
+              req.method == 'DELETE') {
+            deletedSurveyId = 15;
+            return http.Response(
+              jsonEncode({'success': true, 'message': 'Survei dihapus'}),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/site-surveys') && req.method == 'GET') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 15,
+                    'user_id': 1,
+                    'project_id': 2,
+                    'project': {
+                      'id': 2,
+                      'project_code': 'PRJ-002',
+                      'name': 'Ruko Deltamas',
+                      'location': 'Bekasi',
+                    },
+                    'surveyor': {'id': 3, 'name': 'Budi'},
+                    'status': 'rejected',
+                    'area_size': 350,
+                    'elevation': 12,
+                    'soil_type': 'Tanah Berpasir',
+                    'contour': 'Datar',
+                    'accessibility': 'Lahan siap bangun dekat jalan utama',
+                    'reviewer_notes': 'Lengkapi keterangan elevasi & foto',
+                    'documents': [],
+                  },
+                ],
+                'meta': {'photo_required': false},
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'data': {}}), 200);
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-survey-full'),
+          connectivity: _WidgetTestConnectivity(),
+          httpClient: mockHttp,
+        );
+
+        // User tanpa site-surveys.create ditolak di /survey-submission
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 8,
+          name: 'Staf',
+          username: 'staf',
+          role: 'logistik',
+          isOwner: false,
+          token: 'tok-survey-full',
+          permissions: [AppPermissions.siteSurveysView],
+        );
+
+        await tester.pumpWidget(
+          const SimproApp(
+            key: ValueKey('denied_survey_submission'),
+            initialRoute: SurveySubmissionPage.routeName,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Akses Ditolak'), findsOneWidget);
+
+        // Owner diizinkan mengajukan survei baru lewat /survey-submission
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-survey-full',
+          permissions: [
+            AppPermissions.siteSurveysView,
+            AppPermissions.siteSurveysCreate,
+            AppPermissions.siteSurveysEdit,
+            AppPermissions.siteSurveysDelete,
+          ],
+        );
+
+        await tester.pumpWidget(
+          const SimproApp(
+            key: ValueKey('owner_survey_submission'),
+            initialRoute: SurveySubmissionPage.routeName,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pengajuan Survei'), findsOneWidget);
+        expect(find.text('Keterangan Hasil Survei'), findsOneWidget);
+        expect(parseSurveyMetric('1.500'), 1500.0);
+        expect(parseSurveyMetric('2.500,5'), 2500.5);
+        expect(parseSurveyMetric('0 mdpl'), 0.0);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('survey_new_project')),
+          'Cluster Kalibata Baru',
+        );
+        await tester.ensureVisible(find.byKey(const Key('area_suggest_1000')));
+        await tester.tap(find.byKey(const Key('area_suggest_1000')));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.byKey(const Key('elev_suggest_0')));
+        await tester.tap(find.byKey(const Key('elev_suggest_0')));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.byKey(const Key('access_suggest_0')));
+        await tester.tap(find.byKey(const Key('access_suggest_0')));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.byKey(const Key('survey_submit_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('survey_submit_button')));
+        await tester.pumpAndSettle();
+
+        expect(createdBody?['new_project_name'], 'Cluster Kalibata Baru');
+        expect(createdBody?['area_size'], 1000.0);
+        expect(createdBody?['elevation'], 0.0);
+        expect(
+          createdBody?['accessibility'],
+          'Akses truk logistik lancar',
+        );
+        expect(createdBody?['submit_type'], 'pending');
+
+        // Masuk halaman daftar Survei Lokasi -> tampil "Keterangan:", Detail API, Revisi PUT API, Submit & Delete API
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(
+          const MaterialApp(home: SurveysPage()),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Keterangan: Lahan siap bangun dekat jalan utama'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Akses:'), findsNothing);
+
+        // Tap kartu -> buka Detail Sheet (GET /site-surveys/15)
+        await tester.tap(find.text('Ruko Deltamas'));
+        await tester.pumpAndSettle();
+        expect(detailFetched, isTrue);
+        expect(find.text('PRJ-002'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.edit_outlined).last);
+        await tester.pumpAndSettle();
+
+        // Revisi keterangan lalu Simpan Revisi (PUT /site-surveys/15)
+        await tester.enterText(
+          find.byKey(const Key('survey_accessibility_field')),
+          'Revisi keterangan survei lengkap',
+        );
+        await tester.ensureVisible(find.byKey(const Key('survey_save_draft_button')));
+        await tester.tap(find.byKey(const Key('survey_save_draft_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          updatedBody?['accessibility'],
+          'Revisi keterangan survei lengkap',
+        );
+
+        // Ajukan Review ulang (POST /site-surveys/15/submit)
+        await tester.tap(find.byKey(const Key('survey_submit_15')));
+        await tester.pumpAndSettle();
+        expect(draftSubmitted, isTrue);
+
+        // Hapus survei oleh Owner (DELETE /site-surveys/15)
+        await tester.tap(find.byKey(const Key('survey_delete_15')));
+        await tester.pumpAndSettle();
+        expect(find.text('Hapus Laporan Survei?'), findsOneWidget);
+        await tester.tap(find.text('Hapus').last);
+        await tester.pumpAndSettle();
+        expect(deletedSurveyId, 15);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'SurveySubmissionPage shows modern popup instead of red banner when upload returns HTTP 413 / THE POST IS TOO LARGE',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/projects') && req.method == 'GET') {
+            return http.Response(jsonEncode({'data': []}), 200);
+          }
+          if (req.url.path.endsWith('/site-surveys') && req.method == 'POST') {
+            return http.Response(
+              jsonEncode({'message': 'THE POST IS TOO LARGE'}),
+              413,
+            );
+          }
+          if (req.url.path.endsWith('/site-surveys') && req.method == 'GET') {
+            return http.Response(
+              jsonEncode({'success': true, 'data': [], 'meta': {}}),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'data': {}}), 200);
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-413-check'),
+          connectivity: _WidgetTestConnectivity(),
+          httpClient: mockHttp,
+        );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-413-check',
+          permissions: [
+            AppPermissions.siteSurveysView,
+            AppPermissions.siteSurveysCreate,
+          ],
+        );
+
+        await tester.pumpWidget(
+          const MaterialApp(home: SurveySubmissionPage()),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('survey_new_project')),
+          'Proyek Foto Besar',
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('survey_submit_button')),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('survey_submit_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('THE POST IS TOO LARGE'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.text('Ukuran Gambar Terlalu Besar'), findsOneWidget);
+        expect(find.textContaining('20 MB per file'), findsOneWidget);
+        expect(
+          find.byKey(const Key('image_too_large_ok_button')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('image_too_large_ok_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Ukuran Gambar Terlalu Besar'), findsNothing);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'ProgressReportPage displays 20 MB limit hint, filters >20 MB picks via shared popup, and shows popup on HTTP 413',
+      (WidgetTester tester) async {
+        expect(kMaxImageUploadBytes, 20 * 1024 * 1024);
+
+        var postAttempts = 0;
+        final db = AppDatabase(NativeDatabase.memory());
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/projects') && req.method == 'GET') {
+            return http.Response(
+              jsonEncode({
+                'data': [
+                  {
+                    'id': 21,
+                    'project_code': 'PRJ-21',
+                    'name': 'Renovasi Gedung A',
+                    'location': 'Semarang',
+                    'progress': 25,
+                    'status': 'aktif',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/progress') && req.method == 'GET') {
+            return http.Response(jsonEncode({'data': []}), 200);
+          }
+          if (req.url.path.endsWith('/projects/21/progress') &&
+              req.method == 'POST') {
+            postAttempts++;
+            if (postAttempts == 1) {
+              return http.Response(
+                jsonEncode({'message': 'THE POST IS TOO LARGE'}),
+                413,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'success': false,
+                'message':
+                    'Ukuran unggahan terlalu besar untuk batas server API saat ini (post_max_size: 8M, upload_max_filesize: 2M).',
+              }),
+              413,
+            );
+          }
+          return http.Response(jsonEncode({'data': {}}), 200);
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-prog-20mb'),
+          connectivity: _WidgetTestConnectivity(),
+          httpClient: mockHttp,
+        );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 2,
+          name: 'Pengawas',
+          username: 'pengawas',
+          role: 'pengawas',
+          isOwner: false,
+          token: 'tok-prog-20mb',
+          permissions: [
+            AppPermissions.progressView,
+            AppPermissions.progressCreate,
+          ],
+        );
+
+        await tester.pumpWidget(const MaterialApp(home: ProgressReportPage()));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('20 MB per file'), findsOneWidget);
+
+        // Uji filter helper shared: 20 MB pas diterima, 21 MB ditolak + pop-up tampil
+        final pageCtx = tester.element(find.byType(ProgressReportPage));
+        final file20Mb = XFile.fromData(
+          Uint8List(20 * 1024 * 1024),
+          path: '/tmp/foto_20mb.jpg',
+          name: 'foto_20mb.jpg',
+        );
+        final file21Mb = XFile.fromData(
+          Uint8List(21 * 1024 * 1024),
+          path: '/tmp/foto_21mb.jpg',
+          name: 'foto_21mb.jpg',
+        );
+        final acceptedFuture = filterPickedImagesWithinLimit(
+          pageCtx,
+          [file20Mb, file21Mb],
+          remainingSlots: 5,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ukuran Gambar Terlalu Besar'), findsOneWidget);
+        expect(find.textContaining('foto_21mb.jpg (21.0 MB)'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('image_too_large_ok_button')));
+        await tester.pumpAndSettle();
+
+        final acceptedFiles = await acceptedFuture;
+        expect(acceptedFiles.length, 1);
+        expect(acceptedFiles.first.name, 'foto_20mb.jpg');
+
+        // Uji respons HTTP 413 saat kirim laporan progres memunculkan pop-up modern, bukan SnackBar merah
+        await tester.enterText(
+          find.byKey(const Key('progress_notes_field')),
+          'Progress pemasangan atap bajaringan',
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('progress_submit_button')),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('progress_submit_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.text('Ukuran Gambar Terlalu Besar'), findsOneWidget);
+        expect(find.text('THE POST IS TOO LARGE'), findsNothing);
+        await tester.tap(find.byKey(const Key('image_too_large_ok_button')));
+        await tester.pumpAndSettle();
+
+        // Uji respons HTTP 413 dengan diagnostik batas PHP server menampilkan catatan server spesifik
+        await tester.tap(find.byKey(const Key('progress_submit_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Ukuran Gambar Terlalu Besar'), findsOneWidget);
+        expect(find.textContaining('post_max_size: 8M'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('image_too_large_ok_button')));
+        await tester.pumpAndSettle();
 
         await _disposeTestServices(tester);
       },

@@ -30,12 +30,14 @@ class _LogoutCardState extends State<LogoutCard> {
           children: [
             Icon(Icons.logout_rounded, color: AppColors.danger, size: 22),
             SizedBox(width: 8),
-            Text(
-              'Konfirmasi Keluar',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.ink,
+            Expanded(
+              child: Text(
+                'Konfirmasi Keluar',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.ink,
+                ),
               ),
             ),
           ],
@@ -77,7 +79,7 @@ class _LogoutCardState extends State<LogoutCard> {
     );
 
     if (confirmed != true || !mounted) return;
-    final navigator = Navigator.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
 
     setState(() => _loggingOut = true);
     if (AppServices.isInitialized) {

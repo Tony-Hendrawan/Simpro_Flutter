@@ -18,6 +18,7 @@ import '../../../projects/presentation/pages/projects_page.dart';
 import '../../../reports/presentation/pages/reports_export_page.dart';
 import '../../../settings/presentation/pages/system_settings_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
+import '../../../surveys/presentation/pages/survey_submission_page.dart';
 import '../../../surveys/presentation/pages/surveys_page.dart';
 import '../../../users/presentation/pages/users_management_page.dart';
 import '../../data/data_sources/dashboard_remote_data_source.dart';
@@ -626,7 +627,9 @@ class AppModuleDestination {
   final IconData icon;
   final String svgAsset;
   final Color accentColor;
-  final String permission;
+  final String? permission;
+  final bool ownerOnly;
+  final bool settingsAccess;
   final String route;
 
   const AppModuleDestination({
@@ -636,9 +639,20 @@ class AppModuleDestination {
     required this.icon,
     required this.svgAsset,
     this.accentColor = AppColors.primary,
-    required this.permission,
+    this.permission,
+    this.ownerOnly = false,
+    this.settingsAccess = false,
     required this.route,
   });
+
+  bool isAccessibleBy(Object? roleOrUser) {
+    return AccessControl.canAccessModule(
+      roleOrUser,
+      permission,
+      ownerOnly: ownerOnly,
+      settingsAccess: settingsAccess,
+    );
+  }
 }
 
 /// Kelompok modul layanan SIMPRO pada Dashboard & Tab Modul.
@@ -680,7 +694,7 @@ const List<AppModuleSection> appModuleCatalog = [
       AppModuleDestination(
         label: 'Survei Lokasi',
         shortLabel: 'Survei',
-        subtitle: 'Input draf & laporan kondisi lahan',
+        subtitle: 'Daftar, revisi & pengajuan survei lokasi',
         icon: Icons.location_on_rounded,
         svgAsset: 'assets/icons/surveys.svg',
         accentColor: Color(0xFF0EA5E9),
@@ -688,8 +702,18 @@ const List<AppModuleSection> appModuleCatalog = [
         route: SurveysPage.routeName,
       ),
       AppModuleDestination(
+        label: 'Pengajuan Survei',
+        shortLabel: 'Pengajuan Survei',
+        subtitle: 'Ajukan laporan survei lahan & proyek baru',
+        icon: Icons.add_location_alt_rounded,
+        svgAsset: 'assets/icons/surveys.svg',
+        accentColor: Color(0xFF0284C7),
+        permission: AppPermissions.siteSurveysCreate,
+        route: SurveySubmissionPage.routeName,
+      ),
+      AppModuleDestination(
         label: 'Validasi Survei',
-        shortLabel: 'Validasi',
+        shortLabel: 'Validasi Survei',
         subtitle: 'Tinjau, ACC atau revisi survei',
         icon: Icons.fact_check_rounded,
         svgAsset: 'assets/icons/approvals.svg',
@@ -713,9 +737,9 @@ const List<AppModuleSection> appModuleCatalog = [
     title: 'Logistik & Aset',
     items: [
       AppModuleDestination(
-        label: 'Stok Gudang & Material Proyek',
-        shortLabel: 'Material',
-        subtitle: 'Katalog material, sisa proyek & mutasi',
+        label: 'Stok Khusus Gudang',
+        shortLabel: 'Stok Gudang',
+        subtitle: 'Katalog stok gudang & mutasi stok',
         icon: Icons.inventory_2_rounded,
         svgAsset: 'assets/icons/materials.svg',
         accentColor: Color(0xFFD97706),
@@ -723,14 +747,35 @@ const List<AppModuleSection> appModuleCatalog = [
         route: MaterialsPage.routeName,
       ),
       AppModuleDestination(
+        label: 'Material Proyek',
+        shortLabel: 'Material Proyek',
+        subtitle: 'Alokasi & sisa material proyek aktif',
+        icon: Icons.layers_rounded,
+        svgAsset: 'assets/icons/materials.svg',
+        accentColor: Color(0xFF0EA5E9),
+        permission: AppPermissions.materialsView,
+        route: MaterialsPage.projectItemsRouteName,
+      ),
+      AppModuleDestination(
         label: 'Pengajuan Material',
         shortLabel: 'Pengajuan',
-        subtitle: 'Ajukan kebutuhan material & validasi nota',
+        subtitle: 'Ajukan kebutuhan material & nota',
         icon: Icons.local_mall_rounded,
         svgAsset: 'assets/icons/material_requests.svg',
         accentColor: Color(0xFFEA580C),
         permission: AppPermissions.materialRequestsView,
         route: MaterialRequestsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Validasi Material',
+        shortLabel: 'Validasi Material',
+        subtitle: 'ACC, tolak & realisasi pengajuan material',
+        icon: Icons.assignment_turned_in_rounded,
+        svgAsset: 'assets/icons/approvals.svg',
+        accentColor: Color(0xFF10B981),
+        permission: AppPermissions.materialRequestsView,
+        ownerOnly: true,
+        route: MaterialRequestsPage.approvalsRouteName,
       ),
       AppModuleDestination(
         label: 'Alat Berat & Aset',
@@ -780,11 +825,11 @@ const List<AppModuleSection> appModuleCatalog = [
       AppModuleDestination(
         label: 'Generate Laporan',
         shortLabel: 'Laporan',
-        subtitle: 'Ekspor PDF / Excel sesuai izin',
+        subtitle: 'Pratinjau & ekspor PDF / Excel sesuai izin',
         icon: Icons.assessment_rounded,
         svgAsset: 'assets/icons/reports.svg',
         accentColor: Color(0xFF4F46E5),
-        permission: AppPermissions.reportsExport,
+        permission: AppPermissions.reportsView,
         route: ReportsExportPage.routeName,
       ),
     ],
@@ -810,6 +855,7 @@ const List<AppModuleSection> appModuleCatalog = [
         svgAsset: 'assets/icons/settings.svg',
         accentColor: Color(0xFF475569),
         permission: AppPermissions.settingsView,
+        settingsAccess: true,
         route: SystemSettingsPage.routeName,
       ),
     ],
@@ -843,7 +889,7 @@ class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
 
     for (final section in appModuleCatalog) {
       final visible = section.items.where((item) {
-        if (!AccessControl.can(widget.user, item.permission)) return false;
+        if (!item.isAccessibleBy(widget.user)) return false;
         if (normalizedQuery.isEmpty) return true;
         return item.label.toLowerCase().contains(normalizedQuery) ||
             item.shortLabel.toLowerCase().contains(normalizedQuery) ||

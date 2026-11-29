@@ -4,8 +4,11 @@ import '../../domain/entities/survey_entity.dart';
 class SurveyModel extends SurveyEntity {
   const SurveyModel({
     required super.id,
+    super.userId,
     super.projectId,
+    super.projectCode,
     required super.projectName,
+    super.projectLocation,
     required super.surveyorName,
     required super.surveyDate,
     required super.landCondition,
@@ -34,8 +37,11 @@ class SurveyModel extends SurveyEntity {
 
     return SurveyModel(
       id: id,
+      userId: (json['user_id'] as num?)?.toInt(),
       projectId: (json['project_id'] as num?)?.toInt(),
+      projectCode: project?['project_code']?.toString() ?? '',
       projectName: project?['name']?.toString() ?? 'Proyek #${json['project_id'] ?? '-'}',
+      projectLocation: project?['location']?.toString() ?? '',
       surveyorName: surveyor?['name']?.toString() ?? '-',
       surveyDate: AppFormatters.dateShort(json['created_at']?.toString()),
       landCondition: [
@@ -44,8 +50,8 @@ class SurveyModel extends SurveyEntity {
       ].join(' · '),
       status: json['status']?.toString() ?? 'draft',
       notes: json['reviewer_notes']?.toString() ?? '',
-      areaSize: (json['area_size'] as num?)?.toDouble(),
-      elevation: (json['elevation'] as num?)?.toDouble(),
+      areaSize: _parseDouble(json['area_size']),
+      elevation: _parseDouble(json['elevation']),
       soilType: soil,
       contour: contour,
       accessibility: json['accessibility']?.toString(),
@@ -54,5 +60,16 @@ class SurveyModel extends SurveyEntity {
           .map((d) => SurveyDocumentItem.fromJson(Map<String, dynamic>.from(d)))
           .toList(),
     );
+  }
+
+  static double? _parseDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is num) return value.toDouble();
+    final raw = value.toString().trim();
+    if (raw.isEmpty) return null;
+    if (raw.contains('.') && raw.contains(',')) {
+      return double.tryParse(raw.replaceAll('.', '').replaceAll(',', '.'));
+    }
+    return double.tryParse(raw.replaceAll(',', '.'));
   }
 }

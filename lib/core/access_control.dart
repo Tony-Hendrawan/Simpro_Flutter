@@ -49,7 +49,9 @@ class AppPermissions {
 
   static const siteSurveysView = 'site-surveys.view';
   static const siteSurveysCreate = 'site-surveys.create';
+  static const siteSurveysEdit = 'site-surveys.edit';
   static const siteSurveysApprove = 'site-surveys.approve';
+  static const siteSurveysDelete = 'site-surveys.delete';
 
   static const settingsView = 'settings.view';
 }
@@ -61,6 +63,65 @@ class AccessControl {
     final user = AppServices.instance.currentUser;
     if (user == null) return false;
     return user.can(permission);
+  }
+
+  static Authentication? _resolveUser(Object? roleOrUser) {
+    if (roleOrUser is Authentication) {
+      return roleOrUser;
+    }
+    if (AppServices.isInitialized) {
+      return AppServices.instance.currentUser;
+    }
+    return null;
+  }
+
+  /// Cek apakah akun memiliki peran Owner.
+  static bool isUserOwner(Object? roleOrUser) {
+    final user = _resolveUser(roleOrUser);
+    if (user != null) {
+      return user.isOwner ||
+          user.role.toLowerCase() == 'owner' ||
+          user.roles.any((r) => r.toLowerCase() == 'owner');
+    }
+    if (roleOrUser is String && roleOrUser.trim().isNotEmpty) {
+      return roleOrUser.trim().toLowerCase() == 'owner';
+    }
+    return false;
+  }
+
+  /// Cek apakah akun memiliki peran Admin Sistem.
+  static bool isUserAdminSystem(Object? roleOrUser) {
+    final user = _resolveUser(roleOrUser);
+    if (user != null) {
+      return user.role.toLowerCase() == 'admin' ||
+          user.roles.any((r) => r.toLowerCase() == 'admin');
+    }
+    if (roleOrUser is String && roleOrUser.trim().isNotEmpty) {
+      return roleOrUser.trim().toLowerCase() == 'admin';
+    }
+    return false;
+  }
+
+  /// Evaluasi akses modul/rute penuh selaras Web (`ownerOnly`, `settingsAccess`, dan `permission`).
+  static bool canAccessModule(
+    Object? roleOrUser,
+    String? permission, {
+    bool ownerOnly = false,
+    bool settingsAccess = false,
+  }) {
+    if (ownerOnly && !isUserOwner(roleOrUser)) {
+      return false;
+    }
+    if (settingsAccess &&
+        !isUserOwner(roleOrUser) &&
+        !isUserAdminSystem(roleOrUser)) {
+      return false;
+    }
+    if (permission == null || permission.trim().isEmpty) {
+      return _resolveUser(roleOrUser) != null ||
+          (roleOrUser is String && roleOrUser.trim().isNotEmpty);
+    }
+    return can(roleOrUser, permission);
   }
 
   /// Mendukung pengecekan dengan objek [Authentication] maupun `String? role` lama.
@@ -84,9 +145,7 @@ class AccessControl {
 
   static bool get isOwner {
     if (!AppServices.isInitialized) return false;
-    final user = AppServices.instance.currentUser;
-    if (user == null) return false;
-    return user.isOwner || user.role.toLowerCase() == 'owner';
+    return isUserOwner(AppServices.instance.currentUser);
   }
 
   static Future<Authentication?> currentUser() async {
@@ -115,7 +174,10 @@ class AccessControl {
       AppPermissions.usersView,
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
+      AppPermissions.siteSurveysCreate,
+      AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
+      AppPermissions.siteSurveysDelete,
       AppPermissions.settingsView,
     },
     'admin': {
@@ -124,6 +186,7 @@ class AccessControl {
       AppPermissions.clientsView,
       AppPermissions.projectsView,
       AppPermissions.progressView,
+      AppPermissions.progressCreate,
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
       AppPermissions.equipmentsView,
@@ -134,6 +197,8 @@ class AccessControl {
       AppPermissions.usersView,
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
+      AppPermissions.siteSurveysCreate,
+      AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
       AppPermissions.settingsView,
     },
@@ -150,6 +215,7 @@ class AccessControl {
       AppPermissions.reportsView,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
+      AppPermissions.siteSurveysEdit,
     },
     'logistik': {
       AppPermissions.dashboardView,
@@ -175,17 +241,25 @@ class AccessControl {
 
 class PermissionGuard extends StatelessWidget {
   final String? permission;
+  final bool ownerOnly;
+  final bool settingsAccess;
   final Widget child;
 
   const PermissionGuard({
     this.permission,
+    this.ownerOnly = false,
+    this.settingsAccess = false,
     required this.child,
     super.key,
   });
 
   bool _isAllowed(Authentication user) {
-    final perm = permission;
-    return perm == null || user.can(perm);
+    return AccessControl.canAccessModule(
+      user,
+      permission,
+      ownerOnly: ownerOnly,
+      settingsAccess: settingsAccess,
+    );
   }
 
   @override
@@ -202,6 +276,8 @@ class PermissionGuard extends StatelessWidget {
         }
         return _AsyncPermissionGate(
           permission: permission,
+          ownerOnly: ownerOnly,
+          settingsAccess: settingsAccess,
           deniedBuilder: _buildDeniedScaffold,
           child: child,
         );
@@ -227,11 +303,15 @@ class PermissionGuard extends StatelessWidget {
 
 class _AsyncPermissionGate extends StatefulWidget {
   final String? permission;
+  final bool ownerOnly;
+  final bool settingsAccess;
   final Widget Function() deniedBuilder;
   final Widget child;
 
   const _AsyncPermissionGate({
     required this.permission,
+    required this.ownerOnly,
+    required this.settingsAccess,
     required this.deniedBuilder,
     required this.child,
   });
@@ -254,8 +334,13 @@ class _AsyncPermissionGateState extends State<_AsyncPermissionGate> {
           );
         }
         final user = snapshot.data;
-        final perm = widget.permission;
-        if (user != null && (perm == null || user.can(perm))) {
+        if (user != null &&
+            AccessControl.canAccessModule(
+              user,
+              widget.permission,
+              ownerOnly: widget.ownerOnly,
+              settingsAccess: widget.settingsAccess,
+            )) {
           return widget.child;
         }
         return widget.deniedBuilder();
