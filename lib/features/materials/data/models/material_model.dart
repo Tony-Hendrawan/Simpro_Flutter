@@ -4,6 +4,7 @@ class MaterialModel extends MaterialEntity {
   const MaterialModel({
     required super.id,
     required super.name,
+    super.catalogScope,
     required super.stock,
     required super.minimumStock,
     required super.pricePerUnit,
@@ -11,184 +12,85 @@ class MaterialModel extends MaterialEntity {
     super.specification,
     super.supplier,
     super.rentalPricePerUnit,
-    super.discountPercent,
-    super.discountAmount,
+    super.effectivePrice,
+    super.isLowStock,
   });
 
-  static List<MaterialModel> get mockMaterials => const [
-    MaterialModel(
-      id: 1,
-      name: 'Semen Gresik (50kg)',
-      stock: 1250,
-      minimumStock: 500,
-      pricePerUnit: 65000,
-      unit: 'Sak',
-      specification: 'Portland Pozzolan Cement (PPC)',
-      supplier: 'PT Semen Indonesia Group',
-    ),
-    MaterialModel(
-      id: 2,
-      name: 'Besi Beton Ulir D12',
-      stock: 380,
-      minimumStock: 500,
-      pricePerUnit: 85000,
-      unit: 'Batang',
-      specification: 'BJTS 420B Toleransi SNI 0.3mm',
-      supplier: 'PT Krakatau Steel Tbk',
-    ),
-    MaterialModel(
-      id: 3,
-      name: 'Pasir Cor Super',
-      stock: 120,
-      minimumStock: 200,
-      pricePerUnit: 350000,
-      unit: 'M3',
-      specification: 'Bebas Lumpur & Organik < 3%',
-      supplier: 'CV Mitra Pasir Mandiri',
-    ),
-    MaterialModel(
-      id: 4,
-      name: 'Batu Belah Kali',
-      stock: 600,
-      minimumStock: 300,
-      pricePerUnit: 250000,
-      unit: 'M3',
-      specification: 'Batu Kali Keras untuk Pondasi',
-      supplier: 'Kuari Alam Mandiri',
-    ),
-    MaterialModel(
-      id: 5,
-      name: 'Keramik Roman 60x60',
-      stock: 850,
-      minimumStock: 400,
-      pricePerUnit: 150000,
-      unit: 'Dus',
-      specification: 'Glazed Porcelain Tiles Grade A',
-      supplier: 'PT Roman Ceramics',
-    ),
-    MaterialModel(
-      id: 6,
-      name: 'Baja Profil H-Beam',
-      stock: 95,
-      minimumStock: 50,
-      pricePerUnit: 1200000,
-      unit: 'Batang',
-      specification: 'SS400 / JIS G3101 Panjang 12m',
-      supplier: 'PT Gunung Raja Paksi',
-    ),
-    MaterialModel(
-      id: 7,
-      name: 'Semen Tiga Roda (50kg)',
-      stock: 2400,
-      minimumStock: 1000,
-      pricePerUnit: 67000,
-      unit: 'Sak',
-      specification: 'Portland Composite Cement (PCC)',
-      supplier: 'PT Indocement Tunggal Prakarsa',
-    ),
-    MaterialModel(
-      id: 8,
-      name: 'Semen Gresik Portland Composite (40kg)',
-      stock: 450,
-      minimumStock: 100,
-      pricePerUnit: 68000,
-      unit: 'Sak',
-      specification: 'SNI 2049:2015 Tipe PCC',
-      supplier: 'PT Semen Indonesia Group',
-      discountPercent: 10,
-    ),
-    MaterialModel(
-      id: 9,
-      name: 'Besi Beton Ulir D13 mm x 12m (SNI)',
-      stock: 850,
-      minimumStock: 200,
-      pricePerUnit: 115000,
-      unit: 'Batang',
-      specification: 'BJTS 420B SNI 2052:2017',
-      supplier: 'PT Krakatau Steel Tbk',
-    ),
-    MaterialModel(
-      id: 10,
-      name: 'Besi Beton Polos TP24 Dia 10mm x 12m',
-      stock: 520,
-      minimumStock: 150,
-      pricePerUnit: 78000,
-      unit: 'Batang',
-      specification: 'BJTP 280 SNI Standar',
-      supplier: 'PT Krakatau Steel Tbk',
-      discountPercent: 5,
-    ),
-    MaterialModel(
-      id: 11,
-      name: 'Pasir Pasang Super Cilegon',
-      stock: 45,
-      minimumStock: 15,
-      pricePerUnit: 280000,
-      unit: 'M3',
-      specification: 'Gradasi 0-4mm Bebas Lumpur',
-      supplier: 'CV Mitra Pasir Mandiri',
-    ),
-    MaterialModel(
-      id: 12,
-      name: 'Batu Split Cor 2/3 Clean',
-      stock: 30,
-      minimumStock: 10,
-      pricePerUnit: 295000,
-      unit: 'M3',
-      specification: 'Ukuran 20-30mm Abu Batu Rendah',
-      supplier: 'PT Quary Granit Cilegon',
-    ),
-    MaterialModel(
-      id: 13,
-      name: 'Bata Ringan Hebel 7.5cm Standard',
-      stock: 120,
-      minimumStock: 40,
-      pricePerUnit: 620000,
-      unit: 'M3',
-      specification: 'Kerapatan 550kg/m3 Kuat Tekan 4N/mm2',
-      supplier: 'PT Powerblock Indonesia',
-      discountAmount: 20000,
-    ),
-    MaterialModel(
-      id: 14,
-      name: 'Baja Ringan Truss C75.075 SNI',
-      stock: 320,
-      minimumStock: 100,
-      pricePerUnit: 85000,
-      unit: 'Batang',
-      specification: 'G550 AZ100 Ketebalan 0.75mm',
-      supplier: 'PT Sunrise Steel',
-      rentalPricePerUnit: 15000,
-    ),
-    MaterialModel(
-      id: 15,
-      name: 'Triplek Meranti 9mm (122x244cm)',
-      stock: 60,
-      minimumStock: 30,
-      pricePerUnit: 125000,
-      unit: 'Lembar',
-      specification: 'Ketebalan 9mm Full Kayu Meranti',
-      supplier: 'PT Sumber Kayu Lestari',
-    ),
-    MaterialModel(
-      id: 16,
-      name: 'Cat Tembok Exterior Dulux Weathershield 20L',
-      stock: 8,
-      minimumStock: 15,
-      pricePerUnit: 1450000,
-      unit: 'Galon',
-      specification: 'Weathershield Anti-UV & Jamur',
-      supplier: 'PT AkzoNobel Deco Indonesia',
-    ),
-    MaterialModel(
-      id: 17,
-      name: 'Pipa PVC Wavin AW 3 inch x 4m',
-      stock: 18,
-      minimumStock: 25,
-      pricePerUnit: 135000,
-      unit: 'Batang',
-      specification: 'Kelas AW Tekanan Kerja 10kg/cm2',
-      supplier: 'PT Wavin Rucika Duta',
-    ),
-  ];
+  factory MaterialModel.fromJson(Map<String, dynamic> json) {
+    final stock = (json['stock'] as num?)?.toDouble() ?? 0.0;
+    final minStock = (json['minimum_stock'] as num?)?.toDouble() ?? 0.0;
+    final price = (json['price_per_unit'] as num?)?.toDouble() ?? 0.0;
+    return MaterialModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name'] as String? ?? '-',
+      catalogScope: json['catalog_scope'] as String? ?? 'warehouse',
+      stock: stock,
+      minimumStock: minStock,
+      unit: json['unit'] as String? ?? 'Pcs',
+      pricePerUnit: price,
+      rentalPricePerUnit: (json['rental_price_per_unit'] as num?)?.toDouble(),
+      effectivePrice: (json['effective_price'] as num?)?.toDouble() ?? price,
+      specification: json['specification'] as String?,
+      supplier: json['supplier']?.toString(),
+      isLowStock: json['is_low_stock'] as bool? ?? (stock <= minStock),
+    );
+  }
+}
+
+class MaterialTransactionModel {
+  final int id;
+  final int materialId;
+  final String materialName;
+  final String materialUnit;
+  final String type; // 'in' | 'out'
+  final int quantity;
+  final String? supplier;
+  final int? projectId;
+  final String? projectName;
+  final String transactionDate;
+  final String? recordedBy;
+  final bool hasDeliveryOrder;
+  final String? deliveryOrderUrl;
+  final String? voidedAt;
+  final String? voidReason;
+
+  const MaterialTransactionModel({
+    required this.id,
+    required this.materialId,
+    required this.materialName,
+    required this.materialUnit,
+    required this.type,
+    required this.quantity,
+    this.supplier,
+    this.projectId,
+    this.projectName,
+    required this.transactionDate,
+    this.recordedBy,
+    this.hasDeliveryOrder = false,
+    this.deliveryOrderUrl,
+    this.voidedAt,
+    this.voidReason,
+  });
+
+  bool get isVoided => voidedAt != null && voidedAt!.isNotEmpty;
+
+  factory MaterialTransactionModel.fromJson(Map<String, dynamic> json) {
+    return MaterialTransactionModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      materialId: (json['material_id'] as num?)?.toInt() ?? 0,
+      materialName: json['material_name'] as String? ?? '-',
+      materialUnit: json['material_unit'] as String? ?? '',
+      type: json['type'] as String? ?? 'out',
+      quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+      supplier: json['supplier'] as String?,
+      projectId: (json['project_id'] as num?)?.toInt(),
+      projectName: json['project_name'] as String?,
+      transactionDate: json['transaction_date'] as String? ?? '-',
+      recordedBy: json['recorded_by'] as String?,
+      hasDeliveryOrder: json['has_delivery_order'] as bool? ?? false,
+      deliveryOrderUrl: json['delivery_order_url'] as String?,
+      voidedAt: json['voided_at'] as String?,
+      voidReason: json['void_reason'] as String?,
+    );
+  }
 }
