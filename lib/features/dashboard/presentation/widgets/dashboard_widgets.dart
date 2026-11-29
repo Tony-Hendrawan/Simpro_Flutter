@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+
 import '../../../../core/access_control.dart';
+import '../../../../core/ui/app_components.dart';
+import '../../../authentication/domain/entities/authentication.dart';
 import '../../../clients/presentation/pages/clients_page.dart';
 import '../../../documents/presentation/pages/documents_page.dart';
 import '../../../equipments/presentation/pages/equipments_page.dart';
 import '../../../finance/presentation/pages/finance_page.dart';
+import '../../../invoices/presentation/pages/invoices_page.dart';
 import '../../../material_requests/presentation/pages/material_requests_page.dart';
 import '../../../materials/presentation/pages/materials_page.dart';
 import '../../../progress/presentation/pages/progress_report_page.dart';
@@ -13,315 +20,1168 @@ import '../../../settings/presentation/pages/system_settings_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
 import '../../../surveys/presentation/pages/surveys_page.dart';
 import '../../../users/presentation/pages/users_management_page.dart';
+import '../../data/data_sources/dashboard_remote_data_source.dart';
+import '../../domain/entities/dashboard_summary.dart';
 
-// ── Menu Grid (ikon + label, 4 kolom, langsung di beranda) ──
-// Item dan jumlahnya sama persis dengan slide drawer (14 item).
-// Awalnya ditampilkan 7 item, posisi ke-8 adalah "Tampilkan Semua"
-// yang saat ditekan menampilkan semua menu + tombol "Sembunyikan".
-class DashboardQuickActions extends StatefulWidget {
-  final ValueChanged<int>? onSelectTab;
-  final String? role;
+import 'dashboard_bottom_nav.dart';
 
-  const DashboardQuickActions({super.key, this.onSelectTab, this.role});
 
-  @override
-  State<DashboardQuickActions> createState() => _DashboardQuickActionsState();
+/// Menampilkan sheet filter & pencarian aktivitas dashboard dengan animasi halus.
+void showDashboardActivitiesFilterSheet(
+  BuildContext context,
+  List<DashboardActivityItem> initialItems,
+) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    sheetAnimationStyle: const AnimationStyle(
+      duration: Duration(milliseconds: 380),
+      reverseDuration: Duration(milliseconds: 280),
+      curve: Curves.easeOutQuart,
+    ),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => _ActivitiesFilterSheet(initialItems: initialItems),
+  );
 }
 
-class _DashboardQuickActionsState extends State<DashboardQuickActions> {
-  bool _showAll = false;
+class _ActivitiesFilterSheet extends StatefulWidget {
+  final List<DashboardActivityItem> initialItems;
 
-  static const List<_MenuItem> _allItems = [
-    _MenuItem(
-      title: 'Klien & Vendor',
-      icon: Icons.people_alt_outlined,
-      permission: AppPermissions.clientsView,
-    ),
-    _MenuItem(
-      title: 'Survei Lokasi',
-      icon: Icons.pin_drop_outlined,
-      permission: AppPermissions.siteSurveysView,
-    ),
-    _MenuItem(
-      title: 'Validasi Survei',
-      icon: Icons.fact_check_outlined,
-      permission: AppPermissions.siteSurveysApprove,
-    ),
-    _MenuItem(
-      title: 'Daftar Proyek',
-      icon: Icons.format_list_bulleted_rounded,
-      permission: AppPermissions.projectsView,
-    ),
-    _MenuItem(
-      title: 'Laporan Pengerjaan Proyek',
-      icon: Icons.description_outlined,
-      permission: AppPermissions.progressView,
-    ),
-    _MenuItem(
-      title: 'Logistik & Material',
-      icon: Icons.inventory_2_outlined,
-      permission: AppPermissions.materialsView,
-    ),
-    _MenuItem(
-      title: 'Pengajuan Material',
-      icon: Icons.shopping_bag_outlined,
-      permission: AppPermissions.materialRequestsView,
-    ),
-    _MenuItem(
-      title: 'Alat Berat & Aset',
-      icon: Icons.local_shipping_outlined,
-      permission: AppPermissions.equipmentsView,
-    ),
-    _MenuItem(
-      title: 'Keuangan Proyek',
-      icon: Icons.account_balance_wallet_outlined,
-      permission: AppPermissions.financeView,
-    ),
-    _MenuItem(
-      title: 'Dokumen Proyek',
-      icon: Icons.folder_outlined,
-      permission: AppPermissions.documentsView,
-    ),
-    _MenuItem(
-      title: 'Generate Laporan',
-      icon: Icons.print_outlined,
-      permission: AppPermissions.reportsExport,
-    ),
-    _MenuItem(
-      title: 'Kelola User',
-      icon: Icons.manage_accounts_outlined,
-      permission: AppPermissions.usersView,
-    ),
-    _MenuItem(
-      title: 'Pengaturan Sistem',
-      icon: Icons.settings_outlined,
-      permission: AppPermissions.settingsView,
-    ),
+  const _ActivitiesFilterSheet({required this.initialItems});
+
+  @override
+  State<_ActivitiesFilterSheet> createState() => _ActivitiesFilterSheetState();
+}
+
+class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
+  final _ds = const DashboardRemoteDataSource();
+  final _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  late List<DashboardActivityItem> _items;
+  List<String> _targets = const [];
+  String _selectedTarget = 'all';
+  String _selectedSort = 'latest';
+  String _selectedPeriod = 'all';
+  int _page = 1;
+  bool _hasMore = false;
+  bool _loading = false;
+  String? _errorMsg;
+
+  static const List<({String id, String label})> _sortOptions = [
+    (id: 'latest', label: 'Terbaru -> Terlama'),
+    (id: 'oldest', label: 'Terlama -> Terbaru'),
   ];
 
-  List<_MenuItem> get _visibleItems {
-    final permittedItems = _allItems
-        .where((item) => AccessControl.can(widget.role, item.permission))
-        .toList();
-    if (_showAll) {
-      return [
-        ...permittedItems,
-        const _MenuItem(title: 'Sembunyikan', icon: Icons.expand_less_rounded),
-      ];
+  static const List<({String id, String label})> _periodOptions = [
+    (id: 'all', label: 'Semua Waktu'),
+    (id: 'today', label: 'Hari Ini'),
+    (id: '7d', label: '7 Hari'),
+    (id: '30d', label: '30 Hari'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _targets = _deriveLocalTargets();
+    _items = _filterLocalItems();
+    _fetch(reset: true);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  List<String> _deriveLocalTargets() {
+    final seen = <String>{};
+    for (final act in widget.initialItems) {
+      final t = act.target.trim();
+      if (t.isNotEmpty) seen.add(t);
     }
-    final initialItems = permittedItems.take(7).toList();
+    return seen.toList()..sort();
+  }
+
+  List<DashboardActivityItem> _filterLocalItems() {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final now = DateTime.now();
+    final filtered = widget.initialItems.where((act) {
+      if (_selectedTarget != 'all' &&
+          act.target.trim().toLowerCase() != _selectedTarget.toLowerCase()) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final hay = '${act.user} ${act.action} ${act.target}'.toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      if (_selectedPeriod != 'all' && act.createdAt != null) {
+        final dt = DateTime.tryParse(act.createdAt!)?.toLocal();
+        if (dt != null) {
+          if (_selectedPeriod == 'today') {
+            final startOfDay = DateTime(now.year, now.month, now.day);
+            if (dt.isBefore(startOfDay)) return false;
+          } else if (_selectedPeriod == '7d') {
+            if (dt.isBefore(now.subtract(const Duration(days: 7)))) return false;
+          } else if (_selectedPeriod == '30d') {
+            if (dt.isBefore(now.subtract(const Duration(days: 30)))) return false;
+          }
+        }
+      }
+      return true;
+    }).toList();
+
+    if (_selectedSort == 'oldest') {
+      filtered.sort((a, b) => a.id.compareTo(b.id));
+    }
+    return filtered;
+  }
+
+  bool get _hasActiveFilters =>
+      _searchCtrl.text.trim().isNotEmpty ||
+      _selectedTarget != 'all' ||
+      _selectedSort != 'latest' ||
+      _selectedPeriod != 'all';
+
+  void _resetFilters() {
+    _debounce?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _selectedTarget = 'all';
+      _selectedSort = 'latest';
+      _selectedPeriod = 'all';
+      _items = _filterLocalItems();
+    });
+    _fetch(reset: true);
+  }
+
+  void _onSearchChanged(String _) {
+    setState(() => _items = _filterLocalItems());
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      _fetch(reset: true);
+    });
+  }
+
+  Future<void> _fetch({bool reset = false}) async {
+    final targetPage = reset ? 1 : _page + 1;
+    setState(() {
+      _loading = true;
+      _errorMsg = null;
+    });
+    try {
+      final res = await _ds.fetchActivities(
+        search: _searchCtrl.text,
+        target: _selectedTarget,
+        sort: _selectedSort,
+        period: _selectedPeriod,
+        page: targetPage,
+      );
+      if (!mounted) return;
+      setState(() {
+        _page = targetPage;
+        _items = reset ? res.items : [..._items, ...res.items];
+        if (res.targets.isNotEmpty) _targets = res.targets;
+        _hasMore = res.hasMore;
+        _loading = false;
+        _errorMsg = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (reset) {
+          _page = 1;
+          _items = _filterLocalItems();
+          _hasMore = false;
+        }
+        _errorMsg = 'Gagal memuat aktivitas server: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  List<Widget> _buildHeaderAndFilters() {
     return [
-      ...initialItems,
-      const _MenuItem(
-        title: 'Tampilkan Semua',
-        icon: Icons.expand_more_rounded,
+      Center(
+        child: Container(
+          width: 36,
+          height: 4,
+          decoration: BoxDecoration(
+            color: AppColors.border,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
       ),
+      const SizedBox(height: 14),
+      Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Filter Aktivitas Sistem',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+          if (_hasActiveFilters)
+            TextButton(
+              onPressed: _resetFilters,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                'Reset',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          if (_loading) ...[
+            const SizedBox(width: 8),
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _searchCtrl,
+        onChanged: _onSearchChanged,
+        onSubmitted: (_) => _fetch(reset: true),
+        style: const TextStyle(fontSize: 13),
+        decoration: InputDecoration(
+          hintText: 'Cari user, proyek, atau aktivitas...',
+          hintStyle: const TextStyle(
+            fontSize: 12.5,
+            color: AppColors.subtle,
+          ),
+          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+          suffixIcon: _searchCtrl.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close, size: 16),
+                  onPressed: () {
+                    _debounce?.cancel();
+                    _searchCtrl.clear();
+                    setState(() => _items = _filterLocalItems());
+                    _fetch(reset: true);
+                  },
+                )
+              : null,
+          isDense: true,
+          filled: true,
+          fillColor: AppColors.background,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      // Urutan: Terbaru -> Terlama / Terlama -> Terbaru
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final opt in _sortOptions)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                    opt.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: _selectedSort == opt.id
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                  selected: _selectedSort == opt.id,
+                  onSelected: (_) {
+                    setState(() {
+                      _selectedSort = opt.id;
+                      _items = _filterLocalItems();
+                    });
+                    _fetch(reset: true);
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 6),
+      // Periode Waktu: Semua Waktu / Hari Ini / 7 Hari / 30 Hari
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final per in _periodOptions)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                    per.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: _selectedPeriod == per.id
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                  selected: _selectedPeriod == per.id,
+                  onSelected: (_) {
+                    setState(() {
+                      _selectedPeriod = per.id;
+                      _items = _filterLocalItems();
+                    });
+                    _fetch(reset: true);
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      if (_targets.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: ['all', ..._targets].map((t) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text(
+                    t == 'all' ? 'Semua Modul' : t,
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  selected: _selectedTarget == t,
+                  onSelected: (_) {
+                    setState(() {
+                      _selectedTarget = t;
+                      _items = _filterLocalItems();
+                    });
+                    _fetch(reset: true);
+                  },
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+      ],
+      if (_errorMsg != null) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.dangerSoft,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFFECDD3)),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 16,
+                color: AppColors.danger,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _errorMsg!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.ink),
+                ),
+              ),
+              TextButton(
+                onPressed: _loading ? null : () => _fetch(reset: _items.isEmpty),
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('Coba Lagi', style: TextStyle(fontSize: 11.5)),
+              ),
+            ],
+          ),
+        ),
+      ],
     ];
   }
 
-  void _onTap(_MenuItem item, BuildContext context) {
-    if (item.title == 'Tampilkan Semua') {
-      setState(() => _showAll = true);
-      return;
-    }
-    if (item.title == 'Sembunyikan') {
-      setState(() => _showAll = false);
-      return;
-    }
-    if (item.title == 'Klien & Vendor') {
-      Navigator.pushNamed(context, ClientsPage.routeName);
-      return;
-    }
-    if (item.title == 'Survei Lokasi') {
-      Navigator.pushNamed(context, SurveysPage.routeName);
-      return;
-    }
-    if (item.title == 'Validasi Survei') {
-      Navigator.pushNamed(context, SurveyApprovalsPage.routeName);
-      return;
-    }
-    if (item.title == 'Daftar Proyek') {
-      Navigator.pushNamed(context, ProjectsPage.routeName);
-      return;
-    }
-    if (item.title == 'Laporan Pengerjaan Proyek') {
-      Navigator.pushNamed(context, ProgressReportPage.routeName);
-      return;
-    }
-    if (item.title == 'Logistik & Material') {
-      Navigator.pushNamed(context, MaterialsPage.routeName);
-      return;
-    }
-    if (item.title == 'Pengajuan Material') {
-      Navigator.pushNamed(context, MaterialRequestsPage.routeName);
-      return;
-    }
-    if (item.title == 'Alat Berat & Aset') {
-      Navigator.pushNamed(context, EquipmentsPage.routeName);
-      return;
-    }
-    if (item.title == 'Keuangan Proyek') {
-      Navigator.pushNamed(context, FinancePage.routeName);
-      return;
-    }
-    if (item.title == 'Dokumen Proyek') {
-      Navigator.pushNamed(context, DocumentsPage.routeName);
-      return;
-    }
-    if (item.title == 'Generate Laporan') {
-      Navigator.pushNamed(context, ReportsExportPage.routeName);
-      return;
-    }
-    if (item.title == 'Kelola User') {
-      Navigator.pushNamed(context, UsersManagementPage.routeName);
-      return;
-    }
-    if (item.title == 'Pengaturan Sistem') {
-      Navigator.pushNamed(context, SystemSettingsPage.routeName);
-      return;
-    }
-
-    // Unknown entries are intentionally ignored rather than presenting a
-    // development-only action to users.
+  Widget _buildActivityTile(DashboardActivityItem act) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  act.user,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                act.timeAgo,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: AppColors.subtle,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            act.action,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.muted,
+              height: 1.35,
+            ),
+          ),
+          if (act.target.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              act.target,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final items = _visibleItems;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Daftar Menu Layanan',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF0F172A),
-          ),
-        ),
-        const SizedBox(height: 12),
-        GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          shrinkWrap: true,
-          itemCount: items.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 0.78,
-          ),
-          itemBuilder: (context, index) {
-            final item = items[index];
-            return InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => _onTap(item, context),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+    return DraggableScrollableSheet(
+      initialChildSize: 0.78,
+      minChildSize: 0.5,
+      maxChildSize: 0.94,
+      expand: false,
+      builder: (context, scrollCtrl) {
+        final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+        final headerControls = _buildHeaderAndFilters();
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 16),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Bila layar pendek atau keyboard terbuka, gabungkan header dan daftar agar bebas overflow.
+              if (constraints.maxHeight < 420) {
+                return ListView(
+                  controller: scrollCtrl,
                   children: [
-                    Icon(item.icon, size: 28, color: const Color(0xFF1D4ED8)),
-                    const SizedBox(height: 8),
-                    Text(
-                      item.title,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
+                    ...headerControls,
+                    const SizedBox(height: 12),
+                    if (_items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Text(
+                            'Belum ada aktivitas yang cocok dengan filter ini.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                      )
+                    else ...[
+                      for (var i = 0; i < _items.length; i++) ...[
+                        _buildActivityTile(_items[i]),
+                        if (i < _items.length - 1 || _hasMore)
+                          const Divider(height: 16, color: AppColors.border),
+                      ],
+                      if (_hasMore)
+                        Center(
+                          child: TextButton(
+                            onPressed: _loading ? null : () => _fetch(reset: false),
+                            child: const Text(
+                              'Tampilkan Lebih Banyak',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ...headerControls,
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: _items.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Belum ada aktivitas yang cocok dengan filter ini.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: _items.length + (_hasMore ? 1 : 0),
+                            separatorBuilder: (context, index) => const Divider(
+                              height: 16,
+                              color: AppColors.border,
+                            ),
+                            itemBuilder: (context, index) {
+                              if (index == _items.length) {
+                                return Center(
+                                  child: TextButton(
+                                    onPressed: _loading
+                                        ? null
+                                        : () => _fetch(reset: false),
+                                    child: const Text(
+                                      'Tampilkan Lebih Banyak',
+                                      style: TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                );
+                              }
+                              return _buildActivityTile(_items[index]);
+                            },
+                          ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Ikon vektor modern (Solar Bold Duotone SVG) dengan fallback Material Icon.
+class AppModuleIcon extends StatelessWidget {
+  final String svgAsset;
+  final IconData fallbackIcon;
+  final Color color;
+  final double size;
+
+  const AppModuleIcon({
+    super.key,
+    required this.svgAsset,
+    required this.fallbackIcon,
+    required this.color,
+    this.size = 24,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SvgPicture.asset(
+      svgAsset,
+      width: size,
+      height: size,
+      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      placeholderBuilder: (_) => Icon(fallbackIcon, size: size, color: color),
+    );
+  }
+}
+
+/// Model satu item navigasi modul berbasis permission RBAC SIMPRO.
+class AppModuleDestination {
+  final String label;
+  final String shortLabel;
+  final String subtitle;
+  final IconData icon;
+  final String svgAsset;
+  final Color accentColor;
+  final String permission;
+  final String route;
+
+  const AppModuleDestination({
+    required this.label,
+    required this.shortLabel,
+    required this.subtitle,
+    required this.icon,
+    required this.svgAsset,
+    this.accentColor = AppColors.primary,
+    required this.permission,
+    required this.route,
+  });
+}
+
+/// Kelompok modul layanan SIMPRO pada Dashboard & Tab Modul.
+class AppModuleSection {
+  final String title;
+  final List<AppModuleDestination> items;
+
+  const AppModuleSection({
+    required this.title,
+    required this.items,
+  });
+}
+
+/// Katalog tunggal seluruh halaman layanan yang disaring oleh [AccessControl].
+const List<AppModuleSection> appModuleCatalog = [
+  AppModuleSection(
+    title: 'Operasional Proyek',
+    items: [
+      AppModuleDestination(
+        label: 'Daftar Proyek',
+        shortLabel: 'Proyek',
+        subtitle: 'Progres, jadwal & detail pekerjaan',
+        icon: Icons.apartment_rounded,
+        svgAsset: 'assets/icons/projects.svg',
+        accentColor: Color(0xFF1D4ED8),
+        permission: AppPermissions.projectsView,
+        route: ProjectsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Laporan Progres Lapangan',
+        shortLabel: 'Progres',
+        subtitle: 'Catat progres fisik & foto (Offline-ready)',
+        icon: Icons.trending_up_rounded,
+        svgAsset: 'assets/icons/progress.svg',
+        accentColor: Color(0xFF0284C7),
+        permission: AppPermissions.progressView,
+        route: ProgressReportPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Survei Lokasi',
+        shortLabel: 'Survei',
+        subtitle: 'Input draf & laporan kondisi lahan',
+        icon: Icons.location_on_rounded,
+        svgAsset: 'assets/icons/surveys.svg',
+        accentColor: Color(0xFF0EA5E9),
+        permission: AppPermissions.siteSurveysView,
+        route: SurveysPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Validasi Survei',
+        shortLabel: 'Validasi',
+        subtitle: 'Tinjau, ACC atau revisi survei',
+        icon: Icons.fact_check_rounded,
+        svgAsset: 'assets/icons/approvals.svg',
+        accentColor: Color(0xFF059669),
+        permission: AppPermissions.siteSurveysApprove,
+        route: SurveyApprovalsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Klien & Vendor',
+        shortLabel: 'Klien',
+        subtitle: 'Kontak mitra & rekanan proyek',
+        icon: Icons.groups_rounded,
+        svgAsset: 'assets/icons/clients.svg',
+        accentColor: Color(0xFF7C3AED),
+        permission: AppPermissions.clientsView,
+        route: ClientsPage.routeName,
+      ),
+    ],
+  ),
+  AppModuleSection(
+    title: 'Logistik & Aset',
+    items: [
+      AppModuleDestination(
+        label: 'Stok Gudang & Material Proyek',
+        shortLabel: 'Material',
+        subtitle: 'Katalog material, sisa proyek & mutasi',
+        icon: Icons.inventory_2_rounded,
+        svgAsset: 'assets/icons/materials.svg',
+        accentColor: Color(0xFFD97706),
+        permission: AppPermissions.materialsView,
+        route: MaterialsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Pengajuan Material',
+        shortLabel: 'Pengajuan',
+        subtitle: 'Ajukan kebutuhan material & validasi nota',
+        icon: Icons.local_mall_rounded,
+        svgAsset: 'assets/icons/material_requests.svg',
+        accentColor: Color(0xFFEA580C),
+        permission: AppPermissions.materialRequestsView,
+        route: MaterialRequestsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Alat Berat & Aset',
+        shortLabel: 'Alat Berat',
+        subtitle: 'Status alat, lokasi & sewa harian',
+        icon: Icons.construction_rounded,
+        svgAsset: 'assets/icons/equipments.svg',
+        accentColor: Color(0xFFB45309),
+        permission: AppPermissions.equipmentsView,
+        route: EquipmentsPage.routeName,
+      ),
+    ],
+  ),
+  AppModuleSection(
+    title: 'Keuangan, Dokumen & Laporan',
+    items: [
+      AppModuleDestination(
+        label: 'Keuangan Proyek',
+        shortLabel: 'Keuangan',
+        subtitle: 'Arus kas, kategori biaya & ringkasan',
+        icon: Icons.account_balance_wallet_rounded,
+        svgAsset: 'assets/icons/finance.svg',
+        accentColor: Color(0xFF047857),
+        permission: AppPermissions.financeView,
+        route: FinancePage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Invoice & Dokumen',
+        shortLabel: 'Invoice',
+        subtitle: 'Invoice, kwitansi, SPK, BA & cetak PDF',
+        icon: Icons.receipt_long_rounded,
+        svgAsset: 'assets/icons/invoices.svg',
+        accentColor: Color(0xFF0F766E),
+        permission: AppPermissions.financeView,
+        route: InvoicesPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Dokumen Proyek',
+        shortLabel: 'Dokumen',
+        subtitle: 'SPK, DED, RAB & arsip berkas',
+        icon: Icons.folder_copy_rounded,
+        svgAsset: 'assets/icons/documents.svg',
+        accentColor: Color(0xFF2563EB),
+        permission: AppPermissions.documentsView,
+        route: DocumentsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Generate Laporan',
+        shortLabel: 'Laporan',
+        subtitle: 'Ekspor PDF / Excel sesuai izin',
+        icon: Icons.assessment_rounded,
+        svgAsset: 'assets/icons/reports.svg',
+        accentColor: Color(0xFF4F46E5),
+        permission: AppPermissions.reportsExport,
+        route: ReportsExportPage.routeName,
+      ),
+    ],
+  ),
+  AppModuleSection(
+    title: 'Administrasi Sistem',
+    items: [
+      AppModuleDestination(
+        label: 'Kelola Pengguna & Izin',
+        shortLabel: 'Pengguna',
+        subtitle: 'Akun, role & komponen dashboard',
+        icon: Icons.manage_accounts_rounded,
+        svgAsset: 'assets/icons/users.svg',
+        accentColor: Color(0xFF0F172A),
+        permission: AppPermissions.usersView,
+        route: UsersManagementPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Pengaturan Sistem',
+        shortLabel: 'Pengaturan',
+        subtitle: 'Profil perusahaan & kebijakan survei',
+        icon: Icons.settings_rounded,
+        svgAsset: 'assets/icons/settings.svg',
+        accentColor: Color(0xFF475569),
+        permission: AppPermissions.settingsView,
+        route: SystemSettingsPage.routeName,
+      ),
+    ],
+  ),
+];
+
+/// Daftar Modul terkelompok, mendukung pencarian cepat, & berbasis izin untuk Tab "Modul".
+class ModulesDirectoryBody extends StatefulWidget {
+  final Authentication? user;
+
+  const ModulesDirectoryBody({super.key, this.user});
+
+  @override
+  State<ModulesDirectoryBody> createState() => _ModulesDirectoryBodyState();
+}
+
+class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final normalizedQuery = _query.trim().toLowerCase();
+    final filteredSections = <({String title, List<AppModuleDestination> items})>[];
+
+    for (final section in appModuleCatalog) {
+      final visible = section.items.where((item) {
+        if (!AccessControl.can(widget.user, item.permission)) return false;
+        if (normalizedQuery.isEmpty) return true;
+        return item.label.toLowerCase().contains(normalizedQuery) ||
+            item.shortLabel.toLowerCase().contains(normalizedQuery) ||
+            item.subtitle.toLowerCase().contains(normalizedQuery) ||
+            section.title.toLowerCase().contains(normalizedQuery);
+      }).toList();
+      if (visible.isNotEmpty) {
+        filteredSections.add((title: section.title, items: visible));
+      }
+    }
+
+    final totalModules = filteredSections.fold<int>(
+      0,
+      (sum, s) => sum + s.items.length,
+    );
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFEEF4FD), AppColors.background],
+          stops: [0.0, 0.36],
+        ),
+      ),
+      child: ListView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          DashboardBottomNavBar.reservedScrollBottomPadding(context),
+        ),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFDCE6F4)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0A0F172A),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.grid_view_rounded,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Direktori Layanan Aktif',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            '$totalModules layanan tersedia untuk peran Anda',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('modules_search_input'),
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _query = v),
+                  style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                  decoration: InputDecoration(
+                    hintText: 'Cari modul atau layanan...',
+                    hintStyle: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.subtle,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 19,
+                      color: AppColors.muted,
+                    ),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Hapus pencarian',
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: AppColors.primary,
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (filteredSections.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFDCE6F4)),
+              ),
+              child: const Column(
+                children: [
+                  Icon(
+                    Icons.search_off_rounded,
+                    size: 36,
+                    color: AppColors.subtle,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'Modul tidak ditemukan',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Coba kata kunci lain atau hapus filter pencarian.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            )
+          else
+            for (final section in filteredSections)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              section.title,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.muted,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFDCE6F4),
+                              ),
+                            ),
+                            child: Text(
+                              '${section.items.length}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFDCE6F4)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0A0F172A),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < section.items.length; i++) ...[
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () => Navigator.pushNamed(
+                                  context,
+                                  section.items[i].route,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 42,
+                                        height: 42,
+                                        decoration: BoxDecoration(
+                                          color: section.items[i].accentColor
+                                              .withValues(alpha: 0.11),
+                                          borderRadius:
+                                              BorderRadius.circular(13),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: AppModuleIcon(
+                                          svgAsset: section.items[i].svgAsset,
+                                          fallbackIcon: section.items[i].icon,
+                                          color: section.items[i].accentColor,
+                                          size: 21,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              section.items[i].label,
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.ink,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              section.items[i].subtitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppColors.muted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF8FAFC),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: const Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: AppColors.subtle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (i < section.items.length - 1)
+                              const Divider(
+                                height: 1,
+                                indent: 68,
+                                endIndent: 14,
+                                color: Color(0xFFF1F5F9),
+                              ),
+                          ],
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _MenuItem {
-  final String title;
-  final IconData icon;
-  final String permission;
-  const _MenuItem({
-    required this.title,
-    required this.icon,
-    this.permission = AppPermissions.dashboardView,
-  });
-}
-
-// ── Metrics Summary Grid ──
-class DashboardMetricsGrid extends StatelessWidget {
-  const DashboardMetricsGrid({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    const metrics = [
-      (title: 'PROYEK AKTIF', value: '5', isCur: false),
-      (title: 'PROYEK SELESAI', value: '1', isCur: false),
-      (title: 'TOTAL RAB', value: 'Rp 132.000.000.000', isCur: true),
-      (title: 'REALISASI BIAYA', value: 'Rp 48.000.000.000', isCur: true),
-    ];
-
-    return GridView.builder(
-      physics: const NeverScrollableScrollPhysics(),
-      shrinkWrap: true,
-      itemCount: metrics.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 1.32,
+        ],
       ),
-      itemBuilder: (context, index) {
-        final item = metrics[index];
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                item.title,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  item.value,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: item.isCur ? 14 : 22,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF0F172A),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
