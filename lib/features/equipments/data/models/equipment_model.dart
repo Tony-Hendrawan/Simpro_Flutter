@@ -1,5 +1,53 @@
 import '../../domain/entities/equipment_entity.dart';
 
+class EquipmentRentalModel {
+  final int id;
+  final int equipmentId;
+  final String equipmentName;
+  final String equipmentCode;
+  final String projectName;
+  final String? borrowedAt;
+  final String? returnedAt;
+  final String returnStatus;
+  final int daysBilled;
+  final double dailyCostSnapshot;
+  final double totalCost;
+  final String? notes;
+
+  const EquipmentRentalModel({
+    required this.id,
+    required this.equipmentId,
+    required this.equipmentName,
+    required this.equipmentCode,
+    required this.projectName,
+    this.borrowedAt,
+    this.returnedAt,
+    required this.returnStatus,
+    this.daysBilled = 0,
+    this.dailyCostSnapshot = 0,
+    this.totalCost = 0,
+    this.notes,
+  });
+
+  factory EquipmentRentalModel.fromJson(Map<String, dynamic> json) {
+    return EquipmentRentalModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      equipmentId: (json['equipment_id'] as num?)?.toInt() ?? 0,
+      equipmentName: json['equipment_name'] as String? ?? '-',
+      equipmentCode: json['equipment_code'] as String? ?? '-',
+      projectName: json['project_name'] as String? ?? '-',
+      borrowedAt: json['borrowed_at'] as String?,
+      returnedAt: json['returned_at'] as String?,
+      returnStatus: json['return_status'] as String? ?? '',
+      daysBilled: (json['days_billed'] as num?)?.toInt() ?? 0,
+      dailyCostSnapshot:
+          (json['daily_cost_snapshot'] as num?)?.toDouble() ?? 0.0,
+      totalCost: (json['total_cost'] as num?)?.toDouble() ?? 0.0,
+      notes: json['notes'] as String?,
+    );
+  }
+}
+
 class EquipmentModel extends EquipmentEntity {
   const EquipmentModel({
     required super.id,
@@ -13,72 +61,20 @@ class EquipmentModel extends EquipmentEntity {
     super.projectLocation,
   });
 
-  static List<EquipmentModel> get mockEquipments => const [
-    EquipmentModel(
-      id: 1,
-      code: 'EXC-001',
-      name: 'Excavator Komatsu PC200-8',
-      status: 'dipinjam',
-      condition: 'Baik',
-      dailyCost: 1500000,
-      currentProjectId: 1,
-      projectName: 'Pembangunan Gedung Kantor PT Maju Jaya',
-      projectLocation: 'Jakarta Selatan',
-    ),
-    EquipmentModel(
-      id: 2,
-      code: 'CRN-002',
-      name: 'Mobile Crane Tadano 50 Ton',
-      status: 'dipinjam',
-      condition: 'Baik',
-      dailyCost: 3500000,
-      currentProjectId: 2,
-      projectName: 'Pembangunan Jembatan Sungai Ciliwung',
-      projectLocation: 'Jakarta Timur',
-    ),
-    EquipmentModel(
-      id: 3,
-      code: 'BKP-003',
-      name: 'Backhoe Loader CAT 428F2',
-      status: 'tersedia',
-      condition: 'Baik',
-      dailyCost: 1200000,
-      currentProjectId: null,
-      projectName: null,
-      projectLocation: null,
-    ),
-    EquipmentModel(
-      id: 4,
-      code: 'VIB-004',
-      name: 'Vibratory Roller Sakai SV512',
-      status: 'tersedia',
-      condition: 'Baik',
-      dailyCost: 950000,
-      currentProjectId: null,
-      projectName: null,
-      projectLocation: null,
-    ),
-    EquipmentModel(
-      id: 5,
-      code: 'GEN-005',
-      name: 'Genset Silent Perkins 150 kVA',
-      status: 'diservis',
-      condition: 'Perlu Servis Ringan',
-      dailyCost: 600000,
-      currentProjectId: null,
-      projectName: null,
-      projectLocation: null,
-    ),
-    EquipmentModel(
-      id: 6,
-      code: 'SCF-006',
-      name: 'Scaffolding Tubular Set (1000 Frame)',
-      status: 'dipinjam',
-      condition: 'Baik',
-      dailyCost: 450000,
-      currentProjectId: 3,
-      projectName: 'Renovasi Hotel Bintang Lima Nusantara',
-      projectLocation: 'Surabaya',
-    ),
-  ];
+  factory EquipmentModel.fromJson(Map<String, dynamic> json) {
+    final project = json['project'] is Map
+        ? Map<String, dynamic>.from(json['project'] as Map)
+        : null;
+    return EquipmentModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      code: json['code']?.toString() ?? '-',
+      name: json['name']?.toString() ?? '-',
+      status: json['status']?.toString() ?? 'tersedia',
+      condition: json['condition']?.toString() ?? 'Baik',
+      dailyCost: (json['daily_cost'] as num?)?.toDouble() ?? 0.0,
+      currentProjectId: (json['current_project_id'] as num?)?.toInt(),
+      projectName: project?['name']?.toString(),
+      projectLocation: project?['project_code']?.toString(),
+    );
+  }
 }

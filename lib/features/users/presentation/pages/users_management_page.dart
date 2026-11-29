@@ -1,1533 +1,1004 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../../../core/widgets/summary_widgets.dart';
+
+import '../../../../core/access_control.dart';
+import '../../../../core/ui/app_components.dart';
 import '../../data/models/user_account_model.dart';
-import '../../domain/entities/user_account_entity.dart';
+import '../../data/repositories/users_repository.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// DATA: Struktur hak akses per modul
-// ─────────────────────────────────────────────────────────────────────────────
-class _Permission {
-  final String key;
-  final String label;
-  final IconData icon;
-  _Permission(this.key, this.label, this.icon);
-}
-
-class _Module {
-  final String name;
-  final List<_Permission> permissions;
-  _Module(this.name, this.permissions);
-}
-
-final List<_Module> _allModules = [
-  _Module('Dashboard', [
-    _Permission('dashboard.view', 'Melihat Data (View)', Icons.visibility_outlined),
-  ]),
-  _Module('Projects', [
-    _Permission('projects.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('projects.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('projects.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('projects.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-  ]),
-  _Module('Clients', [
-    _Permission('clients.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('clients.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('clients.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('clients.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-  ]),
-  _Module('Progress', [
-    _Permission('progress.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('progress.create', 'Menambah Data (Create)', Icons.add),
-  ]),
-  _Module('Materials', [
-    _Permission('materials.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('materials.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('materials.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('materials.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-  ]),
-  _Module('Material Requests', [
-    _Permission('material_requests.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('material_requests.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('material_requests.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('material_requests.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-    _Permission('material_requests.approve', 'Menyetujui (Approve)', Icons.check_circle_outline),
-  ]),
-  _Module('Equipments', [
-    _Permission('equipments.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('equipments.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('equipments.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('equipments.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-  ]),
-  _Module('Finance', [
-    _Permission('finance.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('finance.create', 'Menambah Data (Create)', Icons.add),
-  ]),
-  _Module('Documents', [
-    _Permission('documents.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('documents.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('documents.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-  ]),
-  _Module('Reports', [
-    _Permission('reports.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('reports.export', 'Ekspor Data (Export)', Icons.delete_outlined),
-  ]),
-  _Module('Users', [
-    _Permission('users.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('users.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('users.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('users.delete', 'Menghapus Data (Delete)', Icons.delete_outlined),
-  ]),
-  _Module('Site Surveys', [
-    _Permission('site-surveys.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('site-surveys.create', 'Menambah Data (Create)', Icons.add),
-    _Permission('site-surveys.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-    _Permission('site-surveys.approve', 'Menyetujui (Approve)', Icons.check_circle_outline),
-  ]),
-  _Module('Settings', [
-    _Permission('settings.view', 'Melihat Data (View)', Icons.visibility_outlined),
-    _Permission('settings.edit', 'Mengubah Data (Edit)', Icons.edit_outlined),
-  ]),
-];
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PAGE: Hak Akses (RBAC) per pengguna
-// ─────────────────────────────────────────────────────────────────────────────
-class _AccessRightsPage extends StatefulWidget {
-  final UserAccountEntity user;
-  const _AccessRightsPage({required this.user});
-
-  @override
-  State<_AccessRightsPage> createState() => _AccessRightsPageState();
-}
-
-class _AccessRightsPageState extends State<_AccessRightsPage> {
-  late final Set<String> _enabled;
-
-  @override
-  void initState() {
-    super.initState();
-    // Default: view semua modul aktif
-    _enabled = {
-      'dashboard.view',
-      'projects.view',
-      'progress.view',
-      'documents.view',
-      'reports.view',
-      'site-surveys.view',
-    };
-  }
-
-  String _initials(String name) {
-    final parts = name.trim().split(' ');
-    if (parts.length >= 2) return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    return name.isNotEmpty ? name[0].toUpperCase() : 'U';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final u = widget.user;
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFF0F172A), size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Hak Akses (RBAC)',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: const Color(0xFFE2E8F0), height: 1),
-        ),
-      ),
-      body: Column(
-        children: [
-          // User identity strip
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: const Color(0xFFEFF6FF),
-                  child: Text(
-                    _initials(u.name),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8), fontSize: 14),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(u.name,
-                          style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                      Text('@${u.username}',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Text(
-                    _roleLabel(u.role),
-                    style: const TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(height: 1, color: const Color(0xFFE2E8F0)),
-          // Modules list
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: _allModules.length + 1, // +1 for save button
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, i) {
-                if (i == _allModules.length) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(context),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              side: const BorderSide(color: Color(0xFFE2E8F0)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            child: const Text('Batal',
-                                style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.bold)),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(context);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Row(children: [
-                                    const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
-                                    const SizedBox(width: 8),
-                                    Expanded(child: Text('Hak akses ${u.name} berhasil disimpan.')),
-                                  ]),
-                                  backgroundColor: const Color(0xFF059669),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.shield_outlined, size: 18),
-                            label: const Text('Simpan Hak Akses',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF1D4ED8),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              elevation: 0,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final mod = _allModules[i];
-                final enabledCount = mod.permissions.where((p) => _enabled.contains(p.key)).length;
-
-                return Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    children: [
-                      // Module header
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        child: Row(
-                          children: [
-                            Text(
-                              'Modul ${mod.name}',
-                              style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0F172A)),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '$enabledCount',
-                                style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF64748B)),
-                              ),
-                            ),
-                            const Spacer(),
-                            GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  final allKeys = mod.permissions.map((p) => p.key).toSet();
-                                  if (allKeys.every(_enabled.contains)) {
-                                    _enabled.removeAll(allKeys);
-                                  } else {
-                                    _enabled.addAll(allKeys);
-                                  }
-                                });
-                              },
-                              child: Text(
-                                'Pilih Semua',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: mod.permissions.map((p) => p.key).every(_enabled.contains)
-                                      ? const Color(0xFF1D4ED8)
-                                      : const Color(0xFF94A3B8),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                      // Permissions
-                      ...mod.permissions.map((p) {
-                        final checked = _enabled.contains(p.key);
-                        return InkWell(
-                          onTap: () => setState(() {
-                            if (checked) {
-                              _enabled.remove(p.key);
-                            } else {
-                              _enabled.add(p.key);
-                            }
-                          }),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: Checkbox(
-                                    value: checked,
-                                    onChanged: (v) => setState(() {
-                                      if (v == true) {
-                                        _enabled.add(p.key);
-                                      } else {
-                                        _enabled.remove(p.key);
-                                      }
-                                    }),
-                                    activeColor: const Color(0xFF1D4ED8),
-                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Icon(p.icon, size: 15, color: const Color(0xFF64748B)),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    p.label,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: checked
-                                          ? const Color(0xFF0F172A)
-                                          : const Color(0xFF94A3B8),
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  p.key,
-                                  style: const TextStyle(
-                                      fontSize: 9.5,
-                                      color: Color(0xFFCBD5E1),
-                                      fontFamily: 'monospace'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PAGE: Manajemen Akun Pengguna (utama)
-// ─────────────────────────────────────────────────────────────────────────────
 class UsersManagementPage extends StatefulWidget {
   const UsersManagementPage({super.key});
 
-  static const String routeName = '/users-management';
+  static const String routeName = '/users';
 
   @override
   State<UsersManagementPage> createState() => _UsersManagementPageState();
 }
 
-class _UsersManagementPageState extends State<UsersManagementPage> {
-  final List<UserAccountEntity> _users = List.from(UserAccountModel.mockUsers);
+class _UsersManagementPageState extends State<UsersManagementPage>
+    with SingleTickerProviderStateMixin {
+  TabController? _tabCtrl;
+  final _repo = UsersRepository();
   final _searchCtrl = TextEditingController();
-  String _roleFilter = 'Semua';
-  bool _isListExpanded = false;
 
-  static const _roleOptions = [
-    ('Semua', 'Semua Jabatan (Peran)'),
-    ('owner', 'Owner / Direktur'),
-    ('admin', 'Administrator Sistem'),
-    ('keuangan', 'Staf Keuangan'),
-    ('logistik', 'Staf Logistik'),
-    ('pengawas', 'Pengawas Lapangan'),
-    ('konsultan', 'Konsultan Teknik'),
-    ('administrasi', 'Staf Administrasi'),
-    ('marketing', 'Staf Pemasaran'),
-  ];
+  List<UserAccountModel> _users = const [];
+  Map<String, String> _roleLabels = const {};
+  List<String> _availableRoles = const [];
+  List<Map<String, dynamic>> _rolesList = const [];
+  List<String> _allPermissions = const [];
+  bool _loading = true;
+  String? _error;
+  String? _rolesError;
+
+  bool get _isOwner => AccessControl.isOwner;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isOwner) {
+      _tabCtrl = TabController(length: 2, vsync: this);
+    }
+    _load();
+  }
 
   @override
   void dispose() {
+    _tabCtrl?.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  List<UserAccountEntity> get _filtered {
-    final q = _searchCtrl.text.trim().toLowerCase();
-    return _users.where((u) {
-      final matchRole = _roleFilter == 'Semua' || u.role == _roleFilter;
-      final matchSearch = q.isEmpty ||
-          u.name.toLowerCase().contains(q) ||
-          u.username.toLowerCase().contains(q);
-      return matchRole && matchSearch;
-    }).toList();
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _rolesError = null;
+    });
+    UsersFetchResult? usersRes;
+    String? usersError;
+    List<Map<String, dynamic>>? roles;
+    List<String>? allPerms;
+    String? rolesError;
+
+    try {
+      usersRes = await _repo.fetchUsers(search: _searchCtrl.text);
+    } catch (e) {
+      usersError = e.toString();
+    }
+
+    if (_isOwner) {
+      try {
+        final rolesData = await _repo.fetchRoles();
+        roles = (rolesData['roles'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        allPerms = (rolesData['all_permissions'] as List? ?? const [])
+            .map((e) => '$e')
+            .toList();
+      } catch (e) {
+        rolesError = e.toString();
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      if (usersRes != null) {
+        _users = usersRes.users;
+        _roleLabels = usersRes.roleLabels;
+        _availableRoles = usersRes.availableRoles;
+      }
+      _error = usersError;
+      if (roles != null) _rolesList = roles;
+      if (allPerms != null) _allPermissions = allPerms;
+      _rolesError = rolesError;
+      _loading = false;
+    });
   }
 
-  // ── helpers ──────────────────────────────────────────────────────────────
-  String _initials(String name) {
-    final p = name.trim().split(' ');
-    if (p.length >= 2) return '${p[0][0]}${p[1][0]}'.toUpperCase();
-    return name.isNotEmpty ? name[0].toUpperCase() : 'U';
-  }
-
-  // ── modals ────────────────────────────────────────────────────────────────
-  void _showAddModal() {
-    final nameCtrl = TextEditingController();
-    final userCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    String role = 'owner';
-    bool obscure = true;
-
-    showModalBottomSheet(
+  Future<void> _openUserForm([UserAccountModel? existing]) async {
+    final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
-          padding: EdgeInsets.only(
-            left: 20, right: 20, top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Row(children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(8)),
-                    child: const Icon(Icons.person_add_rounded,
-                        color: Color(0xFF1D4ED8), size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Tambah Akun Pengguna',
-                            style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A))),
-                        Text('Daftarkan akun staf baru ke dalam sistem SIMPRO.',
-                            style:
-                                TextStyle(fontSize: 10.5, color: Color(0xFF64748B))),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      onPressed: () => Navigator.pop(ctx)),
-                ]),
-                const SizedBox(height: 16),
-
-                _modalLabel('Nama Lengkap *'),
-                const SizedBox(height: 6),
-                _modalField(nameCtrl, 'Contoh: Ir. Budi Santoso'),
-                const SizedBox(height: 12),
-
-                _modalLabel('Username *'),
-                const SizedBox(height: 6),
-                _modalField(userCtrl, 'budi_santoso (tanpa spasi)'),
-                const SizedBox(height: 12),
-
-                Row(children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _modalLabel('Kata Sandi *'),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: passCtrl,
-                          obscureText: obscure,
-                          style: const TextStyle(fontSize: 12),
-                          decoration: InputDecoration(
-                            hintText: 'Minimal 8 karakter...',
-                            hintStyle: const TextStyle(
-                                fontSize: 11, color: Color(0xFF94A3B8)),
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide:
-                                    const BorderSide(color: Color(0xFFE2E8F0))),
-                            enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide:
-                                    const BorderSide(color: Color(0xFFE2E8F0))),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                  obscure
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 18,
-                                  color: const Color(0xFF94A3B8)),
-                              onPressed: () => setModal(() => obscure = !obscure),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _modalLabel('Jabatan / Peran *'),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          value: role,
-                          decoration: InputDecoration(
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide:
-                                    const BorderSide(color: Color(0xFFE2E8F0))),
-                            enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide:
-                                    const BorderSide(color: Color(0xFFE2E8F0))),
-                          ),
-                          style: const TextStyle(
-                              fontSize: 12, color: Color(0xFF0F172A)),
-                          isExpanded: true,
-                          items: const [
-                            DropdownMenuItem(
-                                value: 'owner',
-                                child: Text('Owner / Direktur')),
-                            DropdownMenuItem(
-                                value: 'admin',
-                                child: Text('Administrator Sistem')),
-                            DropdownMenuItem(
-                                value: 'keuangan', child: Text('Staf Keuangan')),
-                            DropdownMenuItem(
-                                value: 'logistik', child: Text('Staf Logistik')),
-                            DropdownMenuItem(
-                                value: 'pengawas',
-                                child: Text('Pengawas Lapangan')),
-                            DropdownMenuItem(
-                                value: 'konsultan',
-                                child: Text('Konsultan Teknik')),
-                            DropdownMenuItem(
-                                value: 'administrasi',
-                                child: Text('Staf Administrasi')),
-                            DropdownMenuItem(
-                                value: 'marketing',
-                                child: Text('Staf Pemasaran')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) setModal(() => role = val);
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 14),
-
-                // Info chip
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Icon(Icons.info_outline_rounded,
-                          size: 15, color: Color(0xFF1D4ED8)),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Pengguna baru akan otomatis mendapatkan izin akses standar sesuai peran yang dipilih. Anda dapat menyesuaikan hak akses per modul kapan saja melalui menu Hak Akses.',
-                          style:
-                              TextStyle(fontSize: 10.5, color: Color(0xFF334155)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        side: const BorderSide(color: Color(0xFFE2E8F0)),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8)),
-                      ),
-                      child: const Text('Batal',
-                          style: TextStyle(
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        final name = nameCtrl.text.trim();
-                        final uname = userCtrl.text.trim();
-                        if (name.isEmpty || uname.isEmpty) return;
-                        final now = DateTime.now();
-                        final date =
-                            '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
-                        setState(() {
-                          _users.insert(
-                            0,
-                            UserAccountModel(
-                              id: now.millisecondsSinceEpoch,
-                              name: name,
-                              username: uname,
-                              role: role,
-                              email: '$uname@arthamasgraha.com',
-                              status: 'aktif',
-                              joinDate: date,
-                            ),
-                          );
-                        });
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Row(children: [
-                            const Icon(Icons.check_circle_rounded,
-                                color: Colors.white, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text('Akun $name berhasil didaftarkan.')),
-                          ]),
-                          backgroundColor: const Color(0xFF059669),
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ));
-                      },
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Daftarkan Akun',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1D4ED8),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 4),
-              ],
-            ),
-          ),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _UserFormSheet(
+        repo: _repo,
+        existing: existing,
+        availableRoles: _availableRoles,
+        roleLabels: _roleLabels,
+        decorationBuilder: _deco,
       ),
     );
+    if (ok == true && mounted) unawaited(_load());
   }
 
-  void _showEditModal(UserAccountEntity u) {
-    final nameCtrl = TextEditingController(text: u.name);
-    final userCtrl = TextEditingController(text: u.username);
-    String role = u.role;
+  Future<void> _openPermissionsModal(UserAccountModel user) async {
+    UserPermissionConfigData cfg;
+    try {
+      cfg = await _repo.fetchUserPermissions(user.id);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+      );
+      return;
+    }
+    if (!mounted) return;
 
-    showModalBottomSheet(
+    final savedMsg = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
-          padding: EdgeInsets.only(
-            left: 20, right: 20, top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(8)),
-                    child: const Icon(Icons.manage_accounts_rounded,
-                        color: Color(0xFF1D4ED8), size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Edit Profil Pengguna',
-                            style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A))),
-                        Text('Perbarui identitas dan jabatan akun ${u.name}.',
-                            style: const TextStyle(
-                                fontSize: 10.5, color: Color(0xFF64748B))),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      onPressed: () => Navigator.pop(ctx)),
-                ]),
-                const SizedBox(height: 16),
-
-                _modalLabel('Nama Lengkap *'),
-                const SizedBox(height: 6),
-                _modalField(nameCtrl, 'Nama lengkap'),
-                const SizedBox(height: 12),
-
-                _modalLabel('Username *'),
-                const SizedBox(height: 6),
-                _modalField(userCtrl, 'username'),
-                const SizedBox(height: 12),
-
-                _modalLabel('Jabatan / Peran Sistem *'),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  value: role,
-                  decoration: InputDecoration(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                    enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                  ),
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF0F172A)),
-                  isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(value: 'owner', child: Text('Owner / Direktur')),
-                    DropdownMenuItem(value: 'admin', child: Text('Administrator Sistem')),
-                    DropdownMenuItem(value: 'keuangan', child: Text('Staf Keuangan')),
-                    DropdownMenuItem(value: 'logistik', child: Text('Staf Logistik')),
-                    DropdownMenuItem(value: 'pengawas', child: Text('Pengawas Lapangan')),
-                    DropdownMenuItem(value: 'konsultan', child: Text('Konsultan Teknik')),
-                    DropdownMenuItem(value: 'administrasi', child: Text('Staf Administrasi')),
-                    DropdownMenuItem(value: 'marketing', child: Text('Staf Pemasaran')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setModal(() => role = val);
-                  },
-                ),
-                const SizedBox(height: 10),
-
-                // Link ke hak akses
-                GestureDetector(
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => _AccessRightsPage(user: u)),
-                    );
-                  },
-                  child: const Text(
-                    'Kelola Hak Akses →',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF1D4ED8),
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        side: const BorderSide(color: Color(0xFFE2E8F0)),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8)),
-                      ),
-                      child: const Text('Batal',
-                          style: TextStyle(
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        final name = nameCtrl.text.trim();
-                        if (name.isEmpty) return;
-                        setState(() {
-                          final idx = _users.indexWhere((x) => x.id == u.id);
-                          if (idx != -1) {
-                            _users[idx] = UserAccountModel(
-                              id: u.id,
-                              name: name,
-                              username: userCtrl.text.trim(),
-                              role: role,
-                              email: u.email,
-                              status: u.status,
-                              joinDate: u.joinDate,
-                            );
-                          }
-                        });
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Row(children: [
-                            const Icon(Icons.check_circle_rounded,
-                                color: Colors.white, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text('Profil $name berhasil diperbarui.')),
-                          ]),
-                          backgroundColor: const Color(0xFF059669),
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ));
-                      },
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Simpan Perubahan',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1D4ED8),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 4),
-              ],
-            ),
-          ),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _UserPermissionsSheet(
+        repo: _repo,
+        userId: user.id,
+        config: cfg,
       ),
     );
+    if (savedMsg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(savedMsg),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      unawaited(_load());
+    }
   }
 
-  void _confirmDelete(UserAccountEntity u) {
-    showDialog(
+  Future<void> _openRoleForm([Map<String, dynamic>? role]) async {
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Hapus Akun Pengguna?',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-        content: Text(
-          'Akun "${u.name}" akan dihapus permanen dari sistem. Tindakan ini tidak dapat dibatalkan.',
-          style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal',
-                style: TextStyle(color: Color(0xFF64748B))),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              setState(() => _users.removeWhere((x) => x.id == u.id));
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('Akun ${u.name} dihapus.'),
-                backgroundColor: const Color(0xFFE11D48),
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ));
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFE11D48),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-              elevation: 0,
-            ),
-            child: const Text('Hapus',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _RoleFormSheet(
+        repo: _repo,
+        role: role,
+        allPermissions: _allPermissions,
+        decorationBuilder: _deco,
       ),
     );
+    if (ok == true && mounted) unawaited(_load());
   }
 
-  // ── build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final list = _filtered;
-    final total = _users.length;
-    final mgmt = _users.where((u) => u.role == 'owner' || u.role == 'admin').length;
-    final teknik = _users.where((u) =>
-            u.role == 'pengawas' ||
-            u.role == 'konsultan' ||
-            u.role == 'logistik').length;
-    final bisnis = _users
-        .where((u) =>
-            u.role == 'keuangan' ||
-            u.role == 'administrasi' ||
-            u.role == 'marketing')
-        .length;
+    final canCreate = AccessControl.canPermission(AppPermissions.usersCreate);
+    final canEdit = AccessControl.canPermission(AppPermissions.usersEdit);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: Color(0xFF0F172A), size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
         title: const Text(
-          'Manajemen Pengguna',
+          'Kelola Pengguna & Akses',
           style: TextStyle(
-              fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: const Color(0xFFE2E8F0), height: 1),
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: AppColors.ink,
+          ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.person_add_rounded, color: Color(0xFF1D4ED8)),
-            tooltip: 'Tambah Pengguna',
-            onPressed: _showAddModal,
+          if (canCreate)
+            IconButton(
+              icon: const Icon(Icons.person_add_alt_1_outlined,
+                  color: AppColors.primary),
+              tooltip: 'Tambah Pengguna',
+              onPressed: () => _openUserForm(),
+            ),
+          if (_isOwner)
+            IconButton(
+              icon: const Icon(Icons.add_moderator_outlined,
+                  color: AppColors.primary),
+              tooltip: 'Tambah Role',
+              onPressed: () => _openRoleForm(),
+            ),
+        ],
+        bottom: _isOwner && _tabCtrl != null
+            ? TabBar(
+                controller: _tabCtrl,
+                labelColor: AppColors.primary,
+                unselectedLabelColor: AppColors.muted,
+                indicatorColor: AppColors.primary,
+                tabs: const [
+                  Tab(text: 'Pengguna'),
+                  Tab(text: 'Role Dinamis'),
+                ],
+              )
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(color: AppColors.border, height: 1),
+              ),
+      ),
+      body: Column(
+        children: [
+          const OfflineSyncBanner(),
+          Expanded(
+            child: _isOwner && _tabCtrl != null
+                ? TabBarView(
+                    controller: _tabCtrl,
+                    children: [
+                      _buildUsersList(canEdit),
+                      _buildRolesList(),
+                    ],
+                  )
+                : _buildUsersList(canEdit),
           ),
         ],
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── 1. Kotakan Total dll (Format Standar Simpro Seperti di Fitur Lain) ──
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
+    );
+  }
+
+  Widget _buildUsersList(bool canEdit) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _searchCtrl,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _load(),
+            decoration: _deco('Cari nama atau username...').copyWith(
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              suffixIcon: _searchCtrl.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() {});
+                        _load();
+                      },
+                    ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_loading && _users.isEmpty)
+            const AppLoadingSkeleton(itemCount: 4)
+          else if (_error != null && _users.isEmpty)
+            AppErrorCard(message: _error!, onRetry: _load)
+          else if (_users.isEmpty)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Tidak ada pengguna ditemukan.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              ),
+            )
+          else
+            ..._users.map(
+              (u) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Total Pengguna',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '$total',
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Divider(height: 1, color: Color(0xFFE2E8F0)),
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppStatusMetricBox(
-                            label: 'Manajemen & TI',
-                            value: mgmt,
-                            indicatorColor: const Color(0xFF1D4ED8),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: AppStatusMetricBox(
-                            label: 'Teknik & Lapangan',
-                            value: teknik,
-                            indicatorColor: const Color(0xFFD97706),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: AppStatusMetricBox(
-                            label: 'Admin & Bisnis',
-                            value: bisnis,
-                            indicatorColor: const Color(0xFF059669),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // ── 2. Search & Dropdown (Penataan Sama Kayak di Fitur Lain: Dalam Card Putih) ──
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  children: [
-                    TextField(
-                      controller: _searchCtrl,
-                      onChanged: (_) => setState(() {}),
-                      style: const TextStyle(fontSize: 12),
-                      decoration: InputDecoration(
-                        hintText: 'Cari berdasarkan nama lengkap atau username...',
-                        hintStyle: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF94A3B8),
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: Color(0xFF94A3B8),
-                        ),
-                        suffixIcon: _searchCtrl.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 16),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() {});
-                                },
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: _roleFilter,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
-                        ),
-                      ),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF1E293B),
-                        fontWeight: FontWeight.w600,
-                      ),
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 20,
-                        color: Color(0xFF64748B),
-                      ),
-                      items: _roleOptions.map((r) {
-                        return DropdownMenuItem(
-                          value: r.$1,
-                          child: Text(
-                            r.$1 == 'Semua' ? '-- Semua Jabatan (Peran) --' : r.$2,
+                            u.name,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => _roleFilter = v);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // ── 3. Daftar Akun Tim (Sembunyi Dulu Sebelum Diklik / Collapsible) ──
-              InkWell(
-                onTap: () => setState(() => _isListExpanded = !_isListExpanded),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.people_alt_outlined,
-                          size: 18,
-                          color: Color(0xFF1D4ED8),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Daftar Akun Tim',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A),
-                              ),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.ink,
                             ),
-                            const SizedBox(height: 1),
-                            Text(
-                              _isListExpanded
-                                  ? 'Ketuk untuk menyembunyikan daftar akun'
-                                  : '${list.length} Akun terdaftar • Ketuk untuk membuka',
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              u.roleLabel.isNotEmpty ? u.roleLabel : u.role,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 10.5,
-                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${list.length} Akun',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1D4ED8),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        _isListExpanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        color: const Color(0xFF64748B),
-                        size: 22,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // ── 4. Konten Daftar Akun Tim (Muncul Saat Dibuka) ──
-              if (_isListExpanded) ...[
-                const SizedBox(height: 10),
-                if (list.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      children: const [
-                        Icon(Icons.person_off_outlined, size: 40, color: Color(0xFFCBD5E1)),
-                        SizedBox(height: 10),
-                        Text(
-                          'Tidak ada akun pengguna ditemukan',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                         ),
                       ],
                     ),
-                  )
-                else
-                  ListView.separated(
-                    physics: const NeverScrollableScrollPhysics(),
-                    shrinkWrap: true,
-                    itemCount: list.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) {
-                      final u = list[i];
-                      final rc = _roleColor(u.role);
-                      final rb = _roleBg(u.role);
-                      return Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
+                    const SizedBox(height: 4),
+                    Text(
+                      '@${u.username} · Bergabung ${u.joinDate}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    if (canEdit || (u.canManagePermissions && !u.isOwner)) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 4,
+                          alignment: WrapAlignment.end,
                           children: [
-                            // Avatar
-                            CircleAvatar(
-                              radius: 22,
-                              backgroundColor: rb,
-                              child: Text(
-                                _initials(u.name),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: rc,
-                                  fontSize: 13.5,
+                            if (u.canManagePermissions && !u.isOwner)
+                              TextButton.icon(
+                                onPressed: () => _openPermissionsModal(u),
+                                icon: const Icon(Icons.tune_rounded, size: 15),
+                                label: const Text(
+                                  'Izin & Dashboard',
+                                  style: TextStyle(fontSize: 12),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            // Info
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    u.name,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF0F172A),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '@${u.username} • ${u.email}',
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      color: Color(0xFF64748B),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: rb,
-                                          borderRadius: BorderRadius.circular(5),
-                                        ),
-                                        child: Text(
-                                          _roleLabel(u.role),
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: rc,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: BoxDecoration(
-                                          color: u.status == 'aktif'
-                                              ? const Color(0xFF10B981)
-                                              : const Color(0xFF94A3B8),
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        u.status == 'aktif' ? 'Aktif' : 'Non-Aktif',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: u.status == 'aktif'
-                                              ? const Color(0xFF10B981)
-                                              : const Color(0xFF94A3B8),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                            if (canEdit)
+                              TextButton(
+                                onPressed: () => _openUserForm(u),
+                                child: const Text(
+                                  'Edit',
+                                  style: TextStyle(fontSize: 12),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-
-                            // ── Penataan Edit, Permission, Delete: Vertikal, Agak Gede, dan Berjarak ──
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _actionButton(
-                                  icon: Icons.edit_outlined,
-                                  color: const Color(0xFF1D4ED8),
-                                  bg: const Color(0xFFEFF6FF),
-                                  tooltip: 'Edit Profil',
-                                  onTap: () => _showEditModal(u),
-                                ),
-                                const SizedBox(height: 8),
-                                _actionButton(
-                                  icon: Icons.shield_outlined,
-                                  color: const Color(0xFF059669),
-                                  bg: const Color(0xFFECFDF5),
-                                  tooltip: 'Hak Akses RBAC',
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => _AccessRightsPage(user: u),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                _actionButton(
-                                  icon: Icons.delete_outline_rounded,
-                                  color: const Color(0xFFE11D48),
-                                  bg: const Color(0xFFFFF1F2),
-                                  tooltip: 'Hapus Akun',
-                                  onTap: () => _confirmDelete(u),
-                                ),
-                              ],
-                            ),
                           ],
                         ),
-                      );
-                    },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRolesList() {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_rolesError != null && _rolesList.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.dangerSoft,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                'Gagal menyegarkan role: $_rolesError',
+                style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
+              ),
+            ),
+          if (_loading && _rolesList.isEmpty)
+            const AppLoadingSkeleton(itemCount: 3)
+          else if (_rolesError != null && _rolesList.isEmpty)
+            AppErrorCard(message: _rolesError!, onRetry: _load)
+          else if (_rolesList.isEmpty)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Belum ada role dinamis tersedia.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              ),
+            )
+          else
+            ..._rolesList.map(
+              (r) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${r['label'] ?? r['name']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '${(r['permissions'] as List? ?? const []).length} izin aktif · ${r['users_count'] ?? 0} akun',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (r['name'] != 'owner')
+                      TextButton(
+                        onPressed: () => _openRoleForm(r),
+                        child: const Text('Atur'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _deco(String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(fontSize: 12.5),
+      filled: true,
+      fillColor: AppColors.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+    );
+  }
+}
+
+class _UserFormSheet extends StatefulWidget {
+  final UsersRepository repo;
+  final UserAccountModel? existing;
+  final List<String> availableRoles;
+  final Map<String, String> roleLabels;
+  final InputDecoration Function(String label) decorationBuilder;
+
+  const _UserFormSheet({
+    required this.repo,
+    required this.existing,
+    required this.availableRoles,
+    required this.roleLabels,
+    required this.decorationBuilder,
+  });
+
+  @override
+  State<_UserFormSheet> createState() => _UserFormSheetState();
+}
+
+class _UserFormSheetState extends State<_UserFormSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _usernameCtrl;
+  late final TextEditingController _passCtrl;
+  late String _selectedRole;
+  bool _saving = false;
+
+  List<String> get _roles => widget.availableRoles.isNotEmpty
+      ? widget.availableRoles
+      : const ['admin', 'pengawas', 'logistik', 'keuangan'];
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
+    _usernameCtrl = TextEditingController(
+      text: widget.existing?.username ?? '',
+    );
+    _passCtrl = TextEditingController();
+    _selectedRole =
+        safeDropdownValue<String>(widget.existing?.role, _roles) ??
+            _roles.first;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _usernameCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _saving = true);
+    final payload = <String, dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'username': _usernameCtrl.text.trim(),
+      'role': _selectedRole,
+      if (_passCtrl.text.isNotEmpty) 'password': _passCtrl.text,
+    };
+    try {
+      if (widget.existing == null) {
+        await widget.repo.createUser(payload);
+      } else {
+        await widget.repo.updateUser(widget.existing!.id, payload);
+      }
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    final selectedRole =
+        safeDropdownValue<String>(_selectedRole, _roles) ?? _roles.first;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 16,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                existing == null ? 'Daftarkan Pengguna Baru' : 'Edit Pengguna',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: widget.decorationBuilder('Nama Lengkap'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _usernameCtrl,
+                decoration: widget.decorationBuilder('Username'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: selectedRole,
+                isExpanded: true,
+                decoration: widget.decorationBuilder('Role'),
+                items: _roles
+                    .map(
+                      (r) => DropdownMenuItem(
+                        value: r,
+                        child: Text(
+                          widget.roleLabels[r] ?? r,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedRole = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _passCtrl,
+                obscureText: true,
+                decoration: widget.decorationBuilder(
+                  existing == null
+                      ? 'Kata Sandi (min. 8 karakter)'
+                      : 'Kata Sandi Baru (kosongkan jika tetap)',
+                ),
+                validator: (v) {
+                  if (existing == null && (v == null || v.length < 8)) {
+                    return 'Minimal 8 karakter';
+                  }
+                  if (existing != null &&
+                      v != null &&
+                      v.isNotEmpty &&
+                      v.length < 8) {
+                    return 'Minimal 8 karakter';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
                   ),
-              ],
-              const SizedBox(height: 24),
+                  child: Text(_saving ? 'Menyimpan...' : 'Simpan Akun'),
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
   }
+}
 
-  // ── widget helpers ────────────────────────────────────────────────────────
-  Widget _actionButton({
-    required IconData icon,
-    required Color color,
-    required Color bg,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color.withValues(alpha: 0.15)),
+class _UserPermissionsSheet extends StatefulWidget {
+  final UsersRepository repo;
+  final int userId;
+  final UserPermissionConfigData config;
+
+  const _UserPermissionsSheet({
+    required this.repo,
+    required this.userId,
+    required this.config,
+  });
+
+  @override
+  State<_UserPermissionsSheet> createState() => _UserPermissionsSheetState();
+}
+
+class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
+  late final Set<String> _selectedPerms;
+  late final Map<String, bool> _widgetVisible;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPerms = Set<String>.from(widget.config.effectivePermissions);
+    _widgetVisible = {
+      for (final w in widget.config.dashboardWidgets) w.key: w.visible,
+    };
+  }
+
+  Future<void> _submit() async {
+    setState(() => _saving = true);
+    final visibleWidgets = _widgetVisible.entries
+        .where((e) => e.value)
+        .map((e) => e.key)
+        .toList();
+    try {
+      final msg = await widget.repo.saveUserPermissions(
+        id: widget.userId,
+        permissions: _selectedPerms.toList(),
+        visibleDashboardWidgets: visibleWidgets,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, msg);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = widget.config;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.78,
+      maxChildSize: 0.94,
+      builder: (context, scrollCtrl) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Izin & Komponen Dashboard',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      Text(
+                        '${cfg.user.name} (${cfg.user.roleLabel})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                  ),
+                  child: Text(_saving ? 'Menyimpan...' : 'Simpan'),
+                ),
+              ],
+            ),
           ),
-          child: Icon(icon, size: 17, color: color),
-        ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView(
+              controller: scrollCtrl,
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (cfg.dashboardWidgets.isNotEmpty) ...[
+                  const Text(
+                    'Komponen Dashboard Per User',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Tentukan kartu yang tampil saat pengguna membuka halaman Dashboard.',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 8),
+                  ...cfg.dashboardWidgets.map(
+                    (w) => SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(w.label, style: const TextStyle(fontSize: 12.5)),
+                      subtitle: Text(
+                        w.description,
+                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                      ),
+                      value: _widgetVisible[w.key] ?? true,
+                      onChanged: (v) => setState(() => _widgetVisible[w.key] = v),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                ],
+                const Text(
+                  'Hak Akses Modul',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ...cfg.groups.entries.map(
+                  (entry) => ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(
+                      entry.key.toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    children: entry.value
+                        .map(
+                          (perm) => CheckboxListTile(
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(perm, style: const TextStyle(fontSize: 12)),
+                            value: _selectedPerms.contains(perm),
+                            onChanged: (checked) {
+                              setState(() {
+                                if (checked == true) {
+                                  _selectedPerms.add(perm);
+                                } else {
+                                  _selectedPerms.remove(perm);
+                                }
+                              });
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
+}
 
-  Widget _modalLabel(String text) => Text(text,
-      style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: Color(0xFF475569)));
+class _RoleFormSheet extends StatefulWidget {
+  final UsersRepository repo;
+  final Map<String, dynamic>? role;
+  final List<String> allPermissions;
+  final InputDecoration Function(String label) decorationBuilder;
 
-  Widget _modalField(TextEditingController ctrl, String hint) => TextField(
-        controller: ctrl,
-        style: const TextStyle(fontSize: 12),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle:
-              const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-          enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-          focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide:
-                  const BorderSide(color: Color(0xFF1D4ED8), width: 1.5)),
-        ),
+  const _RoleFormSheet({
+    required this.repo,
+    required this.role,
+    required this.allPermissions,
+    required this.decorationBuilder,
+  });
+
+  @override
+  State<_RoleFormSheet> createState() => _RoleFormSheetState();
+}
+
+class _RoleFormSheetState extends State<_RoleFormSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final Set<String> _perms;
+  bool _saving = false;
+
+  bool get _isProtectedSystemRole =>
+      '${widget.role?['name'] ?? ''}'.trim().toLowerCase() == 'admin';
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(
+      text: widget.role?['name'] as String? ?? '',
+    );
+    _perms = Set<String>.from(
+      (widget.role?['permissions'] as List? ?? const []).map((e) => '$e'),
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _saving = true);
+    try {
+      await widget.repo.saveRole(
+        id: (widget.role?['id'] as num?)?.toInt(),
+        name: _nameCtrl.text.trim().toLowerCase(),
+        permissions: _perms.toList(),
       );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// GLOBAL HELPERS (also used by _AccessRightsPage)
-// ─────────────────────────────────────────────────────────────────────────────
-String _roleLabel(String role) {
-  switch (role) {
-    case 'owner': return 'Owner / Direktur';
-    case 'admin': return 'Administrator Sistem';
-    case 'keuangan': return 'Staf Keuangan';
-    case 'logistik': return 'Staf Logistik';
-    case 'pengawas': return 'Pengawas Lapangan';
-    case 'konsultan': return 'Konsultan Teknik';
-    case 'administrasi': return 'Staf Administrasi';
-    case 'marketing': return 'Staf Pemasaran';
-    default: return role;
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+      );
+    }
   }
-}
 
-Color _roleColor(String role) {
-  switch (role) {
-    case 'owner': return const Color(0xFF1D4ED8);
-    case 'admin': return const Color(0xFF4F46E5);
-    case 'keuangan': return const Color(0xFF059669);
-    case 'pengawas': return const Color(0xFF0284C7);
-    case 'konsultan': return const Color(0xFF7C3AED);
-    case 'logistik': return const Color(0xFFD97706);
-    case 'administrasi': return const Color(0xFF0EA5E9);
-    case 'marketing': return const Color(0xFFDB2777);
-    default: return const Color(0xFF475569);
-  }
-}
-
-Color _roleBg(String role) {
-  switch (role) {
-    case 'owner': return const Color(0xFFEFF6FF);
-    case 'admin': return const Color(0xFFEEF2FF);
-    case 'keuangan': return const Color(0xFFECFDF5);
-    case 'pengawas': return const Color(0xFFE0F2FE);
-    case 'konsultan': return const Color(0xFFF5F3FF);
-    case 'logistik': return const Color(0xFFFFFBEB);
-    case 'administrasi': return const Color(0xFFF0F9FF);
-    case 'marketing': return const Color(0xFFFDF2F8);
-    default: return const Color(0xFFF1F5F9);
+  @override
+  Widget build(BuildContext context) {
+    final role = widget.role;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.72,
+      maxChildSize: 0.94,
+      builder: (context, scrollCtrl) => Form(
+        key: _formKey,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      role == null
+                          ? 'Buat Role Baru'
+                          : 'Edit Role ${role['name']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: _saving ? null : _submit,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                    ),
+                    child: Text(_saving ? 'Menyimpan...' : 'Simpan'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                controller: scrollCtrl,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  TextFormField(
+                    controller: _nameCtrl,
+                    enabled: !_isProtectedSystemRole,
+                    readOnly: _isProtectedSystemRole,
+                    decoration: widget
+                        .decorationBuilder('Nama Role (huruf kecil, tanpa spasi)')
+                        .copyWith(
+                          helperText: _isProtectedSystemRole
+                              ? 'Nama role sistem tidak dapat diubah.'
+                              : null,
+                        ),
+                    validator: (v) {
+                      final val = (v ?? '').trim();
+                      if (val.isEmpty) return 'Nama role wajib diisi';
+                      if (RegExp(r'\s').hasMatch(val)) {
+                        return 'Gunakan huruf kecil tanpa spasi';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  ...widget.allPermissions.map(
+                    (p) => CheckboxListTile(
+                      dense: true,
+                      title: Text(p, style: const TextStyle(fontSize: 12)),
+                      value: _perms.contains(p),
+                      onChanged: (v) => setState(() {
+                        if (v == true) {
+                          _perms.add(p);
+                        } else {
+                          _perms.remove(p);
+                        }
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

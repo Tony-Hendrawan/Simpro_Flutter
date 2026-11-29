@@ -1,9 +1,10 @@
+import '../../../../core/ui/app_formatters.dart';
 import '../../domain/entities/survey_entity.dart';
 
 class SurveyModel extends SurveyEntity {
   const SurveyModel({
     required super.id,
-    required super.surveyCode,
+    super.projectId,
     required super.projectName,
     required super.surveyorName,
     required super.surveyDate,
@@ -15,83 +16,43 @@ class SurveyModel extends SurveyEntity {
     super.soilType,
     super.contour,
     super.accessibility,
+    super.documents,
   });
 
-  static List<SurveyModel> get mockSurveys => const [
-    SurveyModel(
-      id: 1,
-      surveyCode: 'SRV-2026-001',
-      projectName: 'Pembangunan Gedung Kantor PT Maju Jaya',
-      surveyorName: 'Andi Wijaya, ST',
-      surveyDate: '12 Jan 2026',
-      landCondition: 'Datar & Kering',
-      status: 'approved',
-      notes: 'Daya dukung tanah baik, akses jalan masuk kontainer 20ft aman.',
-      areaSize: 1.5,
-      elevation: 24.5,
-      soilType: 'Tanah Lempung/Liat',
-      contour: 'Datar',
-      accessibility: 'Jalan aspal 2 jalur, bisa dilalui truk tronton & mixer beton.',
-    ),
-    SurveyModel(
-      id: 2,
-      surveyCode: 'SRV-2026-002',
-      projectName: 'Renovasi Hotel Bintang Lima Nusantara',
-      surveyorName: 'Ir. Budi Santoso',
-      surveyDate: '18 Feb 2026',
-      landCondition: 'Struktur Eksisting Baik',
-      status: 'approved',
-      notes: 'Pondasi awal kokoh, hanya perlu perkuatan kolom lantai 2.',
-      areaSize: 0.8,
-      elevation: 12.0,
-      soilType: 'Tanah Keras/Padas',
-      contour: 'Datar',
-      accessibility: 'Jalan protokol kawasan pariwisata, akses truk material malam hari.',
-    ),
-    SurveyModel(
-      id: 3,
-      surveyCode: 'SRV-2026-003',
-      projectName: 'Pembangunan Jembatan Sungai Ciliwung',
-      surveyorName: 'Ir. Budi Santoso',
-      surveyDate: '01 Mar 2026',
-      landCondition: 'Lembek & Rawan Erosi',
-      status: 'review',
-      notes: 'Diperlukan bore pile kedalaman minimum 18 meter untuk stabilitas.',
-      areaSize: 2.2,
-      elevation: 185.0,
-      soilType: 'Tanah Berpasir',
-      contour: 'Miring/Berbukit',
-      accessibility: 'Jalan desa beton lebar 4 meter, perlu pelebaran manuver alat berat.',
-    ),
-    SurveyModel(
-      id: 4,
-      surveyCode: 'SRV-2026-004',
-      projectName: 'Perumahan Green Valley Residence',
-      surveyorName: 'Andi Wijaya, ST',
-      surveyDate: '25 Mar 2026',
-      landCondition: 'Kontur Bergelombang',
-      status: 'pending',
-      notes: 'Perlu cut and fill tanah sebelum pembangunan pondasi blok B.',
-      areaSize: 5.4,
-      elevation: 65.0,
-      soilType: 'Tanah Lempung/Liat',
-      contour: 'Bergelombang',
-      accessibility: 'Akses jalan cor beton terhubung langsung dengan jalan lingkar luar.',
-    ),
-    SurveyModel(
-      id: 5,
-      surveyCode: 'SRV-2026-005',
-      projectName: 'Pembangunan Gudang Logistik Cikupa',
-      surveyorName: 'Andi Wijaya, ST',
-      surveyDate: '10 Apr 2026',
-      landCondition: 'Datar Bebas Banjir',
-      status: 'pending',
-      notes: 'Menunggu review dokumen elevasi tanah dari Dinas PUPR setempat.',
-      areaSize: 3.0,
-      elevation: 32.0,
-      soilType: 'Tanah Keras/Padas',
-      contour: 'Datar',
-      accessibility: 'Kawasan industri, akses jalan kontainer 40ft bebas hambatan.',
-    ),
-  ];
+  factory SurveyModel.fromJson(Map<String, dynamic> json) {
+    final project = json['project'] is Map
+        ? Map<String, dynamic>.from(json['project'] as Map)
+        : null;
+    final surveyor = json['surveyor'] is Map
+        ? Map<String, dynamic>.from(json['surveyor'] as Map)
+        : null;
+    final rawDocs = json['documents'] as List? ?? const [];
+
+    final id = (json['id'] as num?)?.toInt() ?? 0;
+    final soil = json['soil_type']?.toString();
+    final contour = json['contour']?.toString();
+
+    return SurveyModel(
+      id: id,
+      projectId: (json['project_id'] as num?)?.toInt(),
+      projectName: project?['name']?.toString() ?? 'Proyek #${json['project_id'] ?? '-'}',
+      surveyorName: surveyor?['name']?.toString() ?? '-',
+      surveyDate: AppFormatters.dateShort(json['created_at']?.toString()),
+      landCondition: [
+        if (soil != null && soil.isNotEmpty) soil,
+        if (contour != null && contour.isNotEmpty) contour,
+      ].join(' · '),
+      status: json['status']?.toString() ?? 'draft',
+      notes: json['reviewer_notes']?.toString() ?? '',
+      areaSize: (json['area_size'] as num?)?.toDouble(),
+      elevation: (json['elevation'] as num?)?.toDouble(),
+      soilType: soil,
+      contour: contour,
+      accessibility: json['accessibility']?.toString(),
+      documents: rawDocs
+          .whereType<Map>()
+          .map((d) => SurveyDocumentItem.fromJson(Map<String, dynamic>.from(d)))
+          .toList(),
+    );
+  }
 }

@@ -1,4 +1,5 @@
 import 'package:fpdart/fpdart.dart';
+import '../entities/auth_error.dart';
 import '../entities/authentication.dart';
 import '../repositories/authentication_repository.dart';
 
@@ -7,7 +8,7 @@ class LoginUseCase {
 
   const LoginUseCase(this.repository);
 
-  Future<Either<String, Authentication>> call({
+  Future<Either<AuthError, Authentication>> call({
     required String username,
     required String password,
   }) async {
