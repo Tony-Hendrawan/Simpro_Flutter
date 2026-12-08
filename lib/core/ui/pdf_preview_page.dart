@@ -6,6 +6,69 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'app_components.dart';
 
+/// Tombol modern & minimalis "Lihat" dengan ikon mata untuk pratinjau dokumen/PDF.
+class ViewDocumentButton extends StatelessWidget {
+  final VoidCallback? onPressed;
+  final String label;
+  final bool filled;
+
+  const ViewDocumentButton({
+    super.key,
+    required this.onPressed,
+    this.label = 'Lihat',
+    this.filled = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (filled) {
+      return FilledButton.icon(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        icon: const Icon(Icons.visibility_outlined, size: 17),
+        label: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
+
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: AppColors.primarySoft,
+        foregroundColor: AppColors.primary,
+        side: const BorderSide(color: Color(0xFFDBEAFE)),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+      ),
+      icon: const Icon(Icons.visibility_outlined, size: 15),
+      label: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 /// Halaman pratinjau PDF in-app berbasis `pdfrx` (open-source, ringan, Android 9-15).
 class PdfPreviewPage extends StatefulWidget {
   final String title;
