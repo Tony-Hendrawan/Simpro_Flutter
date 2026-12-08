@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/platform/platform_io.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/pdf_preview_page.dart';
 import '../../data/repositories/reports_repository.dart';
 import '../../domain/entities/report_export_result.dart';
 import '../../domain/use_cases/export_report_use_case.dart';
@@ -85,6 +86,15 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     try {
       final savedLocation = await saveDownloadedBytes(filename, result.bytes!);
       if (!mounted) return;
+      if (ext == 'pdf') {
+        await PdfPreviewPage.openBytes(
+          context,
+          bytes: result.bytes!,
+          title: 'Laporan ${result.reportType}',
+          savedLocationHint: savedLocation,
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Berhasil disimpan: $savedLocation'),
