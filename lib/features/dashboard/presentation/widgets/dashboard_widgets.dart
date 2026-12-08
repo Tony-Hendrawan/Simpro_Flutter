@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../clients/presentation/pages/clients_page.dart';
@@ -62,8 +63,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
   late List<DashboardActivityItem> _items;
-  List<String> _targets = const [];
-  String _selectedTarget = 'all';
+  String _selectedCategory = 'all';
   String _selectedSort = 'latest';
   String _selectedPeriod = 'all';
   int _page = 1;
@@ -72,8 +72,8 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
   String? _errorMsg;
 
   static const List<({String id, String label})> _sortOptions = [
-    (id: 'latest', label: 'Terbaru -> Terlama'),
-    (id: 'oldest', label: 'Terlama -> Terbaru'),
+    (id: 'latest', label: 'Terbaru'),
+    (id: 'oldest', label: 'Terlama'),
   ];
 
   static const List<({String id, String label})> _periodOptions = [
@@ -83,10 +83,21 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     (id: '30d', label: '30 Hari'),
   ];
 
+  static const List<({String id, String label})> _categoryOptions = [
+    (id: 'all', label: 'Semua'),
+    (id: 'operasional', label: 'Operasional'),
+    (id: 'akses', label: 'Akses & Sistem'),
+  ];
+
+  bool get _isSystemAdmin {
+    if (!AppServices.isInitialized) return false;
+    final role = AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ?? '';
+    return role == 'admin';
+  }
+
   @override
   void initState() {
     super.initState();
-    _targets = _deriveLocalTargets();
     _items = _filterLocalItems();
     _fetch(reset: true);
   }
@@ -98,25 +109,16 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     super.dispose();
   }
 
-  List<String> _deriveLocalTargets() {
-    final seen = <String>{};
-    for (final act in widget.initialItems) {
-      final t = act.target.trim();
-      if (t.isNotEmpty) seen.add(t);
-    }
-    return seen.toList()..sort();
-  }
-
   List<DashboardActivityItem> _filterLocalItems() {
     final q = _searchCtrl.text.trim().toLowerCase();
     final now = DateTime.now();
     final filtered = widget.initialItems.where((act) {
-      if (_selectedTarget != 'all' &&
-          act.target.trim().toLowerCase() != _selectedTarget.toLowerCase()) {
+      if (_selectedCategory != 'all' && act.simpleCategory != _selectedCategory) {
         return false;
       }
       if (q.isNotEmpty) {
-        final hay = '${act.user} ${act.action} ${act.target}'.toLowerCase();
+        final display = act.displayAction(showIpAddress: _isSystemAdmin);
+        final hay = '${act.user} $display ${act.target}'.toLowerCase();
         if (!hay.contains(q)) return false;
       }
       if (_selectedPeriod != 'all' && act.createdAt != null) {
@@ -143,7 +145,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
 
   bool get _hasActiveFilters =>
       _searchCtrl.text.trim().isNotEmpty ||
-      _selectedTarget != 'all' ||
+      _selectedCategory != 'all' ||
       _selectedSort != 'latest' ||
       _selectedPeriod != 'all';
 
@@ -151,7 +153,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     _debounce?.cancel();
     _searchCtrl.clear();
     setState(() {
-      _selectedTarget = 'all';
+      _selectedCategory = 'all';
       _selectedSort = 'latest';
       _selectedPeriod = 'all';
       _items = _filterLocalItems();
@@ -176,16 +178,18 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     try {
       final res = await _ds.fetchActivities(
         search: _searchCtrl.text,
-        target: _selectedTarget,
+        target: 'all',
         sort: _selectedSort,
         period: _selectedPeriod,
         page: targetPage,
       );
       if (!mounted) return;
+      final fetched = _selectedCategory == 'all'
+          ? res.items
+          : res.items.where((a) => a.simpleCategory == _selectedCategory).toList();
       setState(() {
         _page = targetPage;
-        _items = reset ? res.items : [..._items, ...res.items];
-        if (res.targets.isNotEmpty) _targets = res.targets;
+        _items = reset ? fetched : [..._items, ...fetched];
         _hasMore = res.hasMore;
         _loading = false;
         _errorMsg = null;
@@ -198,7 +202,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
           _items = _filterLocalItems();
           _hasMore = false;
         }
-        _errorMsg = 'Gagal memuat aktivitas server: $e';
+        _errorMsg = 'Gagal memuat aktivitas server.';
         _loading = false;
       });
     }
@@ -297,8 +301,49 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
-      // Urutan: Terbaru -> Terlama / Terlama -> Terbaru
+      const SizedBox(height: 12),
+      // Baris 1: Kategori Sederhana (Semua / Operasional / Akses & Sistem)
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: _categoryOptions.map((cat) {
+            final selected = _selectedCategory == cat.id;
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                selectedColor: AppColors.primary,
+                backgroundColor: AppColors.background,
+                side: BorderSide(
+                  color: selected ? AppColors.primary : AppColors.border,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                label: Text(
+                  cat.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? Colors.white : AppColors.ink,
+                  ),
+                ),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedCategory = cat.id;
+                    _items = _filterLocalItems();
+                  });
+                  _fetch(reset: true);
+                },
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+      const SizedBox(height: 8),
+      // Baris 2: Urutan & Periode ringkas
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -307,14 +352,28 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
+                  showCheckmark: false,
                   visualDensity: VisualDensity.compact,
+                  selectedColor: AppColors.primarySoft,
+                  backgroundColor: Colors.white,
+                  side: BorderSide(
+                    color: _selectedSort == opt.id
+                        ? const Color(0xFFBFDBFE)
+                        : AppColors.border,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   label: Text(
                     opt.label,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: _selectedSort == opt.id
                           ? FontWeight.w700
                           : FontWeight.w500,
+                      color: _selectedSort == opt.id
+                          ? AppColors.primary
+                          : AppColors.muted,
                     ),
                   ),
                   selected: _selectedSort == opt.id,
@@ -327,27 +386,33 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
                   },
                 ),
               ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 6),
-      // Periode Waktu: Semua Waktu / Hari Ini / 7 Hari / 30 Hari
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
+            const SizedBox(width: 4),
             for (final per in _periodOptions)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
+                  showCheckmark: false,
                   visualDensity: VisualDensity.compact,
+                  selectedColor: AppColors.primarySoft,
+                  backgroundColor: Colors.white,
+                  side: BorderSide(
+                    color: _selectedPeriod == per.id
+                        ? const Color(0xFFBFDBFE)
+                        : AppColors.border,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   label: Text(
                     per.label,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: _selectedPeriod == per.id
                           ? FontWeight.w700
                           : FontWeight.w500,
+                      color: _selectedPeriod == per.id
+                          ? AppColors.primary
+                          : AppColors.muted,
                     ),
                   ),
                   selected: _selectedPeriod == per.id,
@@ -363,33 +428,6 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
           ],
         ),
       ),
-      if (_targets.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: ['all', ..._targets].map((t) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text(
-                    t == 'all' ? 'Semua Modul' : t,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  selected: _selectedTarget == t,
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedTarget = t;
-                      _items = _filterLocalItems();
-                    });
-                    _fetch(reset: true);
-                  },
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-      ],
       if (_errorMsg != null) ...[
         const SizedBox(height: 8),
         Container(
@@ -432,55 +470,93 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
   }
 
   Widget _buildActivityTile(DashboardActivityItem act) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Column(
+    final isAkses = act.simpleCategory == 'akses';
+    final accentColor = isAkses ? const Color(0xFF4F46E5) : AppColors.primary;
+    final cleanUser = act.user.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
+    final formattedAction = act.displayAction(showIpAddress: _isSystemAdmin);
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  act.user,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              isAkses ? Icons.verified_user_outlined : Icons.work_outline_rounded,
+              size: 17,
+              color: accentColor,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cleanUser.isEmpty ? act.user : cleanUser,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      act.timeAgo,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.subtle,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  formattedAction,
                   style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
+                    color: AppColors.muted,
+                    height: 1.35,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                act.timeAgo,
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  color: AppColors.subtle,
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Text(
+                    isAkses ? 'Akses & Sistem' : 'Operasional',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: accentColor,
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            act.action,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.muted,
-              height: 1.35,
+              ],
             ),
           ),
-          if (act.target.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              act.target,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.primary,
-              ),
-            ),
-          ],
         ],
       ),
     );
