@@ -26,9 +26,11 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
   }
 
   Future<void> load({bool? unreadOnly, bool silent = false}) async {
+    if (isClosed) return;
     final requestId = ++_loadSequence;
     final completion = stream.firstWhere(
       (next) => next.completedLoadId == requestId,
+      orElse: () => state,
     );
     add(
       NotificationsLoadRequested(
@@ -44,7 +46,8 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
     String notificationId, {
     bool showFeedback = false,
   }) async {
-    if (_markAllPending ||
+    if (isClosed ||
+        _markAllPending ||
         state.markingAll ||
         _pendingNotificationIds.contains(notificationId) ||
         state.markingIds.contains(notificationId) ||
@@ -55,6 +58,7 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
     final requestId = ++_actionSequence;
     final completion = stream.firstWhere(
       (next) => next.completedActionId == requestId,
+      orElse: () => state,
     );
     _pendingNotificationIds.add(notificationId);
     add(
@@ -74,7 +78,8 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
   Future<void> markAllAsRead() async {
     final hasAnyUnread =
         state.unreadCount > 0 || state.items.any((item) => !item.isRead);
-    if (_markAllPending ||
+    if (isClosed ||
+        _markAllPending ||
         _pendingNotificationIds.isNotEmpty ||
         state.markingAll ||
         !hasAnyUnread) {
@@ -84,6 +89,7 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
     final requestId = ++_actionSequence;
     final completion = stream.firstWhere(
       (next) => next.completedActionId == requestId,
+      orElse: () => state,
     );
     _markAllPending = true;
     add(NotificationsMarkAllReadRequested(requestId: requestId));
@@ -245,14 +251,16 @@ class NotificationsBloc extends Bloc<NotificationsEvent, NotificationsState> {
           completedActionId: event.requestId,
         ),
       );
-      final refreshId = ++_loadSequence;
-      add(
-        NotificationsLoadRequested(
-          requestId: refreshId,
-          unreadOnly: state.unreadOnly,
-          silent: true,
-        ),
-      );
+      if (!isClosed) {
+        final refreshId = ++_loadSequence;
+        add(
+          NotificationsLoadRequested(
+            requestId: refreshId,
+            unreadOnly: state.unreadOnly,
+            silent: true,
+          ),
+        );
+      }
     } catch (error) {
       emit(
         state.copyWith(
