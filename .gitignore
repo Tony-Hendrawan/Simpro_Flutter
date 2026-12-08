@@ -60,6 +60,7 @@ migrate_working_dir/
 .env.*
 !.env.example
 env.*.json
+!env.example.json
 
 # Android signing keystore (Play Store)
 /android/key.properties
