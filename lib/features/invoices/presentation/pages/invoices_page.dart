@@ -963,33 +963,7 @@ class _MinimalInvoiceCard extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(width: 6),
-                      OutlinedButton.icon(
-                        onPressed: onDownloadPdf,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: const BorderSide(color: Color(0xFFBFDBFE)),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        icon: const Icon(
-                          Icons.picture_as_pdf_outlined,
-                          size: 14,
-                        ),
-                        label: const Text(
-                          'PDF',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
+                      ViewDocumentButton(onPressed: onDownloadPdf),
                     ],
                   ),
                 ],
@@ -1249,20 +1223,12 @@ class _InvoiceDetailSheet extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton.icon(
+                  ViewDocumentButton(
+                    filled: true,
                     onPressed: () {
                       Navigator.pop(context);
                       onDownloadPdf();
                     },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                    label: const Text('Unduh PDF'),
                   ),
                   if (canManage && !detail.isRevoked) ...[
                     if (detail.isBillingType)
