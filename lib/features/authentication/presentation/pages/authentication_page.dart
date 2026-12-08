@@ -8,6 +8,7 @@ import 'package:fpdart/fpdart.dart' show Either, Left;
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../data/login_throttle_service.dart';
 import '../../domain/entities/auth_error.dart';
 import '../../domain/entities/authentication.dart';
 import '../../domain/repositories/authentication_repository.dart';
@@ -121,9 +122,16 @@ class _AuthenticationViewState extends State<_AuthenticationView>
 
     if (state is AuthFailure) {
       _feedbackVisible = true;
+      final status = await LoginThrottleService.recordFailure();
+      if (!context.mounted) {
+        _feedbackVisible = false;
+        return;
+      }
       await AuthFeedbackDialogs.showFailure(
         context,
         error: state.error,
+        remainingAttempts: status.isLocked ? null : status.remainingAttempts,
+        lockDuration: status.isLocked ? status.remainingLockDuration : null,
       );
       _feedbackVisible = false;
       return;
@@ -131,6 +139,11 @@ class _AuthenticationViewState extends State<_AuthenticationView>
 
     if (state is AuthSuccess) {
       _feedbackVisible = true;
+      await LoginThrottleService.resetOnSuccess();
+      if (!context.mounted) {
+        _feedbackVisible = false;
+        return;
+      }
       await AuthFeedbackDialogs.showSuccess(context, user: state.user);
       _feedbackVisible = false;
       if (context.mounted) {
