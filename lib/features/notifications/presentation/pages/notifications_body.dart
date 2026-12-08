@@ -194,7 +194,9 @@ class _NotificationsBodyState extends State<NotificationsBody> {
           previous.completedLoadId != current.completedLoadId ||
           previous.feedbackId != current.feedbackId,
       listener: (context, state) {
-        widget.onUnreadCountChanged?.call(state.unreadCount);
+        if (state.error == null) {
+          widget.onUnreadCountChanged?.call(state.unreadCount);
+        }
         if (state.feedbackMessage != null) {
           _showSnack(state.feedbackMessage!, isSuccess: state.feedbackSuccess);
         }
