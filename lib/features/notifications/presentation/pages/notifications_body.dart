@@ -77,6 +77,7 @@ class _NotificationsBodyState extends State<NotificationsBody> {
   }
 
   Future<void> _load({bool silent = false}) async {
+    if (!mounted || _bloc.isClosed) return;
     await _bloc.load(silent: silent);
   }
 
