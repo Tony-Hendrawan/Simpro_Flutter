@@ -746,6 +746,8 @@ class _AnimatedTabStack extends StatefulWidget {
 class _AnimatedTabStackState extends State<_AnimatedTabStack>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  late final CurvedAnimation _curved;
+  late final Animation<double> _exitOpacity;
 
   @override
   void initState() {
@@ -753,13 +755,18 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
     _controller =
         AnimationController(
           vsync: this,
-          duration: const Duration(milliseconds: 320),
+          duration: const Duration(milliseconds: 260),
           value: 1.0,
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed && mounted) {
             setState(() {});
           }
         });
+    _curved = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    _exitOpacity = Tween<double>(begin: 1.0, end: 0.0).animate(_curved);
   }
 
   @override
@@ -772,6 +779,7 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
 
   @override
   void dispose() {
+    _curved.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -779,57 +787,57 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
   @override
   Widget build(BuildContext context) {
     final goingForward = widget.currentIndex >= widget.previousIndex;
+    final isTransitioning =
+        _controller.isAnimating &&
+        widget.previousIndex != widget.currentIndex;
 
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = Curves.easeOutCubic.transform(_controller.value);
-        final isTransitioning =
-            _controller.value < 1.0 &&
-            widget.previousIndex != widget.currentIndex;
+    final enterSlide = Tween<Offset>(
+      begin: Offset(goingForward ? 0.06 : -0.06, 0),
+      end: Offset.zero,
+    ).animate(_curved);
+    final exitSlide = Tween<Offset>(
+      begin: Offset.zero,
+      end: Offset(goingForward ? -0.05 : 0.05, 0),
+    ).animate(_curved);
 
-        return Stack(
-          fit: StackFit.expand,
-          children: List.generate(widget.children.length, (i) {
-            final isActive = i == widget.currentIndex;
-            final isExiting = isTransitioning && i == widget.previousIndex;
-            final child = widget.children[i];
+    return Stack(
+      fit: StackFit.expand,
+      children: List.generate(widget.children.length, (i) {
+        final isActive = i == widget.currentIndex;
+        final isExiting = isTransitioning && i == widget.previousIndex;
+        final boundedChild = RepaintBoundary(child: widget.children[i]);
 
-            if (!isActive && !isExiting) {
-              return Offstage(
-                offstage: true,
-                child: TickerMode(enabled: false, child: child),
-              );
-            }
+        if (!isActive && !isExiting) {
+          return Offstage(
+            offstage: true,
+            child: TickerMode(enabled: false, child: boundedChild),
+          );
+        }
 
-            if (isExiting) {
-              final dx = goingForward ? -0.10 * t : 0.10 * t;
-              return IgnorePointer(
-                child: Opacity(
-                  opacity: (1.0 - t).clamp(0.0, 1.0),
-                  child: FractionalTranslation(
-                    translation: Offset(dx, 0),
-                    child: child,
-                  ),
-                ),
-              );
-            }
-
-            final dx = isTransitioning
-                ? (goingForward ? 0.12 * (1.0 - t) : -0.12 * (1.0 - t))
-                : 0.0;
-            final opacity = isTransitioning ? t.clamp(0.0, 1.0) : 1.0;
-
-            return Opacity(
-              opacity: opacity,
-              child: FractionalTranslation(
-                translation: Offset(dx, 0),
-                child: child,
+        if (isExiting) {
+          return IgnorePointer(
+            child: FadeTransition(
+              opacity: _exitOpacity,
+              child: SlideTransition(
+                position: exitSlide,
+                child: boundedChild,
               ),
-            );
-          }),
+            ),
+          );
+        }
+
+        if (!isTransitioning) {
+          return boundedChild;
+        }
+
+        return FadeTransition(
+          opacity: _curved,
+          child: SlideTransition(
+            position: enterSlide,
+            child: boundedChild,
+          ),
         );
-      },
+      }),
     );
   }
 }
