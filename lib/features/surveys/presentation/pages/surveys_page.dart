@@ -1,18 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/di/app_services.dart';
-import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
-import '../../data/models/survey_model.dart';
 import '../../data/repositories/surveys_repository.dart';
+import '../../domain/entities/survey_entity.dart';
+import '../../domain/entities/survey_mutation_result.dart';
+import '../../domain/use_cases/create_survey_use_case.dart';
+import '../../domain/use_cases/delete_survey_use_case.dart';
+import '../../domain/use_cases/fetch_survey_detail_use_case.dart';
+import '../../domain/use_cases/get_surveys_use_case.dart';
+import '../../domain/use_cases/submit_survey_draft_use_case.dart';
+import '../../domain/use_cases/update_survey_use_case.dart';
+import '../blocs/surveys_bloc.dart';
+import '../blocs/surveys_state.dart';
 import '../widgets/survey_form_widget.dart';
 import '../widgets/survey_modern_widgets.dart';
 
@@ -29,13 +38,13 @@ class _SurveysPageState extends State<SurveysPage> {
   final _repo = SurveysRepository();
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
-
-  List<SurveyModel> _surveys = const [];
+  late final _createSurvey = CreateSurveyUseCase(_repo);
+  late final _deleteSurvey = DeleteSurveyUseCase(_repo);
+  late final _fetchSurveyDetail = FetchSurveyDetailUseCase(_repo);
+  late final _submitSurveyDraft = SubmitSurveyDraftUseCase(_repo);
+  late final _updateSurvey = UpdateSurveyUseCase(_repo);
+  late final SurveysBloc _bloc;
   String _selectedStatus = '';
-  bool _photoRequired = false;
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
 
   static const _statusFilters = [
     ('', 'Semua'),
@@ -49,6 +58,7 @@ class _SurveysPageState extends State<SurveysPage> {
   @override
   void initState() {
     super.initState();
+    _bloc = SurveysBloc(GetSurveysUseCase(_repo));
     _load();
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
@@ -64,41 +74,18 @@ class _SurveysPageState extends State<SurveysPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
     }
+    _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await _repo.fetchSurveys(
-        status: _selectedStatus,
-        search: _searchCtrl.text,
-      );
-      if (!mounted) return;
-      setState(() {
-        _surveys = res.surveys;
-        _photoRequired = res.photoRequired;
-        _fromCache = res.fromCache;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
+  Future<void> _load() =>
+      _bloc.load(status: _selectedStatus, search: _searchCtrl.text);
 
-  Future<void> _openSurveyForm({SurveyModel? existing}) async {
+  Future<void> _openSurveyForm({SurveyEntity? existing}) async {
     List<ProjectModel> projects = const [];
     try {
-      projects = (await _projectsRepo.fetchProjects())
-          .projects
+      projects = (await _projectsRepo.fetchProjects()).projects
           .where((p) => p.status != 'selesai' && p.status != 'tertunda')
           .toList();
     } catch (_) {
@@ -108,7 +95,7 @@ class _SurveysPageState extends State<SurveysPage> {
     }
 
     if (!mounted) return;
-    final outcome = await showModalBottomSheet<EnqueueOutcome>(
+    final outcome = await showModalBottomSheet<SurveyMutationResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -130,9 +117,11 @@ class _SurveysPageState extends State<SurveysPage> {
           ),
           child: SingleChildScrollView(
             child: SurveySubmissionForm(
-              repo: _repo,
+              createSurvey: _createSurvey,
+              submitDraft: _submitSurveyDraft,
+              updateSurvey: _updateSurvey,
               projects: projects,
-              photoRequired: _photoRequired,
+              photoRequired: _bloc.state.photoRequired,
               existing: existing,
               showSheetChrome: true,
               onCancel: () => Navigator.pop(sheetCtx),
@@ -147,20 +136,21 @@ class _SurveysPageState extends State<SurveysPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(outcome.message),
-          backgroundColor: outcome.status == EnqueueStatus.syncedImmediately
+          backgroundColor:
+              outcome.status == SurveyMutationStatus.syncedImmediately
               ? AppColors.success
               : AppColors.warning,
           behavior: SnackBarBehavior.floating,
         ),
       );
-      if (outcome.status == EnqueueStatus.syncedImmediately) {
+      if (outcome.status == SurveyMutationStatus.syncedImmediately) {
         unawaited(_load());
       }
     }
   }
 
-  Future<void> _submitDraft(SurveyModel s) async {
-    final outcome = await _repo.submitDraft(
+  Future<void> _submitDraft(SurveyEntity s) async {
+    final outcome = await _submitSurveyDraft(
       s.id,
       label: 'Ajukan Survei — ${s.projectName}',
     );
@@ -168,20 +158,20 @@ class _SurveysPageState extends State<SurveysPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(outcome.message),
-        backgroundColor: outcome.status == EnqueueStatus.rejectedByServer
+        backgroundColor: outcome.status == SurveyMutationStatus.rejectedByServer
             ? AppColors.danger
-            : (outcome.status == EnqueueStatus.syncedImmediately
-                ? AppColors.success
-                : AppColors.warning),
+            : (outcome.status == SurveyMutationStatus.syncedImmediately
+                  ? AppColors.success
+                  : AppColors.warning),
         behavior: SnackBarBehavior.floating,
       ),
     );
-    if (outcome.status == EnqueueStatus.syncedImmediately) {
+    if (outcome.status == SurveyMutationStatus.syncedImmediately) {
       unawaited(_load());
     }
   }
 
-  Future<void> _confirmDelete(SurveyModel s) async {
+  Future<void> _confirmDelete(SurveyEntity s) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -208,7 +198,7 @@ class _SurveysPageState extends State<SurveysPage> {
     if (ok != true || !mounted) return;
 
     try {
-      final msg = await _repo.deleteSurvey(s.id);
+      final msg = await _deleteSurvey(s.id);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(msg), backgroundColor: AppColors.success),
@@ -217,36 +207,41 @@ class _SurveysPageState extends State<SurveysPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
 
-  bool _canEditSurvey(SurveyModel s) {
+  bool _canEditSurvey(SurveyEntity s) {
     if (s.status != 'draft' && s.status != 'rejected') return false;
-    final user =
-        AppServices.isInitialized ? AppServices.instance.currentUser : null;
+    final user = AppServices.isInitialized
+        ? AppServices.instance.currentUser
+        : null;
     final isAuthor = user != null && s.userId != null && s.userId == user.id;
     return AccessControl.isOwner ||
         AccessControl.canPermission(AppPermissions.siteSurveysEdit) ||
-        (isAuthor && AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+        (isAuthor &&
+            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
   }
 
   bool get _canDeleteSurvey =>
       AccessControl.isOwner &&
       AccessControl.canPermission(AppPermissions.siteSurveysDelete);
 
-  void _openDetail(SurveyModel s) {
+  void _openDetail(SurveyEntity s) {
     showSurveyDetailSheet(
       context,
       survey: s,
-      repo: _repo,
+      fetchSurveyDetail: _fetchSurveyDetail,
       actionsBuilder: (sheetCtx, current) {
         final canEdit = _canEditSurvey(current);
         final canSubmit =
             (current.status == 'draft' || current.status == 'rejected') &&
-                (canEdit ||
-                    AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+            (canEdit ||
+                AccessControl.canPermission(AppPermissions.siteSurveysCreate));
         return [
           if (canEdit)
             OutlinedButton.icon(
@@ -287,8 +282,9 @@ class _SurveysPageState extends State<SurveysPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.siteSurveysCreate);
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.siteSurveysCreate,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFEAF2FC),
@@ -343,20 +339,29 @@ class _SurveysPageState extends State<SurveysPage> {
   }
 
   Widget _buildBody() {
-    if (_loading && _surveys.isEmpty) {
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<SurveysBloc, SurveysState>(
+        builder: (context, state) => _buildBodyForState(state),
+      ),
+    );
+  }
+
+  Widget _buildBodyForState(SurveysState state) {
+    if (state.loading && state.surveys.isEmpty) {
       return const AppLoadingSkeleton(
         key: ValueKey('surveys_skeleton'),
         itemCount: 3,
       );
     }
-    if (_error != null && _surveys.isEmpty) {
+    if (state.error != null && state.surveys.isEmpty) {
       return AppErrorCard(
         key: const ValueKey('surveys_error'),
-        message: _error!,
+        message: state.error!,
         onRetry: _load,
       );
     }
-    if (_surveys.isEmpty) {
+    if (state.surveys.isEmpty) {
       return Container(
         key: const ValueKey('surveys_empty'),
         padding: const EdgeInsets.all(24),
@@ -374,10 +379,13 @@ class _SurveysPageState extends State<SurveysPage> {
       );
     }
     return Column(
-      key: ValueKey('surveys_list_${_surveys.length}_$_selectedStatus'),
+      key: ValueKey('surveys_list_${state.surveys.length}_$_selectedStatus'),
       children: [
-        for (var i = 0; i < _surveys.length; i++)
-          ProgressRevealItem(index: i, child: _buildSurveyCard(_surveys[i])),
+        for (var i = 0; i < state.surveys.length; i++)
+          ProgressRevealItem(
+            index: i,
+            child: _buildSurveyCard(state.surveys[i]),
+          ),
       ],
     );
   }
@@ -390,7 +398,9 @@ class _SurveysPageState extends State<SurveysPage> {
         child: Material(
           key: const Key('surveys_create_button'),
           color: const Color(0xFF1E3A8A),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
           child: InkWell(
             borderRadius: BorderRadius.circular(13),
             onTap: () => _openSurveyForm(),
@@ -411,28 +421,33 @@ class _SurveysPageState extends State<SurveysPage> {
 
   /// Panel kaca berisi pencarian dan filter status survei.
   Widget _buildFilterPanel() {
-    return SurveyFilterPanel(
-      controller: _searchCtrl,
-      hint: 'Cari proyek, jenis tanah, atau keterangan...',
-      filters: _statusFilters,
-      selected: _selectedStatus,
-      onTextChanged: () => setState(() {}),
-      onSubmit: _load,
-      onClear: () {
-        _searchCtrl.clear();
-        setState(() {});
-        _load();
-      },
-      onSelect: (status) {
-        setState(() => _selectedStatus = status);
-        _load();
-      },
-      footer: _fromCache
-          ? const Text(
-              'Menampilkan daftar tersimpan (offline)',
-              style: TextStyle(fontSize: 11, color: AppColors.warning),
-            )
-          : null,
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<SurveysBloc, SurveysState>(
+        builder: (context, state) => SurveyFilterPanel(
+          controller: _searchCtrl,
+          hint: 'Cari proyek, jenis tanah, atau keterangan...',
+          filters: _statusFilters,
+          selected: _selectedStatus,
+          onTextChanged: () => setState(() {}),
+          onSubmit: _load,
+          onClear: () {
+            _searchCtrl.clear();
+            setState(() {});
+            _load();
+          },
+          onSelect: (status) {
+            setState(() => _selectedStatus = status);
+            _load();
+          },
+          footer: state.fromCache
+              ? const Text(
+                  'Menampilkan daftar tersimpan (offline)',
+                  style: TextStyle(fontSize: 11, color: AppColors.warning),
+                )
+              : null,
+        ),
+      ),
     );
   }
 
@@ -455,7 +470,11 @@ class _SurveysPageState extends State<SurveysPage> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.cloud_off_rounded, size: 18, color: AppColors.warning),
+              const Icon(
+                Icons.cloud_off_rounded,
+                size: 18,
+                color: AppColors.warning,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -478,7 +497,7 @@ class _SurveysPageState extends State<SurveysPage> {
     );
   }
 
-  Widget _buildSurveyCard(SurveyModel s) {
+  Widget _buildSurveyCard(SurveyEntity s) {
     final canEdit = _canEditSurvey(s);
     final canSubmit = s.status == 'draft' || s.status == 'rejected';
     final canDelete = _canDeleteSurvey;
@@ -564,7 +583,10 @@ class _SurveysPageState extends State<SurveysPage> {
                       icon: const Icon(Icons.delete_outline_rounded, size: 16),
                       label: const Text(
                         'Hapus',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   if (canEdit)
@@ -574,7 +596,10 @@ class _SurveysPageState extends State<SurveysPage> {
                       icon: const Icon(Icons.edit_outlined, size: 16),
                       label: const Text(
                         'Ubah / Revisi',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   if (canSubmit)
@@ -584,7 +609,10 @@ class _SurveysPageState extends State<SurveysPage> {
                       icon: const Icon(Icons.send_rounded, size: 16),
                       label: const Text(
                         'Ajukan Peninjauan',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                 ],

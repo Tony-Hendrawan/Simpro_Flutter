@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/access_control.dart';
@@ -14,8 +15,11 @@ import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
-import '../../data/models/material_request_model.dart';
 import '../../data/repositories/material_requests_repository.dart';
+import '../../domain/entities/material_request_entity.dart';
+import '../../domain/use_cases/get_material_requests_use_case.dart';
+import '../blocs/material_requests_bloc.dart';
+import '../blocs/material_requests_state.dart';
 
 class MaterialRequestsPage extends StatefulWidget {
   const MaterialRequestsPage({
@@ -35,13 +39,9 @@ class MaterialRequestsPage extends StatefulWidget {
 class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   final _repo = MaterialRequestsRepository();
   final _searchCtrl = TextEditingController();
-
-  List<MaterialRequestModel> _requests = const [];
+  late final MaterialRequestsBloc _bloc;
   final Set<int> _processingIds = <int>{};
   String _selectedStatus = 'all';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
 
   static const _filters = [
     ('all', 'Semua'),
@@ -58,6 +58,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     if (widget.approvalsMode) {
       _selectedStatus = 'pending';
     }
+    _bloc = MaterialRequestsBloc(GetMaterialRequestsUseCase(_repo));
     _load();
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
@@ -73,34 +74,15 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
     }
+    _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await _repo.fetchRequests(
-        status: _selectedStatus,
-        search: _searchCtrl.text,
-      );
-      if (!mounted) return;
-      setState(() {
-        _requests = res.requests;
-        _fromCache = res.fromCache;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
+  Future<void> _load() => _bloc.load(
+    status: _selectedStatus,
+    search: _searchCtrl.text,
+  );
 
   Future<void> _openCreateSheet() async {
     CatalogOptionsData options;
@@ -161,7 +143,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     }
   }
 
-  Future<void> _uploadNota(MaterialRequestModel req) async {
+  Future<void> _uploadNota(MaterialRequestEntity req) async {
     try {
       final img = await ImagePicker().pickImage(
         source: ImageSource.camera,
@@ -193,7 +175,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   }
 
   Future<void> _ownerProcessStatus(
-    MaterialRequestModel req,
+    MaterialRequestEntity req,
     String targetStatus,
   ) async {
     if (_processingIds.contains(req.id)) return;
@@ -317,8 +299,10 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
           child: Container(color: AppColors.border, height: 1),
         ),
       ),
-      body: Column(
-        children: [
+      body: BlocBuilder<MaterialRequestsBloc, MaterialRequestsState>(
+        bloc: _bloc,
+        builder: (context, state) => Column(
+          children: [
           const OfflineSyncBanner(),
           Expanded(
             child: RefreshIndicator(
@@ -366,7 +350,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                       }).toList(),
                     ),
                   ),
-                  if (_fromCache)
+                  if (state.fromCache)
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(
@@ -376,11 +360,11 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                     ),
                   const SizedBox(height: 12),
                   _buildOutboxBanner(),
-                  if (_loading && _requests.isEmpty)
+                  if (state.loading && state.requests.isEmpty)
                     const AppLoadingSkeleton(itemCount: 4)
-                  else if (_error != null && _requests.isEmpty)
-                    AppErrorCard(message: _error!, onRetry: _load)
-                  else if (_requests.isEmpty)
+                  else if (state.error != null && state.requests.isEmpty)
+                    AppErrorCard(message: state.error!, onRetry: _load)
+                  else if (state.requests.isEmpty)
                     const Center(
                       child: Padding(
                         padding: EdgeInsets.all(24),
@@ -391,13 +375,14 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                       ),
                     )
                   else
-                    ..._requests.map((r) => _buildCard(r, isOwner)),
+                    ...state.requests.map((r) => _buildCard(r, isOwner)),
                 ],
               ),
             ),
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -443,7 +428,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     );
   }
 
-  Widget _buildCard(MaterialRequestModel r, bool isOwner) {
+  Widget _buildCard(MaterialRequestEntity r, bool isOwner) {
     final isBusy = _processingIds.contains(r.id);
     final Color color = switch (r.status) {
       'delivered' => AppColors.success,
@@ -1096,7 +1081,7 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
 }
 
 class _OwnerRealizeOptionsDialog extends StatefulWidget {
-  final MaterialRequestModel req;
+  final MaterialRequestEntity req;
   final String serverWarning;
   final InputDecoration Function(String) decoBuilder;
 

@@ -2,30 +2,37 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../../core/network/api_client.dart';
-import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
-import '../../data/models/survey_model.dart';
-import '../../data/repositories/surveys_repository.dart';
+import '../../domain/entities/survey_attachment.dart';
+import '../../domain/entities/survey_entity.dart';
+import '../../domain/entities/survey_mutation_result.dart';
+import '../../domain/entities/survey_submission.dart';
+import '../../domain/use_cases/create_survey_use_case.dart';
+import '../../domain/use_cases/submit_survey_draft_use_case.dart';
+import '../../domain/use_cases/update_survey_use_case.dart';
 import 'survey_modern_widgets.dart';
 
 /// Form terintegrasi untuk pengajuan survei baru (`POST /site-surveys`) maupun
 /// revisi/edit draf/penolakan (`PUT /site-surveys/{id}`), mendukung sinkronisasi Outbox offline.
 class SurveySubmissionForm extends StatefulWidget {
-  final SurveysRepository repo;
+  final CreateSurveyUseCase createSurvey;
+  final SubmitSurveyDraftUseCase submitDraft;
+  final UpdateSurveyUseCase updateSurvey;
   final List<ProjectModel> projects;
   final bool photoRequired;
-  final SurveyModel? existing;
-  final ValueChanged<EnqueueOutcome> onSaved;
+  final SurveyEntity? existing;
+  final ValueChanged<SurveyMutationResult> onSaved;
   final bool showSheetChrome;
   final VoidCallback? onCancel;
 
   const SurveySubmissionForm({
     super.key,
-    required this.repo,
+    required this.createSurvey,
+    required this.submitDraft,
+    required this.updateSurvey,
     required this.projects,
     required this.photoRequired,
     this.existing,
@@ -106,7 +113,8 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
 
   bool get _isEditing => widget.existing != null;
   int get _existingDocsCount => widget.existing?.documents.length ?? 0;
-  int get _remainingSlots => (_maxAttachments - _existingDocsCount).clamp(0, _maxAttachments);
+  int get _remainingSlots =>
+      (_maxAttachments - _existingDocsCount).clamp(0, _maxAttachments);
 
   @override
   void initState() {
@@ -119,11 +127,14 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
       if ((e.soilType ?? '').isNotEmpty && !_soilOptions.contains(e.soilType)) {
         _soilOptions.insert(0, e.soilType!);
       }
-      if ((e.contour ?? '').isNotEmpty && !_contourOptions.contains(e.contour)) {
+      if ((e.contour ?? '').isNotEmpty &&
+          !_contourOptions.contains(e.contour)) {
         _contourOptions.insert(0, e.contour!);
       }
       _soil = (e.soilType ?? '').isNotEmpty ? e.soilType! : _soilOptions.first;
-      _contour = (e.contour ?? '').isNotEmpty ? e.contour! : _contourOptions.first;
+      _contour = (e.contour ?? '').isNotEmpty
+          ? e.contour!
+          : _contourOptions.first;
       if (e.areaSize != null) {
         _areaCtrl.text = e.areaSize == e.areaSize!.roundToDouble()
             ? '${e.areaSize!.toInt()}'
@@ -135,14 +146,16 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
             : '${e.elevation}';
       }
       _accessCtrl.text = e.accessibility ?? '';
-      _selectedProjectId = e.projectId ??
+      _selectedProjectId =
+          e.projectId ??
           (widget.projects.isNotEmpty ? widget.projects.first.id : null);
       _createNewProject = false;
     } else {
       _soil = _soilOptions.first;
       _contour = _contourOptions.first;
-      _selectedProjectId =
-          widget.projects.isNotEmpty ? widget.projects.first.id : null;
+      _selectedProjectId = widget.projects.isNotEmpty
+          ? widget.projects.first.id
+          : null;
       _createNewProject = widget.projects.isEmpty;
     }
   }
@@ -183,7 +196,10 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
     final accepted = await filterPickedImagesWithinLimit(
       context,
       candidates,
-      remainingSlots: (_remainingSlots - _photos.length).clamp(0, _remainingSlots),
+      remainingSlots: (_remainingSlots - _photos.length).clamp(
+        0,
+        _remainingSlots,
+      ),
     );
     if (!mounted || accepted.isEmpty) return;
     setState(() => _photos.addAll(accepted));
@@ -261,19 +277,20 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
 
     setState(() => _saving = true);
     final projects = _selectableProjects;
-    final useNewProject = !_isEditing && (_createNewProject || projects.isEmpty);
+    final useNewProject =
+        !_isEditing && (_createNewProject || projects.isEmpty);
     final projectId = useNewProject ? null : _selectedProjectId;
     final newProjectName = useNewProject ? _newProjectCtrl.text.trim() : null;
     final projectName = (newProjectName != null && newProjectName.isNotEmpty)
         ? newProjectName
         : (projects.where((p) => p.id == projectId).firstOrNull?.name ??
-            widget.existing?.projectName ??
-            'Survei Proyek');
+              widget.existing?.projectName ??
+              'Survei Proyek');
 
-    final apiFiles = <ApiFile>[];
+    final attachments = <SurveyAttachment>[];
     for (final x in _photos.take(_remainingSlots)) {
-      apiFiles.add(
-        ApiFile(
+      attachments.add(
+        SurveyAttachment(
           field: 'documents[]',
           path: x.path,
           filename: x.name,
@@ -285,7 +302,7 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
     final parsedArea = parseSurveyMetric(_areaCtrl.text);
     final parsedElev = parseSurveyMetric(_elevCtrl.text);
 
-    late EnqueueOutcome outcome;
+    late SurveyMutationResult outcome;
     if (_isEditing) {
       final targetProjectId = projectId ?? widget.existing!.projectId;
       if (targetProjectId == null) {
@@ -299,41 +316,46 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
         );
         return;
       }
-      outcome = await widget.repo.updateSurvey(
-        id: widget.existing!.id,
-        label: 'Revisi Survei — $projectName',
-        projectId: targetProjectId,
-        areaSize: parsedArea,
-        elevation: parsedElev,
-        soilType: _soil,
-        contour: _contour,
-        accessibility: _accessCtrl.text,
-        files: apiFiles,
+      outcome = await widget.updateSurvey(
+        widget.existing!.id,
+        SurveySubmission(
+          label: 'Revisi Survei — $projectName',
+          projectId: targetProjectId,
+          areaSize: parsedArea,
+          elevation: parsedElev,
+          soilType: _soil,
+          contour: _contour,
+          accessibility: _accessCtrl.text,
+          attachments: attachments,
+        ),
       );
-      if (submitAfterUpdate && outcome.status == EnqueueStatus.syncedImmediately) {
-        outcome = await widget.repo.submitDraft(
+      if (submitAfterUpdate &&
+          outcome.status == SurveyMutationStatus.syncedImmediately) {
+        outcome = await widget.submitDraft(
           widget.existing!.id,
           label: 'Ajukan Revisi Survei — $projectName',
         );
       }
     } else {
-      outcome = await widget.repo.createSurvey(
-        label:
-            '${submitType == 'pending' ? 'Survei' : 'Draf Survei'} — $projectName',
-        projectId: projectId,
-        newProjectName: newProjectName,
-        areaSize: parsedArea,
-        elevation: parsedElev,
-        soilType: _soil,
-        contour: _contour,
-        accessibility: _accessCtrl.text,
-        submitType: submitType,
-        files: apiFiles,
+      outcome = await widget.createSurvey(
+        SurveySubmission(
+          label:
+              '${submitType == 'pending' ? 'Survei' : 'Draf Survei'} — $projectName',
+          projectId: projectId,
+          newProjectName: newProjectName,
+          areaSize: parsedArea,
+          elevation: parsedElev,
+          soilType: _soil,
+          contour: _contour,
+          accessibility: _accessCtrl.text,
+          submitType: submitType,
+          attachments: attachments,
+        ),
       );
     }
 
     if (!mounted) return;
-    if (outcome.status == EnqueueStatus.rejectedByServer) {
+    if (outcome.status == SurveyMutationStatus.rejectedByServer) {
       setState(() => _saving = false);
       if (outcome.isPayloadTooLarge) {
         await showImageTooLargePopup(context, serverMessage: outcome.message);
@@ -372,7 +394,9 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
             borderRadius: BorderRadius.circular(13),
           ),
           child: Icon(
-            _isEditing ? Icons.edit_location_alt_rounded : Icons.add_location_alt_rounded,
+            _isEditing
+                ? Icons.edit_location_alt_rounded
+                : Icons.add_location_alt_rounded,
             size: 20,
             color: const Color(0xFF1E3A8A),
           ),
@@ -408,7 +432,9 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
             child: InkWell(
               key: const Key('survey_sheet_close_button'),
               customBorder: const CircleBorder(),
-              onTap: _saving ? null : (widget.onCancel ?? () => Navigator.pop(context)),
+              onTap: _saving
+                  ? null
+                  : (widget.onCancel ?? () => Navigator.pop(context)),
               child: const Padding(
                 padding: EdgeInsets.all(8),
                 child: Icon(
@@ -528,13 +554,11 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
 
   Widget _buildAttachmentArea() {
     ButtonStyle outlined() => OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF1E3A8A),
-          side: const BorderSide(color: Color(0xFFBFD3EE)),
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        );
+      foregroundColor: const Color(0xFF1E3A8A),
+      side: const BorderSide(color: Color(0xFFBFD3EE)),
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    );
     final totalSelected = _existingDocsCount + _photos.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,8 +630,7 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 11),
                           ),
-                          onDeleted: () =>
-                              setState(() => _photos.removeAt(i)),
+                          onDeleted: () => setState(() => _photos.removeAt(i)),
                         ),
                     ],
                   ),
@@ -663,9 +686,9 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
               onPressed: _saving
                   ? null
                   : () => _submit(
-                        submitType: 'pending',
-                        submitAfterUpdate: _isEditing,
-                      ),
+                      submitType: 'pending',
+                      submitAfterUpdate: _isEditing,
+                    ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF1E3A8A),
                 foregroundColor: Colors.white,
@@ -767,7 +790,9 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
                           final raw = (v ?? '').trim();
                           if (raw.isEmpty) return null;
                           final parsed = parseSurveyMetric(raw);
-                          if (parsed == null || parsed <= 0 || parsed > 10000000) {
+                          if (parsed == null ||
+                              parsed <= 0 ||
+                              parsed > 10000000) {
                             return 'Harus > 0 m²';
                           }
                           return null;
@@ -808,7 +833,8 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
                       (
                         label: preset.$1,
                         keyName: 'area_suggest_${preset.$2}',
-                        selected: parseSurveyMetric(_areaCtrl.text) ==
+                        selected:
+                            parseSurveyMetric(_areaCtrl.text) ==
                             double.tryParse(preset.$2),
                         onTap: () => setState(() => _areaCtrl.text = preset.$2),
                       ),
@@ -822,7 +848,8 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
                       (
                         label: preset.$1,
                         keyName: 'elev_suggest_${preset.$2}',
-                        selected: parseSurveyMetric(_elevCtrl.text) ==
+                        selected:
+                            parseSurveyMetric(_elevCtrl.text) ==
                             double.tryParse(preset.$2),
                         onTap: () => setState(() => _elevCtrl.text = preset.$2),
                       ),
@@ -881,9 +908,9 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
                       (
                         label: _accessibilitySuggestions[i],
                         keyName: 'access_suggest_$i',
-                        selected: _accessCtrl.text
-                            .toLowerCase()
-                            .contains(_accessibilitySuggestions[i].toLowerCase()),
+                        selected: _accessCtrl.text.toLowerCase().contains(
+                          _accessibilitySuggestions[i].toLowerCase(),
+                        ),
                         onTap: () => _appendAccessibilitySuggestion(
                           _accessibilitySuggestions[i],
                         ),
@@ -916,13 +943,12 @@ class _SurveySubmissionFormState extends State<SurveySubmissionForm> {
 
 class _SurveySuggestionStrip extends StatelessWidget {
   final String? prefixLabel;
-  final List<({String label, String keyName, bool selected, VoidCallback onTap})>
-      items;
+  final List<
+    ({String label, String keyName, bool selected, VoidCallback onTap})
+  >
+  items;
 
-  const _SurveySuggestionStrip({
-    this.prefixLabel,
-    required this.items,
-  });
+  const _SurveySuggestionStrip({this.prefixLabel, required this.items});
 
   @override
   Widget build(BuildContext context) {
@@ -963,7 +989,10 @@ class _SurveySuggestionStrip extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               onTap: item.onTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 child: Center(
                   child: Text(
                     item.label,

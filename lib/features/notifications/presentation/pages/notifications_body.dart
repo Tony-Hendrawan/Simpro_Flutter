@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
@@ -11,18 +14,23 @@ import '../../../material_requests/presentation/pages/material_requests_page.dar
 import '../../../projects/presentation/pages/projects_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
 import '../../../surveys/presentation/pages/surveys_page.dart';
-import '../../data/repositories/notification_repository.dart';
 import '../../domain/entities/notification_entity.dart';
+import '../../domain/repositories/notification_repository_contract.dart';
+import '../../domain/use_cases/get_notifications_use_case.dart';
+import '../../domain/use_cases/mark_all_notifications_read_use_case.dart';
+import '../../domain/use_cases/mark_notification_read_use_case.dart';
+import '../blocs/notifications_bloc.dart';
+import '../blocs/notifications_state.dart';
 
 class NotificationsBody extends StatefulWidget {
   final ValueChanged<int>? onUnreadCountChanged;
-  final NotificationRepository? repository;
+  final NotificationRepositoryContract repository;
   final ValueListenable<int>? refreshSignal;
 
   const NotificationsBody({
     super.key,
+    required this.repository,
     this.onUnreadCountChanged,
-    this.repository,
     this.refreshSignal,
   });
 
@@ -31,23 +39,21 @@ class NotificationsBody extends StatefulWidget {
 }
 
 class _NotificationsBodyState extends State<NotificationsBody> {
-  late final NotificationRepository _repo;
-  bool _unreadOnly = false;
-  bool _loading = true;
-  bool _markingAll = false;
-  final Set<String> _markingIds = <String>{};
-  String? _error;
-  List<AppNotificationEntity> _items = const [];
-  int _unreadCount = 0;
-  bool _fromCache = false;
-  int _loadSeq = 0;
+  late final NotificationsBloc _bloc;
 
   @override
   void initState() {
     super.initState();
-    _repo = widget.repository ?? NotificationRepository();
+    final repository = widget.repository;
+    _bloc = NotificationsBloc(
+      getNotificationsUseCase: GetNotificationsUseCase(repository),
+      markNotificationReadUseCase: MarkNotificationReadUseCase(repository),
+      markAllNotificationsReadUseCase: MarkAllNotificationsReadUseCase(
+        repository,
+      ),
+    );
     widget.refreshSignal?.addListener(_onExternalRefresh);
-    _load();
+    unawaited(_load());
   }
 
   @override
@@ -62,126 +68,27 @@ class _NotificationsBodyState extends State<NotificationsBody> {
   @override
   void dispose() {
     widget.refreshSignal?.removeListener(_onExternalRefresh);
+    unawaited(_bloc.close());
     super.dispose();
   }
 
   void _onExternalRefresh() {
-    _load(silent: _items.isNotEmpty);
+    unawaited(_load(silent: _bloc.state.items.isNotEmpty));
   }
 
   Future<void> _load({bool silent = false}) async {
-    final seq = ++_loadSeq;
-    if (!silent) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      final res = await _repo.fetchNotifications(unreadOnly: _unreadOnly);
-      if (!mounted || seq != _loadSeq) return;
-      setState(() {
-        _items = res.items;
-        _unreadCount = res.unreadCount;
-        _fromCache = res.fromCache;
-        _loading = false;
-        _error = null;
-      });
-      widget.onUnreadCountChanged?.call(res.unreadCount);
-    } catch (e) {
-      if (!mounted || seq != _loadSeq) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+    await _bloc.load(silent: silent);
   }
 
-  Future<bool> _markSingleAsRead(
+  Future<void> _markSingleAsRead(
     AppNotificationEntity item, {
     bool showFeedback = false,
-  }) async {
-    if (item.isRead || _markingIds.contains(item.id)) return true;
-
-    final previousItems = _items;
-    final previousUnread = _unreadCount;
-    final nextUnread = (previousUnread - 1).clamp(0, 9999);
-
-    setState(() {
-      _markingIds.add(item.id);
-      _items = _items
-          .map((e) => e.id == item.id ? e.copyWith(isRead: true) : e)
-          .toList();
-      _unreadCount = nextUnread;
-    });
-    widget.onUnreadCountChanged?.call(nextUnread);
-
-    try {
-      final serverUnread = await _repo.markAsRead(item.id);
-      if (!mounted) return true;
-      final effectiveUnread = serverUnread ?? nextUnread;
-      setState(() {
-        _markingIds.remove(item.id);
-        _unreadCount = effectiveUnread;
-        if (_unreadOnly) {
-          _items = _items.where((e) => e.id != item.id).toList();
-        }
-      });
-      widget.onUnreadCountChanged?.call(effectiveUnread);
-      if (showFeedback) {
-        _showSnack('Notifikasi ditandai sudah dibaca.', isSuccess: true);
-      }
-      return true;
-    } catch (e) {
-      if (!mounted) return false;
-      setState(() {
-        _markingIds.remove(item.id);
-        _items = previousItems;
-        _unreadCount = previousUnread;
-      });
-      widget.onUnreadCountChanged?.call(previousUnread);
-      _showSnack(e.toString(), isSuccess: false);
-      return false;
-    }
+  }) {
+    return _bloc.markAsRead(item.id, showFeedback: showFeedback);
   }
 
-  Future<void> _markAllRead() async {
-    if (_markingAll) return;
-    final hasAnyUnread = _unreadCount > 0 || _items.any((i) => !i.isRead);
-    if (!hasAnyUnread) return;
-
-    final previousItems = _items;
-    final previousUnread = _unreadCount;
-
-    setState(() {
-      _markingAll = true;
-      _items = _unreadOnly
-          ? const []
-          : _items.map((e) => e.copyWith(isRead: true)).toList();
-      _unreadCount = 0;
-    });
-    widget.onUnreadCountChanged?.call(0);
-
-    try {
-      final serverUnread = await _repo.markAllAsRead();
-      if (!mounted) return;
-      setState(() {
-        _markingAll = false;
-        _unreadCount = serverUnread;
-      });
-      widget.onUnreadCountChanged?.call(serverUnread);
-      _showSnack('Semua notifikasi telah ditandai dibaca.', isSuccess: true);
-      await _load(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _markingAll = false;
-        _items = previousItems;
-        _unreadCount = previousUnread;
-      });
-      widget.onUnreadCountChanged?.call(previousUnread);
-      _showSnack(e.toString(), isSuccess: false);
-    }
+  Future<void> _markAllRead() {
+    return _bloc.markAllAsRead();
   }
 
   void _showSnack(String message, {required bool isSuccess}) {
@@ -199,7 +106,7 @@ class _NotificationsBodyState extends State<NotificationsBody> {
 
   Future<void> _handleTap(AppNotificationEntity item) async {
     if (!item.isRead) {
-      await _markSingleAsRead(item);
+      await _bloc.markAsRead(item.id);
     }
 
     if (!mounted) return;
@@ -207,9 +114,11 @@ class _NotificationsBodyState extends State<NotificationsBody> {
       case 'project':
         Navigator.pushNamed(context, ProjectsPage.routeName);
       case 'site_survey':
-        final canApproveSurvey =
-            AccessControl.canPermission(AppPermissions.siteSurveysApprove);
-        final isSubmissionNotif = item.title.toLowerCase().contains('diajukan') ||
+        final canApproveSurvey = AccessControl.canPermission(
+          AppPermissions.siteSurveysApprove,
+        );
+        final isSubmissionNotif =
+            item.title.toLowerCase().contains('diajukan') ||
             item.message.toLowerCase().contains('diajukan') ||
             item.message.toLowerCase().contains('direview');
         Navigator.pushNamed(
@@ -278,121 +187,138 @@ class _NotificationsBodyState extends State<NotificationsBody> {
 
   @override
   Widget build(BuildContext context) {
-    final hasAnyUnread = _unreadCount > 0 || _items.any((i) => !i.isRead);
+    return BlocConsumer<NotificationsBloc, NotificationsState>(
+      bloc: _bloc,
+      listenWhen: (previous, current) =>
+          previous.unreadCount != current.unreadCount ||
+          previous.completedLoadId != current.completedLoadId ||
+          previous.feedbackId != current.feedbackId,
+      listener: (context, state) {
+        widget.onUnreadCountChanged?.call(state.unreadCount);
+        if (state.feedbackMessage != null) {
+          _showSnack(state.feedbackMessage!, isSuccess: state.feedbackSuccess);
+        }
+      },
+      builder: (context, state) {
+        final hasAnyUnread =
+            state.unreadCount > 0 || state.items.any((item) => !item.isRead);
 
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFEEF4FD), AppColors.background],
-          stops: [0.0, 0.38],
-        ),
-      ),
-      child: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            16,
-            16,
-            DashboardBottomNavBar.reservedScrollBottomPadding(context),
-          ),
-          children: [
-            _NotificationToolbarCard(
-              unreadOnly: _unreadOnly,
-              unreadCount: _unreadCount,
-              hasAnyUnread: hasAnyUnread,
-              markingAll: _markingAll,
-              fromCache: _fromCache,
-              onSelectFilter: (unreadOnly) {
-                if (_unreadOnly == unreadOnly) return;
-                setState(() => _unreadOnly = unreadOnly);
-                _load();
-              },
-              onMarkAllRead: _markAllRead,
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFEEF4FD), AppColors.background],
+              stops: [0.0, 0.38],
             ),
-            const SizedBox(height: 14),
-            if (_loading && _items.isEmpty)
-              const AppLoadingSkeleton(itemCount: 4)
-            else if (_error != null && _items.isEmpty)
-              AppErrorCard(message: _error!, onRetry: _load)
-            else if (_items.isEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 34,
+          ),
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                DashboardBottomNavBar.reservedScrollBottomPadding(context),
+              ),
+              children: [
+                _NotificationToolbarCard(
+                  unreadOnly: state.unreadOnly,
+                  unreadCount: state.unreadCount,
+                  hasAnyUnread: hasAnyUnread,
+                  markingAll: state.markingAll,
+                  fromCache: state.fromCache,
+                  onSelectFilter: (unreadOnly) {
+                    if (state.unreadOnly == unreadOnly) return;
+                    unawaited(_bloc.load(unreadOnly: unreadOnly));
+                  },
+                  onMarkAllRead: _markAllRead,
                 ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFDCE6F4)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x0A0F172A),
-                      blurRadius: 14,
-                      offset: Offset(0, 4),
+                const SizedBox(height: 14),
+                if (state.loading && state.items.isEmpty)
+                  const AppLoadingSkeleton(itemCount: 4)
+                else if (state.error != null && state.items.isEmpty)
+                  AppErrorCard(message: state.error!, onRetry: _load)
+                else if (state.items.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 34,
                     ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primarySoft,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.notifications_none_rounded,
-                        size: 32,
-                        color: AppColors.primary,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFDCE6F4)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x0A0F172A),
+                          blurRadius: 14,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: const BoxDecoration(
+                            color: AppColors.primarySoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.notifications_none_rounded,
+                            size: 32,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          state.unreadOnly
+                              ? 'Semua notifikasi sudah dibaca'
+                              : 'Belum ada notifikasi',
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          state.unreadOnly
+                              ? 'Tidak ada pemberitahuan baru yang menunggu dibaca.'
+                              : 'Aktivitas proyek dan persetujuan akan tampil di sini.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  for (var i = 0; i < state.items.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _ModernNotificationCard(
+                        item: state.items[i],
+                        visual: _visualFor(state.items[i].targetType),
+                        isMarking: state.markingIds.contains(state.items[i].id),
+                        onTap: () => _handleTap(state.items[i]),
+                        onMarkRead: () => _markSingleAsRead(
+                          state.items[i],
+                          showFeedback: true,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _unreadOnly
-                          ? 'Semua notifikasi sudah dibaca'
-                          : 'Belum ada notifikasi',
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _unreadOnly
-                          ? 'Tidak ada pemberitahuan baru yang menunggu dibaca.'
-                          : 'Aktivitas proyek dan persetujuan akan tampil di sini.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              for (var i = 0; i < _items.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _ModernNotificationCard(
-                    item: _items[i],
-                    visual: _visualFor(_items[i].targetType),
-                    isMarking: _markingIds.contains(_items[i].id),
-                    onTap: () => _handleTap(_items[i]),
-                    onMarkRead: () =>
-                        _markSingleAsRead(_items[i], showFeedback: true),
-                  ),
-                ),
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -448,7 +374,9 @@ class _NotificationToolbarCard extends StatelessWidget {
                       onTap: () => onSelectFilter(false),
                     ),
                     _FilterSegmentChip(
-                      label: unreadCount > 0 ? 'Belum Dibaca ($unreadCount)' : 'Belum Dibaca',
+                      label: unreadCount > 0
+                          ? 'Belum Dibaca ($unreadCount)'
+                          : 'Belum Dibaca',
                       selected: unreadOnly,
                       onTap: () => onSelectFilter(true),
                     ),
@@ -509,7 +437,9 @@ class _NotificationToolbarCard extends StatelessWidget {
                 ),
                 TextButton.icon(
                   key: const Key('notifications_mark_all_read_button'),
-                  onPressed: (hasAnyUnread && !markingAll) ? onMarkAllRead : null,
+                  onPressed: (hasAnyUnread && !markingAll)
+                      ? onMarkAllRead
+                      : null,
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.primary,
                     padding: const EdgeInsets.symmetric(
@@ -693,7 +623,9 @@ class _ModernNotificationCard extends StatelessWidget {
                         item.title,
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
+                          fontWeight: unread
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                           color: AppColors.ink,
                         ),
                       ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../authentication/domain/use_cases/update_password_use_case.dart';
 
 class UpdatePasswordCard extends StatefulWidget {
   const UpdatePasswordCard({super.key});
@@ -32,7 +33,10 @@ class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
     if (!AppServices.isInitialized) return;
 
     setState(() => _saving = true);
-    final res = await AppServices.instance.authRepository.updatePassword(
+    final updatePassword = UpdatePasswordUseCase(
+      AppServices.instance.authRepository,
+    );
+    final res = await updatePassword(
       currentPassword: _currentCtrl.text,
       newPassword: _newCtrl.text,
       newPasswordConfirmation: _confirmCtrl.text,
@@ -215,7 +219,9 @@ class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
                             controller: _newCtrl,
                             obscureText: !_showPasswords,
                             style: const TextStyle(fontSize: 13),
-                            decoration: _deco('Password Baru (min. 8 karakter)'),
+                            decoration: _deco(
+                              'Password Baru (min. 8 karakter)',
+                            ),
                             validator: (v) {
                               if (v == null || v.length < 8) {
                                 return 'Minimal 8 karakter';
@@ -244,8 +250,9 @@ class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
                                 foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),

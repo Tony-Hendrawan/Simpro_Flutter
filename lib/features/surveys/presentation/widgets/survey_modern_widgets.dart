@@ -6,9 +6,8 @@ import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
-import '../../data/models/survey_model.dart';
-import '../../data/repositories/surveys_repository.dart';
 import '../../domain/entities/survey_entity.dart';
+import '../../domain/use_cases/fetch_survey_detail_use_case.dart';
 
 /// Parse input angka survei (mendukung format Indonesia `1.500`, `12,5`, maupun unit seperti `m2` / `mdpl`).
 double? parseSurveyMetric(String raw) {
@@ -48,61 +47,62 @@ String formatSurveyMetric(
       .toStringAsFixed(2)
       .substring(2)
       .replaceFirst(RegExp(r'0+$'), '');
-  final numText =
-      fractionDigits.isEmpty ? formattedWhole : '$formattedWhole,$fractionDigits';
+  final numText = fractionDigits.isEmpty
+      ? formattedWhole
+      : '$formattedWhole,$fractionDigits';
   return unit.isEmpty ? numText : '$numText $unit';
 }
 
 /// Kartu ringkas spesifikasi fisik lahan (Luas Lahan, Elevasi, Jenis Tanah, Kontur).
 class SurveyLandSpecsBox extends StatelessWidget {
-  final SurveyModel survey;
+  final SurveyEntity survey;
 
   const SurveyLandSpecsBox({super.key, required this.survey});
 
   @override
   Widget build(BuildContext context) {
     Widget cell(IconData icon, String label, String value) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: const Color(0xFFD6E3F4)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: const Color(0xFFD6E3F4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(icon, size: 13, color: const Color(0xFF1E3A8A)),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
+              Icon(icon, size: 13, color: const Color(0xFF1E3A8A)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.muted,
                   ),
-                ],
-              ),
-              const SizedBox(height: 3),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
                 ),
               ),
             ],
           ),
-        );
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+        ],
+      ),
+    );
 
     return Container(
       padding: const EdgeInsets.all(8),
@@ -168,23 +168,23 @@ class SurveyLandSpecsBox extends StatelessWidget {
 
 /// Warna status survei yang dipakai bersama halaman Survei Lokasi & Validasi Survei.
 Color surveyStatusColor(String status) => switch (status.trim().toLowerCase()) {
-      'approved' || 'accepted' => AppColors.success,
-      'rejected' => AppColors.danger,
-      'review' => const Color(0xFF1D4ED8),
-      'pending' => AppColors.warning,
-      _ => AppColors.muted,
-    };
+  'approved' || 'accepted' => AppColors.success,
+  'rejected' => AppColors.danger,
+  'review' => const Color(0xFF1D4ED8),
+  'pending' => AppColors.warning,
+  _ => AppColors.muted,
+};
 
 /// Label status survei dalam Bahasa Indonesia untuk lencana & ringkasan status.
-String surveyStatusLabel(String status) => switch (status.trim().toLowerCase()) {
+String surveyStatusLabel(String status) =>
+    switch (status.trim().toLowerCase()) {
       'draft' => 'Draf',
       'pending' => 'Menunggu',
       'review' => 'Sedang Ditinjau',
       'approved' || 'accepted' => 'Diterima',
       'rejected' => 'Ditolak',
-      final other => other.isEmpty
-          ? '-'
-          : '${other[0].toUpperCase()}${other.substring(1)}',
+      final other =>
+        other.isEmpty ? '-' : '${other[0].toUpperCase()}${other.substring(1)}',
     };
 
 /// Dekorasi input modern untuk form & dropdown survei.
@@ -323,7 +323,7 @@ class SurveyFilterPanel extends StatelessWidget {
 
 /// Deretan lampiran survei: foto dapat diketuk (pratinjau zoom), dokumen non-foto dapat diunduh bila [onOpenDocument] diberikan.
 class SurveyDocumentsStrip extends StatelessWidget {
-  final SurveyModel survey;
+  final SurveyEntity survey;
   final ValueChanged<SurveyDocumentItem>? onOpenDocument;
 
   const SurveyDocumentsStrip({
@@ -446,11 +446,11 @@ class SurveyDocumentsStrip extends StatelessWidget {
 /// Sheet detail survei yang otomatis memuat `GET /site-surveys/{id}` agar data & status baca notifikasi terbaru.
 Future<void> showSurveyDetailSheet(
   BuildContext context, {
-  required SurveyModel survey,
-  required SurveysRepository repo,
+  required SurveyEntity survey,
+  required FetchSurveyDetailUseCase fetchSurveyDetail,
   ValueChanged<SurveyDocumentItem>? onOpenDocument,
-  List<Widget> Function(BuildContext sheetContext, SurveyModel current)?
-      actionsBuilder,
+  List<Widget> Function(BuildContext sheetContext, SurveyEntity current)?
+  actionsBuilder,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -459,7 +459,7 @@ Future<void> showSurveyDetailSheet(
     barrierColor: const Color(0x66091020),
     builder: (ctx) => _SurveyDetailSheet(
       initialSurvey: survey,
-      repo: repo,
+      fetchSurveyDetail: fetchSurveyDetail,
       onOpenDocument: onOpenDocument,
       actionsBuilder: actionsBuilder,
     ),
@@ -467,15 +467,15 @@ Future<void> showSurveyDetailSheet(
 }
 
 class _SurveyDetailSheet extends StatefulWidget {
-  final SurveyModel initialSurvey;
-  final SurveysRepository repo;
+  final SurveyEntity initialSurvey;
+  final FetchSurveyDetailUseCase fetchSurveyDetail;
   final ValueChanged<SurveyDocumentItem>? onOpenDocument;
-  final List<Widget> Function(BuildContext sheetContext, SurveyModel current)?
-      actionsBuilder;
+  final List<Widget> Function(BuildContext sheetContext, SurveyEntity current)?
+  actionsBuilder;
 
   const _SurveyDetailSheet({
     required this.initialSurvey,
-    required this.repo,
+    required this.fetchSurveyDetail,
     this.onOpenDocument,
     this.actionsBuilder,
   });
@@ -485,7 +485,7 @@ class _SurveyDetailSheet extends StatefulWidget {
 }
 
 class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
-  late SurveyModel _survey = widget.initialSurvey;
+  late SurveyEntity _survey = widget.initialSurvey;
   bool _refreshing = false;
 
   @override
@@ -498,7 +498,7 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
     if (!AppServices.isInitialized || _survey.id <= 0) return;
     setState(() => _refreshing = true);
     try {
-      final latest = await widget.repo.fetchSurveyDetail(_survey.id);
+      final latest = await widget.fetchSurveyDetail(_survey.id);
       if (!mounted) return;
       setState(() {
         _survey = latest;
@@ -516,30 +516,30 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
     final actions = widget.actionsBuilder?.call(context, s) ?? const <Widget>[];
 
     Widget row(String label, String val) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 112,
-                child: Text(
-                  label,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  val,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
           ),
-        );
+          Expanded(
+            child: Text(
+              val,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -687,11 +687,7 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
               ],
               if (actions.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: actions,
-                ),
+                Wrap(spacing: 8, runSpacing: 8, children: actions),
               ],
             ],
           ),

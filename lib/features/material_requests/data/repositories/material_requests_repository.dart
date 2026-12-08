@@ -3,6 +3,8 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
 import '../models/material_request_model.dart';
+import '../../domain/entities/material_requests_fetch_result.dart' as domain;
+import '../../domain/repositories/material_requests_repository_contract.dart';
 
 class CatalogOptionsData {
   final List<Map<String, dynamic>> warehouseMaterials;
@@ -50,7 +52,8 @@ class MaterialRequestsFetchResult {
   });
 }
 
-class MaterialRequestsRepository {
+class MaterialRequestsRepository
+    implements MaterialRequestsRepositoryContract {
   static const _cacheRequests = 'material_requests.list';
   static const _cacheOptions = 'materials.catalog_options';
 
@@ -136,6 +139,19 @@ class MaterialRequestsRepository {
       }
       rethrow;
     }
+  }
+
+  @override
+  Future<domain.MaterialRequestsFetchResult> getRequests({
+    String status = '',
+    String search = '',
+  }) async {
+    final result = await fetchRequests(status: status, search: search);
+    return domain.MaterialRequestsFetchResult(
+      requests: result.requests,
+      stats: result.stats,
+      fromCache: result.fromCache,
+    );
   }
 
   Future<CatalogOptionsData> fetchCatalogOptions() async {

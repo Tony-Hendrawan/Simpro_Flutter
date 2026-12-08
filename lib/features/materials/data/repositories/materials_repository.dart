@@ -2,27 +2,17 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../material_requests/data/models/material_request_model.dart';
+import '../../domain/entities/material_attachment.dart';
+import '../../domain/entities/materials_catalog_result.dart';
+import '../../domain/repositories/materials_repository_contract.dart';
 import '../models/material_model.dart';
 
-class MaterialsCatalogResult {
-  final List<MaterialModel> materials;
-  final List<String> knownUnits;
-  final Map<String, dynamic> stats;
-  final bool fromCache;
-
-  const MaterialsCatalogResult({
-    required this.materials,
-    this.knownUnits = const [],
-    this.stats = const {},
-    this.fromCache = false,
-  });
-}
-
-class MaterialsRepository {
+class MaterialsRepository implements MaterialsRepositoryContract {
   static const _cacheCatalog = 'materials.catalog';
   static const _cacheProjectItems = 'materials.project_items';
   static const _cacheTransactions = 'materials.transactions';
 
+  @override
   Future<MaterialsCatalogResult> fetchCatalog({
     String search = '',
     String stockStatus = '',
@@ -106,6 +96,7 @@ class MaterialsRepository {
     }
   }
 
+  @override
   Future<MaterialModel> createCatalog(Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -117,6 +108,7 @@ class MaterialsRepository {
     return MaterialModel.fromJson(res.dataMap);
   }
 
+  @override
   Future<MaterialModel> updateCatalog(
     int id,
     Map<String, dynamic> payload,
@@ -131,6 +123,7 @@ class MaterialsRepository {
     return MaterialModel.fromJson(res.dataMap);
   }
 
+  @override
   Future<List<MaterialRequestModel>> fetchProjectItems({
     String search = '',
   }) async {
@@ -162,9 +155,8 @@ class MaterialsRepository {
           var items = raw
               .whereType<Map>()
               .map(
-                (e) => MaterialRequestModel.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (e) =>
+                    MaterialRequestModel.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList();
           if (search.trim().isNotEmpty) {
@@ -184,6 +176,7 @@ class MaterialsRepository {
     }
   }
 
+  @override
   Future<String> returnProjectLeftover({
     required int materialRequestId,
     required int quantity,
@@ -202,6 +195,7 @@ class MaterialsRepository {
     return res.message;
   }
 
+  @override
   Future<List<MaterialTransactionModel>> fetchTransactions({
     String type = '',
   }) async {
@@ -212,10 +206,7 @@ class MaterialsRepository {
     try {
       final res = await services.apiClient.get(
         '/materials/transactions',
-        query: {
-          if (type.isNotEmpty) 'type': type,
-          'per_page': 40,
-        },
+        query: {if (type.isNotEmpty) 'type': type, 'per_page': 40},
       );
       if (type.isEmpty) {
         await services.db.writeCache(_cacheTransactions, res.dataList);
@@ -223,9 +214,8 @@ class MaterialsRepository {
       return res.dataList
           .whereType<Map>()
           .map(
-            (e) => MaterialTransactionModel.fromJson(
-              Map<String, dynamic>.from(e),
-            ),
+            (e) =>
+                MaterialTransactionModel.fromJson(Map<String, dynamic>.from(e)),
           )
           .toList();
     } on ApiException catch (e) {
@@ -250,6 +240,7 @@ class MaterialsRepository {
     }
   }
 
+  @override
   Future<String> recordTransaction({
     required int materialId,
     required String type,
@@ -258,7 +249,7 @@ class MaterialsRepository {
     String? supplier,
     int? projectId,
     String? deliveryOrderPath,
-    ApiFile? deliveryOrderFile,
+    MaterialAttachment? deliveryOrderFile,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -273,10 +264,17 @@ class MaterialsRepository {
       if (projectId != null) 'project_id': '$projectId',
     };
     final files = deliveryOrderFile != null
-        ? [deliveryOrderFile]
+        ? [
+            ApiFile(
+              field: 'delivery_order_path',
+              path: deliveryOrderFile.path,
+              filename: deliveryOrderFile.filename,
+              bytes: deliveryOrderFile.bytes,
+            ),
+          ]
         : ((deliveryOrderPath != null && deliveryOrderPath.isNotEmpty)
-            ? [ApiFile(field: 'delivery_order_path', path: deliveryOrderPath)]
-            : const <ApiFile>[]);
+              ? [ApiFile(field: 'delivery_order_path', path: deliveryOrderPath)]
+              : const <ApiFile>[]);
 
     final res = await AppServices.instance.apiClient.request(
       'POST',

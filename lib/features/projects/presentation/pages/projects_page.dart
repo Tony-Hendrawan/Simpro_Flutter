@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/access_control.dart';
@@ -10,8 +11,16 @@ import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../clients/data/models/client_model.dart';
 import '../../../clients/data/repositories/clients_repository.dart';
-import '../../data/models/project_model.dart';
 import '../../data/repositories/projects_repository.dart';
+import '../../domain/entities/project_entity.dart';
+import '../../domain/entities/project_submission.dart';
+import '../../domain/use_cases/create_project_use_case.dart';
+import '../../domain/use_cases/delete_project_use_case.dart';
+import '../../domain/use_cases/get_next_project_code_use_case.dart';
+import '../../domain/use_cases/get_projects_use_case.dart';
+import '../../domain/use_cases/update_project_use_case.dart';
+import '../blocs/projects_bloc.dart';
+import '../blocs/projects_state.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({super.key});
@@ -26,12 +35,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
   final _repo = ProjectsRepository();
   final _clientsRepo = ClientsRepository();
   final _searchCtrl = TextEditingController();
-
-  List<ProjectModel> _projects = const [];
+  late final _createProject = CreateProjectUseCase(_repo);
+  late final _deleteProject = DeleteProjectUseCase(_repo);
+  late final _getNextProjectCode = GetNextProjectCodeUseCase(_repo);
+  late final _updateProject = UpdateProjectUseCase(_repo);
+  late final ProjectsBloc _bloc;
   String _selectedStatus = '';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
 
   static const _statusFilters = [
     ('', 'Semua'),
@@ -44,39 +53,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
   @override
   void initState() {
     super.initState();
+    _bloc = ProjectsBloc(GetProjectsUseCase(_repo));
     _load();
   }
 
   @override
   void dispose() {
+    _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await _repo.fetchProjects(
-        search: _searchCtrl.text,
-        status: _selectedStatus,
-      );
-      if (!mounted) return;
-      setState(() {
-        _projects = res.projects;
-        _fromCache = res.fromCache;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
+  Future<void> _load() => _bloc.load(
+    search: _searchCtrl.text,
+    status: _selectedStatus,
+  );
 
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
@@ -98,7 +89,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     reverseCurve: Curves.easeInCubic,
   );
 
-  Future<void> _openDetailSheet(ProjectModel project) async {
+  Future<void> _openDetailSheet(ProjectEntity project) async {
     final canEdit = AccessControl.canPermission(AppPermissions.projectsEdit);
     await showModalBottomSheet<void>(
       context: context,
@@ -412,7 +403,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     );
   }
 
-  Future<void> _openFormSheet([ProjectModel? existing]) async {
+  Future<void> _openFormSheet([ProjectEntity? existing]) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -420,9 +411,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
       barrierColor: const Color(0x700F172A),
       sheetAnimationStyle: _sheetAnimStyle,
       builder: (_) => _ProjectFormSheet(
-        repo: _repo,
+        createProject: _createProject,
         clientsRepo: _clientsRepo,
         existing: existing,
+        getNextProjectCode: _getNextProjectCode,
+        updateProject: _updateProject,
       ),
     );
 
@@ -431,7 +424,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
-  Future<void> _delete(ProjectModel project) async {
+  Future<void> _delete(ProjectEntity project) async {
     final ok = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
@@ -464,7 +457,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     );
     if (ok != true || !mounted) return;
     try {
-      final msg = await _repo.deleteProject(project.id);
+      final msg = await _deleteProject(project.id);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
@@ -498,20 +491,22 @@ class _ProjectsPageState extends State<ProjectsPage> {
           const RepaintBoundary(child: _ProjectsRichBackdrop()),
           SafeArea(
             bottom: false,
-            child: Column(
-              children: [
-                _ProjectsModernHeader(
-                  projectCount: _projects.length,
-                  loading: _loading,
-                  canCreate: canCreate,
-                  onBack: () => Navigator.maybePop(context),
-                  onCreate: () => _openFormSheet(),
-                ),
-                const OfflineSyncBanner(),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView(
+            child: BlocBuilder<ProjectsBloc, ProjectsState>(
+              bloc: _bloc,
+              builder: (context, state) => Column(
+                children: [
+                  _ProjectsModernHeader(
+                    projectCount: state.projects.length,
+                    loading: state.loading,
+                    canCreate: canCreate,
+                    onBack: () => Navigator.maybePop(context),
+                    onCreate: () => _openFormSheet(),
+                  ),
+                  const OfflineSyncBanner(),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(
                         parent: BouncingScrollPhysics(),
                       ),
@@ -533,7 +528,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             _load();
                           },
                         ),
-                        if (_fromCache)
+                        if (state.fromCache)
                           const Padding(
                             padding: EdgeInsets.only(top: 8),
                             child: Text(
@@ -550,18 +545,18 @@ class _ProjectsPageState extends State<ProjectsPage> {
                           duration: const Duration(milliseconds: 240),
                           switchInCurve: Curves.easeOutCubic,
                           switchOutCurve: Curves.easeInCubic,
-                          child: _loading && _projects.isEmpty
+                          child: state.loading && state.projects.isEmpty
                               ? const AppLoadingSkeleton(
                                   key: ValueKey('projects_skeleton'),
                                   itemCount: 4,
                                 )
-                              : (_error != null && _projects.isEmpty)
+                              : (state.error != null && state.projects.isEmpty)
                                   ? AppErrorCard(
                                       key: const ValueKey('projects_error'),
-                                      message: _error!,
+                                      message: state.error!,
                                       onRetry: _load,
                                     )
-                                  : _projects.isEmpty
+                                  : state.projects.isEmpty
                                       ? const Padding(
                                           key: ValueKey('projects_empty'),
                                           padding: EdgeInsets.symmetric(
@@ -579,12 +574,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
                                         )
                                       : Column(
                                           key: ValueKey(
-                                            'projects_list_${_selectedStatus}_${_projects.length}',
+                                            'projects_list_${_selectedStatus}_${state.projects.length}',
                                           ),
                                           children: List.generate(
-                                            _projects.length,
+                                            state.projects.length,
                                             (index) => _buildAnimatedProjectCard(
-                                              _projects[index],
+                                              state.projects[index],
                                               index: index,
                                               canEdit: canEdit,
                                               canDelete: canDelete,
@@ -592,11 +587,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
                                           ),
                                         ),
                         ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -605,7 +601,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Widget _buildAnimatedProjectCard(
-    ProjectModel p, {
+    ProjectEntity p, {
     required int index,
     required bool canEdit,
     required bool canDelete,
@@ -853,14 +849,18 @@ class _ProjectsPageState extends State<ProjectsPage> {
 }
 
 class _ProjectFormSheet extends StatefulWidget {
-  final ProjectsRepository repo;
+  final CreateProjectUseCase createProject;
   final ClientsRepository clientsRepo;
-  final ProjectModel? existing;
+  final ProjectEntity? existing;
+  final GetNextProjectCodeUseCase getNextProjectCode;
+  final UpdateProjectUseCase updateProject;
 
   const _ProjectFormSheet({
-    required this.repo,
+    required this.createProject,
     required this.clientsRepo,
     this.existing,
+    required this.getNextProjectCode,
+    required this.updateProject,
   });
 
   @override
@@ -952,7 +952,7 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
   Future<void> _initAsyncData() async {
     if (widget.existing == null) {
       try {
-        final code = await widget.repo.fetchNextCode();
+        final code = await widget.getNextProjectCode();
         if (mounted && code.isNotEmpty && _codeCtrl.text.isEmpty) {
           _codeCtrl.text = code;
         }
@@ -1057,27 +1057,25 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
     final existing = widget.existing;
     final newClientName = _newClientNameCtrl.text.trim();
     final newClientPhone = _newClientPhoneCtrl.text.trim();
-    final payload = <String, dynamic>{
-      if (existing == null) 'project_code': _codeCtrl.text.trim(),
-      'name': _nameCtrl.text.trim(),
-      'location': _locCtrl.text.trim(),
-      'manager': _mgrCtrl.text.trim(),
-      'client_id': _clientId,
-      if (_clientId == null && newClientName.isNotEmpty) ...{
-        'client_name': newClientName,
-        if (newClientPhone.isNotEmpty) 'client_phone': newClientPhone,
-      },
-      'contract_value': AppFormatters.digitsOnlyInt(_contractCtrl.text),
-      'budget': AppFormatters.digitsOnlyInt(_budgetCtrl.text),
-      'start_date': AppFormatters.formatIsoDate(startDt),
-      'end_date': AppFormatters.formatIsoDate(endDt),
-      'status': _status,
-    };
+    final submission = ProjectSubmission(
+      projectCode: existing == null ? _codeCtrl.text.trim() : null,
+      name: _nameCtrl.text.trim(),
+      location: _locCtrl.text.trim(),
+      manager: _mgrCtrl.text.trim(),
+      clientId: _clientId,
+      newClientName: newClientName,
+      newClientPhone: newClientPhone,
+      contractValue: AppFormatters.digitsOnlyInt(_contractCtrl.text),
+      budget: AppFormatters.digitsOnlyInt(_budgetCtrl.text),
+      startDate: AppFormatters.formatIsoDate(startDt),
+      endDate: AppFormatters.formatIsoDate(endDt),
+      status: _status,
+    );
     try {
       if (existing == null) {
-        await widget.repo.createProject(payload);
+        await widget.createProject(submission);
       } else {
-        await widget.repo.updateProject(existing.id, payload);
+        await widget.updateProject(existing.id, submission);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -3001,7 +2999,7 @@ class _ProjectsFilterPanel extends StatelessWidget {
 
 /// Pop-up modern dan sederhana untuk konfirmasi pengarsipan proyek.
 class _ModernArchiveProjectDialog extends StatelessWidget {
-  final ProjectModel project;
+  final ProjectEntity project;
 
   const _ModernArchiveProjectDialog({required this.project});
 

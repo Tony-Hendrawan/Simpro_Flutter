@@ -1,13 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
-import '../../data/models/client_model.dart';
 import '../../data/repositories/clients_repository.dart';
+import '../../domain/entities/client_entity.dart';
+import '../../domain/use_cases/get_clients_use_case.dart';
+import '../blocs/clients_bloc.dart';
+import '../blocs/clients_state.dart';
 
 /// Halaman manajemen Klien, Vendor & Subkontraktor bergaya kartu solid modern.
 class ClientsPage extends StatefulWidget {
@@ -22,53 +26,33 @@ class ClientsPage extends StatefulWidget {
 class _ClientsPageState extends State<ClientsPage> {
   final _repo = ClientsRepository();
   final _searchCtrl = TextEditingController();
-
-  List<ClientModel> _clients = const [];
-  List<String> _categories = const ['Klien', 'Vendor', 'Subkontraktor'];
+  late final ClientsBloc _bloc;
   String _selectedCategory = '';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
+
+  List<ClientEntity> get _clients => _bloc.state.clients;
+  List<String> get _categories => _bloc.state.categories;
+  bool get _loading => _bloc.state.loading;
+  bool get _fromCache => _bloc.state.fromCache;
+  String? get _error => _bloc.state.error;
 
   @override
   void initState() {
     super.initState();
+    _bloc = ClientsBloc(GetClientsUseCase(_repo));
     _load();
   }
 
   @override
   void dispose() {
+    _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await _repo.fetchClients(
-        search: _searchCtrl.text,
-        category: _selectedCategory,
-      );
-      if (!mounted) return;
-      setState(() {
-        _clients = res.clients;
-        _categories = res.availableCategories;
-        _fromCache = res.fromCache;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
+  Future<void> _load() =>
+      _bloc.load(search: _searchCtrl.text, category: _selectedCategory);
 
-  Future<void> _openFormSheet([ClientModel? existing]) async {
+  Future<void> _openFormSheet([ClientEntity? existing]) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -86,7 +70,7 @@ class _ClientsPageState extends State<ClientsPage> {
     }
   }
 
-  Future<void> _delete(ClientModel client) async {
+  Future<void> _delete(ClientEntity client) async {
     final ok = await showDialog<bool>(
       context: context,
       barrierColor: const Color(0x66091020),
@@ -114,7 +98,7 @@ class _ClientsPageState extends State<ClientsPage> {
   }
 
   void _openDetailSheet(
-    ClientModel c, {
+    ClientEntity c, {
     required bool canEdit,
     required bool canDelete,
   }) {
@@ -149,84 +133,89 @@ class _ClientsPageState extends State<ClientsPage> {
       for (final cat in _categories) (cat, cat),
     ];
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFEAF2FC),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ProgressRichBackdrop(
-            assetPath: 'assets/images/clients_backdrop.jpg',
-            vivid: true,
-          ),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                ProgressModernHeader(
-                  eyebrow: 'KEMITRAAN',
-                  title: 'Klien & Vendor',
-                  backButtonKey: const Key('clients_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
-                  trailing: canCreate ? _buildCreateButton() : null,
-                ),
-                const OfflineSyncBanner(),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                      children: [
-                        _buildSummaryStrip(),
-                        const SizedBox(height: 10),
-                        AppModernFilterPanel(
-                          revealIndex: 2,
-                          controller: _searchCtrl,
-                          hint: 'Cari nama, perusahaan, atau email...',
-                          filters: filters,
-                          selected: _selectedCategory,
-                          onTextChanged: () => setState(() {}),
-                          onSubmit: _load,
-                          onClear: () {
-                            _searchCtrl.clear();
-                            setState(() {});
-                            _load();
-                          },
-                          onSelect: (cat) {
-                            setState(() => _selectedCategory = cat);
-                            _load();
-                          },
-                          footer: _fromCache
-                              ? const Text(
-                                  'Menampilkan daftar tersimpan (offline)',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.warning,
-                                  ),
-                                )
-                              : null,
-                        ),
-                        const SizedBox(height: 12),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: _buildBody(
-                            canEdit: canEdit,
-                            canDelete: canDelete,
-                          ),
-                        ),
-                      ],
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<ClientsBloc, ClientsState>(
+        builder: (context, state) => Scaffold(
+          backgroundColor: const Color(0xFFEAF2FC),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ProgressRichBackdrop(
+                assetPath: 'assets/images/clients_backdrop.jpg',
+                vivid: true,
+              ),
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    ProgressModernHeader(
+                      eyebrow: 'KEMITRAAN',
+                      title: 'Klien & Vendor',
+                      backButtonKey: const Key('clients_back_button'),
+                      onBack: () => Navigator.maybePop(context),
+                      solidCard: true,
+                      trailing: canCreate ? _buildCreateButton() : null,
                     ),
-                  ),
+                    const OfflineSyncBanner(),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                          children: [
+                            _buildSummaryStrip(),
+                            const SizedBox(height: 10),
+                            AppModernFilterPanel(
+                              revealIndex: 2,
+                              controller: _searchCtrl,
+                              hint: 'Cari nama, perusahaan, atau email...',
+                              filters: filters,
+                              selected: _selectedCategory,
+                              onTextChanged: () => setState(() {}),
+                              onSubmit: _load,
+                              onClear: () {
+                                _searchCtrl.clear();
+                                setState(() {});
+                                _load();
+                              },
+                              onSelect: (cat) {
+                                setState(() => _selectedCategory = cat);
+                                _load();
+                              },
+                              footer: _fromCache
+                                  ? const Text(
+                                      'Menampilkan daftar tersimpan (offline)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.warning,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(height: 12),
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 240),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              child: _buildBody(
+                                canEdit: canEdit,
+                                canDelete: canDelete,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -269,37 +258,37 @@ class _ClientsPageState extends State<ClientsPage> {
     );
 
     Widget stat(String label, int value, Color color) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
             ),
-            child: Column(
-              children: [
-                Text(
-                  '$value',
-                  style: TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: AppColors.muted,
+              ),
             ),
-          ),
-        );
+          ],
+        ),
+      ),
+    );
 
     return AppRevealItem(
       index: 1,
@@ -403,11 +392,11 @@ class _ClientsPageState extends State<ClientsPage> {
 }
 
 Color _categoryAccent(String category) => switch (category.toLowerCase()) {
-      'vendor' => AppColors.success,
-      'subkontraktor' => AppColors.warning,
-      'klien' => const Color(0xFF1E3A8A),
-      _ => AppColors.primary,
-    };
+  'vendor' => AppColors.success,
+  'subkontraktor' => AppColors.warning,
+  'klien' => const Color(0xFF1E3A8A),
+  _ => AppColors.primary,
+};
 
 String _clientInitials(String name) {
   final parts = name
@@ -422,7 +411,7 @@ String _clientInitials(String name) {
 
 /// Kartu modern solid putih untuk setiap mitra Klien/Vendor/Subkontraktor.
 class _ClientCardTile extends StatelessWidget {
-  final ClientModel client;
+  final ClientEntity client;
   final bool canEdit;
   final bool canDelete;
   final VoidCallback onTap;
@@ -563,8 +552,7 @@ class _ClientCardTile extends StatelessWidget {
                         children: [
                           AppInfoPill(
                             icon: Icons.phone_outlined,
-                            label:
-                                client.phone.isNotEmpty ? client.phone : '-',
+                            label: client.phone.isNotEmpty ? client.phone : '-',
                           ),
                           if (client.email.isNotEmpty)
                             AppInfoPill(
@@ -685,7 +673,7 @@ class _ClientCardTile extends StatelessWidget {
 
 /// Bottom sheet ringkas detail kontak & informasi mitra.
 class _ClientDetailSheet extends StatelessWidget {
-  final ClientModel client;
+  final ClientEntity client;
   final bool canEdit;
   final bool canDelete;
   final VoidCallback onEdit;
@@ -703,37 +691,37 @@ class _ClientDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = _categoryAccent(client.category);
     Widget row(IconData icon, String label, String value) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 17, color: const Color(0xFF1E3A8A)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    Text(
-                      value,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: const Color(0xFF1E3A8A)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.muted,
+                  ),
                 ),
-              ),
-            ],
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
+        ],
+      ),
+    );
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -850,7 +838,10 @@ class _ClientDetailSheet extends StatelessWidget {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: onDelete,
-                        icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 17,
+                        ),
                         label: const Text('Hapus'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.danger,
@@ -893,7 +884,7 @@ class _ClientDetailSheet extends StatelessWidget {
 
 /// Pop-up konfirmasi hapus mitra yang modern dan sederhana.
 class _ClientDeleteDialog extends StatelessWidget {
-  final ClientModel client;
+  final ClientEntity client;
 
   const _ClientDeleteDialog({required this.client});
 
@@ -1012,7 +1003,7 @@ class _ClientDeleteDialog extends StatelessWidget {
 class _ClientFormSheet extends StatefulWidget {
   final ClientsRepository repo;
   final List<String> categories;
-  final ClientModel? existing;
+  final ClientEntity? existing;
 
   const _ClientFormSheet({
     required this.repo,
@@ -1054,8 +1045,11 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
     final initialCat = existing?.category.isNotEmpty == true
         ? existing!.category
         : _options.first;
-    _category =
-        safeDropdownValue<String>(initialCat, _options, fallback: _options.first)!;
+    _category = safeDropdownValue<String>(
+      initialCat,
+      _options,
+      fallback: _options.first,
+    )!;
   }
 
   @override
@@ -1117,7 +1111,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
   Widget _section(int index, Widget child) =>
       AppRevealItem(index: index, child: child);
 
-  Widget _buildHeader(ClientModel? existing) {
+  Widget _buildHeader(ClientEntity? existing) {
     return Row(
       children: [
         Container(
@@ -1195,9 +1189,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
       child: Container(
         decoration: const BoxDecoration(
           color: Colors.white,
-          border: Border(
-            top: BorderSide(color: Color(0xFFD6E3F4), width: 1.2),
-          ),
+          border: Border(top: BorderSide(color: Color(0xFFD6E3F4), width: 1.2)),
         ),
         padding: EdgeInsets.fromLTRB(
           20,
@@ -1313,8 +1305,9 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                     validator: (v) {
                       final val = (v ?? '').trim();
                       if (val.isNotEmpty &&
-                          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                              .hasMatch(val)) {
+                          !RegExp(
+                            r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                          ).hasMatch(val)) {
                         return 'Format email tidak valid';
                       }
                       return null;

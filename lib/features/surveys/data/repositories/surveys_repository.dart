@@ -3,23 +3,18 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
 import '../models/survey_model.dart';
+import '../../domain/entities/survey_attachment.dart';
+import '../../domain/entities/survey_entity.dart';
+import '../../domain/entities/survey_mutation_result.dart';
+import '../../domain/entities/survey_submission.dart';
+import '../../domain/entities/surveys_fetch_result.dart';
+import '../../domain/repositories/surveys_repository_contract.dart';
 
-class SurveysFetchResult {
-  final List<SurveyModel> surveys;
-  final bool photoRequired;
-  final bool fromCache;
-
-  const SurveysFetchResult({
-    required this.surveys,
-    this.photoRequired = false,
-    this.fromCache = false,
-  });
-}
-
-class SurveysRepository {
+class SurveysRepository implements SurveysRepositoryContract {
   static const _cacheKeyList = 'surveys.list.all';
   static const _cacheKeyApprovals = 'surveys.approvals.all';
 
+  @override
   Future<SurveysFetchResult> fetchSurveys({
     String status = '',
     String search = '',
@@ -29,10 +24,13 @@ class SurveysRepository {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    final endpoint = approvalsMode ? '/site-surveys/approvals' : '/site-surveys';
+    final endpoint = approvalsMode
+        ? '/site-surveys/approvals'
+        : '/site-surveys';
     final cacheKey = approvalsMode ? _cacheKeyApprovals : _cacheKeyList;
     final isFiltered =
-        search.trim().isNotEmpty || (status.trim().isNotEmpty && status != 'all');
+        search.trim().isNotEmpty ||
+        (status.trim().isNotEmpty && status != 'all');
 
     try {
       final res = await services.apiClient.get(
@@ -57,10 +55,7 @@ class SurveysRepository {
           'photo_required': photoReq,
         });
       }
-      return SurveysFetchResult(
-        surveys: items,
-        photoRequired: photoReq,
-      );
+      return SurveysFetchResult(surveys: items, photoRequired: photoReq);
     } on ApiException catch (e) {
       if (e.isRetryable) {
         final cached = await services.db.readCacheMap(cacheKey);
@@ -72,8 +67,10 @@ class SurveysRepository {
           if (status.trim().isNotEmpty && status != 'all') {
             items = approvalsMode && status == 'pending'
                 ? items
-                    .where((s) => s.status == 'pending' || s.status == 'review')
-                    .toList()
+                      .where(
+                        (s) => s.status == 'pending' || s.status == 'review',
+                      )
+                      .toList()
                 : items.where((s) => s.status == status).toList();
           }
           if (search.trim().isNotEmpty) {
@@ -101,7 +98,8 @@ class SurveysRepository {
   }
 
   /// Muat detail survei (`GET /site-surveys/{id}`), sekaligus menandai notifikasi terkait sebagai dibaca.
-  Future<SurveyModel> fetchSurveyDetail(int id) async {
+  @override
+  Future<SurveyEntity> fetchSurveyDetail(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
@@ -110,152 +108,130 @@ class SurveysRepository {
   }
 
   /// Helper pemetaan payload + berkas dokumen untuk create & update survei.
-  Map<String, dynamic> _buildSurveyPayload({
-    int? projectId,
-    String? newProjectName,
-    double? areaSize,
-    double? elevation,
-    String? soilType,
-    String? contour,
-    String? accessibility,
-    String? submitType,
-  }) {
+  Map<String, dynamic> _buildSurveyPayload(SurveySubmission submission) {
     return <String, dynamic>{
-      'project_id': ?projectId,
-      if (projectId == null &&
-          newProjectName != null &&
-          newProjectName.trim().isNotEmpty)
-        'new_project_name': newProjectName.trim(),
-      'area_size': ?areaSize,
-      'elevation': ?elevation,
-      if (soilType != null && soilType.trim().isNotEmpty)
-        'soil_type': soilType.trim(),
-      if (contour != null && contour.trim().isNotEmpty)
-        'contour': contour.trim(),
-      if (accessibility != null && accessibility.trim().isNotEmpty)
-        'accessibility': accessibility.trim(),
-      'submit_type': ?submitType,
+      'project_id': ?submission.projectId,
+      if (submission.projectId == null &&
+          submission.newProjectName != null &&
+          submission.newProjectName!.trim().isNotEmpty)
+        'new_project_name': submission.newProjectName!.trim(),
+      'area_size': ?submission.areaSize,
+      'elevation': ?submission.elevation,
+      if (submission.soilType != null && submission.soilType!.trim().isNotEmpty)
+        'soil_type': submission.soilType!.trim(),
+      if (submission.contour != null && submission.contour!.trim().isNotEmpty)
+        'contour': submission.contour!.trim(),
+      if (submission.accessibility != null &&
+          submission.accessibility!.trim().isNotEmpty)
+        'accessibility': submission.accessibility!.trim(),
+      'submit_type': ?submission.submitType,
     };
   }
 
-  List<ApiFile> _resolveSurveyFiles(
-    List<ApiFile> files,
-    List<String> filePaths,
-  ) {
-    if (files.isNotEmpty) {
-      return files.take(10).toList();
-    }
-    return filePaths
-        .where((p) => p.trim().isNotEmpty)
+  List<ApiFile> _resolveSurveyFiles(List<SurveyAttachment> files) {
+    return files
         .take(10)
-        .map((p) => ApiFile(field: 'documents[]', path: p))
+        .map(
+          (file) => ApiFile(
+            field: file.field,
+            path: file.path,
+            filename: file.filename,
+            bytes: file.bytes,
+          ),
+        )
         .toList();
   }
 
+  SurveyMutationResult _toDomainOutcome(EnqueueOutcome outcome) {
+    return SurveyMutationResult(
+      status: switch (outcome.status) {
+        EnqueueStatus.syncedImmediately =>
+          SurveyMutationStatus.syncedImmediately,
+        EnqueueStatus.queuedOffline => SurveyMutationStatus.queuedOffline,
+        EnqueueStatus.rejectedByServer => SurveyMutationStatus.rejectedByServer,
+      },
+      message: outcome.message,
+      isPayloadTooLarge: outcome.isPayloadTooLarge,
+    );
+  }
+
   /// Simpan/ajukan survei lokasi (otomatis masuk antrean offline jika tanpa internet).
-  Future<EnqueueOutcome> createSurvey({
-    required String label,
-    int? projectId,
-    String? newProjectName,
-    double? areaSize,
-    double? elevation,
-    String? soilType,
-    String? contour,
-    String? accessibility,
-    required String submitType, // 'draft' | 'pending'
-    List<String> filePaths = const [],
-    List<ApiFile> files = const [],
-  }) async {
+  @override
+  Future<SurveyMutationResult> createSurvey(SurveySubmission submission) async {
     if (!AppServices.isInitialized) {
-      return const EnqueueOutcome(
-        EnqueueStatus.rejectedByServer,
-        'Layanan aplikasi belum siap.',
+      return const SurveyMutationResult(
+        status: SurveyMutationStatus.rejectedByServer,
+        message: 'Layanan aplikasi belum siap.',
       );
     }
-    final payload = _buildSurveyPayload(
-      projectId: projectId,
-      newProjectName: newProjectName,
-      areaSize: areaSize,
-      elevation: elevation,
-      soilType: soilType,
-      contour: contour,
-      accessibility: accessibility,
-      submitType: submitType,
-    );
-    final resolvedFiles = _resolveSurveyFiles(files, filePaths);
-
-    return AppServices.instance.outbox.submitOrQueue(
-      kind: submitType == 'pending' ? 'survey.submit' : 'survey.draft',
-      label: label,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: submission.submitType == 'pending'
+          ? 'survey.submit'
+          : 'survey.draft',
+      label: submission.label,
       method: 'POST',
       path: '/site-surveys',
-      payload: payload,
-      files: resolvedFiles,
+      payload: _buildSurveyPayload(submission),
+      files: _resolveSurveyFiles(submission.attachments),
     );
+    return _toDomainOutcome(outcome);
   }
 
   /// Perbarui draf / survei yang dikembalikan untuk revisi (`PUT /site-surveys/{id}`).
-  Future<EnqueueOutcome> updateSurvey({
-    required int id,
-    required String label,
-    required int projectId,
-    double? areaSize,
-    double? elevation,
-    String? soilType,
-    String? contour,
-    String? accessibility,
-    List<String> filePaths = const [],
-    List<ApiFile> files = const [],
-  }) async {
+  @override
+  Future<SurveyMutationResult> updateSurvey(
+    int id,
+    SurveySubmission submission,
+  ) async {
     if (!AppServices.isInitialized) {
-      return const EnqueueOutcome(
-        EnqueueStatus.rejectedByServer,
-        'Layanan aplikasi belum siap.',
+      return const SurveyMutationResult(
+        status: SurveyMutationStatus.rejectedByServer,
+        message: 'Layanan aplikasi belum siap.',
       );
     }
-    final payload = _buildSurveyPayload(
-      projectId: projectId,
-      areaSize: areaSize,
-      elevation: elevation,
-      soilType: soilType,
-      contour: contour,
-      accessibility: accessibility,
-    );
-    final resolvedFiles = _resolveSurveyFiles(files, filePaths);
-
-    return AppServices.instance.outbox.submitOrQueue(
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
       kind: 'survey.update',
-      label: label,
+      label: submission.label,
       method: 'PUT',
       path: '/site-surveys/$id',
-      payload: payload,
-      files: resolvedFiles,
+      payload: _buildSurveyPayload(submission),
+      files: _resolveSurveyFiles(submission.attachments),
     );
+    return _toDomainOutcome(outcome);
   }
 
-  Future<EnqueueOutcome> submitDraft(int id, {String label = 'Ajukan Survei'}) async {
+  @override
+  Future<SurveyMutationResult> submitDraft(
+    int id, {
+    required String label,
+  }) async {
     if (!AppServices.isInitialized) {
-      return const EnqueueOutcome(
-        EnqueueStatus.rejectedByServer,
-        'Layanan aplikasi belum siap.',
+      return const SurveyMutationResult(
+        status: SurveyMutationStatus.rejectedByServer,
+        message: 'Layanan aplikasi belum siap.',
       );
     }
-    return AppServices.instance.outbox.submitOrQueue(
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
       kind: 'survey.submit_existing',
       label: label,
       method: 'POST',
       path: '/site-surveys/$id/submit',
     );
+    return _toDomainOutcome(outcome);
   }
 
+  @override
   Future<String> deleteSurvey(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.delete('/site-surveys/$id');
+    final res = await AppServices.instance.apiClient.delete(
+      '/site-surveys/$id',
+    );
     return res.message;
   }
 
+  @override
   Future<String> reviewSurvey({
     required int id,
     required String action, // 'start_review' | 'approve' | 'reject'

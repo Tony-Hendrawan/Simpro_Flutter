@@ -7,20 +7,23 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
-import '../../../../core/network/api_client.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
-import '../../../material_requests/data/models/material_request_model.dart';
+import '../../../material_requests/domain/entities/material_request_entity.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
-import '../../data/models/material_model.dart';
 import '../../data/repositories/materials_repository.dart';
+import '../../domain/entities/material_attachment.dart';
+import '../../domain/entities/material_entity.dart';
+import '../../domain/entities/material_transaction_entity.dart';
+import '../../domain/use_cases/get_materials_dashboard_use_case.dart';
+import '../../domain/use_cases/save_material_catalog_use_case.dart';
+import '../../domain/use_cases/return_material_leftover_use_case.dart';
+import '../../domain/use_cases/record_material_transaction_use_case.dart';
+import '../blocs/materials_bloc.dart';
 
 class MaterialsPage extends StatefulWidget {
-  const MaterialsPage({
-    super.key,
-    this.initialTabIndex = 0,
-  });
+  const MaterialsPage({super.key, this.initialTabIndex = 0});
 
   static const String routeName = '/materials';
   static const String projectItemsRouteName = '/material-projects';
@@ -37,10 +40,11 @@ class _MaterialsPageState extends State<MaterialsPage>
   final _repo = MaterialsRepository();
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
+  late final MaterialsBloc _bloc;
 
-  List<MaterialModel> _materials = const [];
-  List<MaterialRequestModel> _projectItems = const [];
-  List<MaterialTransactionModel> _transactions = const [];
+  List<MaterialEntity> _materials = const [];
+  List<MaterialRequestEntity> _projectItems = const [];
+  List<MaterialTransactionEntity> _transactions = const [];
   List<String> _knownUnits = const ['Sak', 'Kg', 'Batang', 'Pcs', 'M3'];
   Map<String, dynamic> _stats = const {};
 
@@ -57,6 +61,9 @@ class _MaterialsPageState extends State<MaterialsPage>
       vsync: this,
       initialIndex: widget.initialTabIndex.clamp(0, 2),
     );
+    _bloc = MaterialsBloc(
+      getDashboardUseCase: GetMaterialsDashboardUseCase(_repo),
+    );
     _loadAll();
   }
 
@@ -64,6 +71,7 @@ class _MaterialsPageState extends State<MaterialsPage>
   void dispose() {
     _tabCtrl.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
@@ -72,59 +80,29 @@ class _MaterialsPageState extends State<MaterialsPage>
       _loading = true;
       _error = null;
     });
-    try {
-      final catalogFuture = _repo
-          .fetchCatalog(
-            search: _searchCtrl.text,
-            stockStatus: _stockStatus,
-          )
-          .then<MaterialsCatalogResult?>((v) => v)
-          .catchError((Object _) => null);
-      final projFuture = _repo
-          .fetchProjectItems(search: _searchCtrl.text)
-          .then<List<MaterialRequestModel>?>((v) => v)
-          .catchError((Object _) => null);
-      final txFuture = _repo
-          .fetchTransactions()
-          .then<List<MaterialTransactionModel>?>((v) => v)
-          .catchError((Object _) => null);
-
-      final catalogRes = await catalogFuture;
-      final projItems = await projFuture;
-      final txItems = await txFuture;
-
-      if (!mounted) return;
-      if (catalogRes == null && projItems == null && txItems == null) {
-        // Picu ulang fetchCatalog agar pesan error asli tampil jelas.
-        await _repo.fetchCatalog(
-          search: _searchCtrl.text,
-          stockStatus: _stockStatus,
-        );
-      }
-      if (!mounted) return;
-      setState(() {
-        if (catalogRes != null) {
-          _materials = catalogRes.materials;
-          if (catalogRes.knownUnits.isNotEmpty) {
-            _knownUnits = catalogRes.knownUnits;
-          }
-          _stats = catalogRes.stats;
-          _fromCache = catalogRes.fromCache;
+    final result = await _bloc.load(
+      search: _searchCtrl.text,
+      stockStatus: _stockStatus,
+    );
+    if (!mounted) return;
+    setState(() {
+      final data = result.data;
+      if (data?.catalog != null) {
+        _materials = data!.catalog!.materials;
+        if (data.catalog!.knownUnits.isNotEmpty) {
+          _knownUnits = data.catalog!.knownUnits;
         }
-        if (projItems != null) _projectItems = projItems;
-        if (txItems != null) _transactions = txItems;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+        _stats = data.catalog!.stats;
+        _fromCache = data.catalog!.fromCache;
+      }
+      if (data?.projectItems != null) _projectItems = data!.projectItems!;
+      if (data?.transactions != null) _transactions = data!.transactions!;
+      _error = result.error;
+      _loading = result.loading;
+    });
   }
 
-  Future<void> _openCatalogForm([MaterialModel? existing]) async {
+  Future<void> _openCatalogForm([MaterialEntity? existing]) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -133,7 +111,7 @@ class _MaterialsPageState extends State<MaterialsPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _MaterialCatalogSheet(
-        repo: _repo,
+        saveCatalogUseCase: SaveMaterialCatalogUseCase(_repo),
         knownUnits: _knownUnits,
         decoBuilder: _deco,
         existing: existing,
@@ -160,7 +138,7 @@ class _MaterialsPageState extends State<MaterialsPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _StockMovementSheet(
-        repo: _repo,
+        recordTransactionUseCase: RecordMaterialTransactionUseCase(_repo),
         materials: _materials,
         projects: projects,
         decoBuilder: _deco,
@@ -169,17 +147,14 @@ class _MaterialsPageState extends State<MaterialsPage>
     if (ok == true && mounted) unawaited(_loadAll());
   }
 
-  Future<void> _returnLeftover(MaterialRequestModel item) async {
+  Future<void> _returnLeftover(MaterialRequestEntity item) async {
     final res = await showDialog<({int quantity, String notes})>(
       context: context,
-      builder: (_) => _ReturnLeftoverDialog(
-        item: item,
-        decoBuilder: _deco,
-      ),
+      builder: (_) => _ReturnLeftoverDialog(item: item, decoBuilder: _deco),
     );
     if (res == null || !mounted) return;
     try {
-      final msg = await _repo.returnProjectLeftover(
+      final msg = await ReturnMaterialLeftoverUseCase(_repo)(
         materialRequestId: item.id,
         quantity: res.quantity,
         notes: res.notes,
@@ -192,15 +167,19 @@ class _MaterialsPageState extends State<MaterialsPage>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.materialsCreate);
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.materialsCreate,
+    );
     final canEdit = AccessControl.canPermission(AppPermissions.materialsEdit);
 
     return Scaffold(
@@ -220,7 +199,10 @@ class _MaterialsPageState extends State<MaterialsPage>
         actions: [
           if (canCreate) ...[
             IconButton(
-              icon: const Icon(Icons.swap_vert_rounded, color: AppColors.primary),
+              icon: const Icon(
+                Icons.swap_vert_rounded,
+                color: AppColors.primary,
+              ),
               tooltip: 'Catat Mutasi Stok',
               onPressed: _openStockMovementSheet,
             ),
@@ -293,24 +275,31 @@ class _MaterialsPageState extends State<MaterialsPage>
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                ('', 'Semua (${_stats['total_items'] ?? _materials.length})'),
-                ('low', 'Menipis (${_stats['low_stock_count'] ?? 0})'),
-                ('out', 'Habis (${_stats['out_of_stock_count'] ?? 0})'),
-                ('safe', 'Aman'),
-              ].map((f) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(f.$2, style: const TextStyle(fontSize: 11.5)),
-                    selected: _stockStatus == f.$1,
-                    onSelected: (_) {
-                      setState(() => _stockStatus = f.$1);
-                      _loadAll();
-                    },
-                  ),
-                );
-              }).toList(),
+              children:
+                  [
+                    (
+                      '',
+                      'Semua (${_stats['total_items'] ?? _materials.length})',
+                    ),
+                    ('low', 'Menipis (${_stats['low_stock_count'] ?? 0})'),
+                    ('out', 'Habis (${_stats['out_of_stock_count'] ?? 0})'),
+                    ('safe', 'Aman'),
+                  ].map((f) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          f.$2,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: _stockStatus == f.$1,
+                        onSelected: (_) {
+                          setState(() => _stockStatus = f.$1);
+                          _loadAll();
+                        },
+                      ),
+                    );
+                  }).toList(),
             ),
           ),
           if (_fromCache)
@@ -432,7 +421,10 @@ class _MaterialsPageState extends State<MaterialsPage>
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () => _openCatalogForm(m),
-                          child: const Text('Edit', style: TextStyle(fontSize: 12)),
+                          child: const Text(
+                            'Edit',
+                            style: TextStyle(fontSize: 12),
+                          ),
                         ),
                       ),
                   ],
@@ -489,7 +481,8 @@ class _MaterialsPageState extends State<MaterialsPage>
                         color: AppColors.muted,
                       ),
                     ),
-                    if (canReturn && (item.remainingReturnableQty ?? 0) > 0) ...[
+                    if (canReturn &&
+                        (item.remainingReturnableQty ?? 0) > 0) ...[
                       const SizedBox(height: 8),
                       Align(
                         alignment: Alignment.centerRight,
@@ -627,13 +620,13 @@ class _MaterialsPageState extends State<MaterialsPage>
 }
 
 class _MaterialCatalogSheet extends StatefulWidget {
-  final MaterialsRepository repo;
+  final SaveMaterialCatalogUseCase saveCatalogUseCase;
   final List<String> knownUnits;
   final InputDecoration Function(String) decoBuilder;
-  final MaterialModel? existing;
+  final MaterialEntity? existing;
 
   const _MaterialCatalogSheet({
-    required this.repo,
+    required this.saveCatalogUseCase,
     required this.knownUnits,
     required this.decoBuilder,
     this.existing,
@@ -660,9 +653,13 @@ class _MaterialCatalogSheetState extends State<_MaterialCatalogSheet> {
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
     _unitCtrl = TextEditingController(
-      text: e?.unit ?? (widget.knownUnits.isNotEmpty ? widget.knownUnits.first : 'Pcs'),
+      text:
+          e?.unit ??
+          (widget.knownUnits.isNotEmpty ? widget.knownUnits.first : 'Pcs'),
     );
-    _stockCtrl = TextEditingController(text: e?.stock.toInt().toString() ?? '0');
+    _stockCtrl = TextEditingController(
+      text: e?.stock.toInt().toString() ?? '0',
+    );
     _minStockCtrl = TextEditingController(
       text: e?.minimumStock.toInt().toString() ?? '10',
     );
@@ -696,13 +693,14 @@ class _MaterialCatalogSheetState extends State<_MaterialCatalogSheet> {
       'minimum_stock': int.tryParse(_minStockCtrl.text.trim()) ?? 0,
       'price_per_unit': num.tryParse(_priceCtrl.text.trim()) ?? 0,
       if (_supCtrl.text.trim().isNotEmpty) 'supplier': _supCtrl.text.trim(),
-      if (_specCtrl.text.trim().isNotEmpty) 'specification': _specCtrl.text.trim(),
+      if (_specCtrl.text.trim().isNotEmpty)
+        'specification': _specCtrl.text.trim(),
     };
     try {
       if (existing == null) {
-        await widget.repo.createCatalog(payload);
+        await widget.saveCatalogUseCase.create(payload);
       } else {
-        await widget.repo.updateCatalog(existing.id, payload);
+        await widget.saveCatalogUseCase.update(existing.id, payload);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -710,7 +708,10 @@ class _MaterialCatalogSheetState extends State<_MaterialCatalogSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -754,8 +755,9 @@ class _MaterialCatalogSheetState extends State<_MaterialCatalogSheet> {
                     child: TextFormField(
                       controller: _unitCtrl,
                       decoration: widget.decoBuilder('Satuan (Sak/Batang/Kg)'),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Wajib diisi'
+                          : null,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -822,13 +824,13 @@ class _MaterialCatalogSheetState extends State<_MaterialCatalogSheet> {
 }
 
 class _StockMovementSheet extends StatefulWidget {
-  final MaterialsRepository repo;
-  final List<MaterialModel> materials;
+  final RecordMaterialTransactionUseCase recordTransactionUseCase;
+  final List<MaterialEntity> materials;
   final List<ProjectModel> projects;
   final InputDecoration Function(String) decoBuilder;
 
   const _StockMovementSheet({
-    required this.repo,
+    required this.recordTransactionUseCase,
     required this.materials,
     required this.projects,
     required this.decoBuilder,
@@ -848,7 +850,8 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
 
   late int _selectedMaterialId;
   String _txType = 'in';
-  int? _selectedProjectId; // Default null pada Barang Masuk agar tidak memicu Auto-Forward.
+  int?
+  _selectedProjectId; // Default null pada Barang Masuk agar tidak memicu Auto-Forward.
   XFile? _deliveryPhoto;
   bool _saving = false;
 
@@ -901,16 +904,15 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
 
     setState(() => _saving = true);
     try {
-      ApiFile? photoFile;
+      MaterialAttachment? photoFile;
       if (_deliveryPhoto != null) {
-        photoFile = ApiFile(
-          field: 'delivery_order_path',
+        photoFile = MaterialAttachment(
           path: _deliveryPhoto!.path,
           filename: _deliveryPhoto!.name,
           bytes: kIsWeb ? await _deliveryPhoto!.readAsBytes() : null,
         );
       }
-      await widget.repo.recordTransaction(
+      await widget.recordTransactionUseCase(
         materialId: _selectedMaterialId,
         type: _txType,
         quantity: qty,
@@ -925,7 +927,10 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -1044,8 +1049,9 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
                     child: TextFormField(
                       controller: _dateCtrl,
                       decoration: widget.decoBuilder('Tanggal (YYYY-MM-DD)'),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Wajib diisi'
+                          : null,
                     ),
                   ),
                 ],
@@ -1055,8 +1061,8 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
                 TextFormField(
                   controller: _supplierCtrl,
                   decoration: widget.decoBuilder('Nama Supplier (wajib)'),
-                  validator: (v) => (_txType == 'in' &&
-                          (v == null || v.trim().isEmpty))
+                  validator: (v) =>
+                      (_txType == 'in' && (v == null || v.trim().isEmpty))
                       ? 'Supplier wajib diisi untuk Barang Masuk'
                       : null,
                 ),
@@ -1132,13 +1138,10 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
 }
 
 class _ReturnLeftoverDialog extends StatefulWidget {
-  final MaterialRequestModel item;
+  final MaterialRequestEntity item;
   final InputDecoration Function(String) decoBuilder;
 
-  const _ReturnLeftoverDialog({
-    required this.item,
-    required this.decoBuilder,
-  });
+  const _ReturnLeftoverDialog({required this.item, required this.decoBuilder});
 
   @override
   State<_ReturnLeftoverDialog> createState() => _ReturnLeftoverDialogState();

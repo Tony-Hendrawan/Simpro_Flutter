@@ -7,7 +7,7 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
-import '../../data/models/progress_report_model.dart';
+import '../../domain/entities/progress_report_entity.dart';
 
 /// Latar belakang visual arsitektur & blueprint progres lapangan dengan GPU caching (`RepaintBoundary`).
 class ProgressRichBackdrop extends StatelessWidget {
@@ -246,10 +246,7 @@ class ProgressModernHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );
@@ -274,7 +271,7 @@ class ProgressModernHeader extends StatelessWidget {
 
 /// Kartu riwayat laporan progres bergaya minimalis & modern.
 class ProgressReportCardTile extends StatelessWidget {
-  final ProgressReportModel report;
+  final ProgressReportEntity report;
   final int index;
   final bool showProgressDelta;
 
@@ -467,13 +464,12 @@ Future<void> showPhotoPreviewDialog(
   required List<String> photos,
   required int initialIndex,
   required String title,
-}) =>
-    _ProgressPhotoPreviewDialog.show(
-      context,
-      photos: photos,
-      initialIndex: initialIndex,
-      projectName: title,
-    );
+}) => _ProgressPhotoPreviewDialog.show(
+  context,
+  photos: photos,
+  initialIndex: initialIndex,
+  projectName: title,
+);
 
 /// Pop-up pratinjau foto progres yang kompak (tidak menutupi seluruh layar) dengan fitur zoom in/out.
 class _ProgressPhotoPreviewDialog extends StatefulWidget {
@@ -565,9 +561,9 @@ class _ProgressPhotoPreviewDialogState
 
   void _syncScale() {
     final next = _transformCtrl.value.getMaxScaleOnAxis().clamp(
-          _minScale,
-          _maxScale,
-        );
+      _minScale,
+      _maxScale,
+    );
     if ((next - _currentScale).abs() > 0.01 && mounted) {
       setState(() => _currentScale = next);
     }
@@ -700,7 +696,9 @@ class _ProgressPhotoPreviewDialogState
                               _currentScale > 1.2 ? 1.0 : 2.2,
                             ),
                             child: InteractiveViewer(
-                              key: const Key('photo_preview_interactive_viewer'),
+                              key: const Key(
+                                'photo_preview_interactive_viewer',
+                              ),
                               transformationController: _transformCtrl,
                               minScale: _minScale,
                               maxScale: _maxScale,
@@ -711,7 +709,8 @@ class _ProgressPhotoPreviewDialogState
                                 child: AppServices.isInitialized
                                     ? AuthenticatedImage(
                                         url: widget.photos[_currentIndex],
-                                        mediaService: AppServices.instance.media,
+                                        mediaService:
+                                            AppServices.instance.media,
                                         fit: BoxFit.contain,
                                       )
                                     : const Icon(
@@ -742,7 +741,10 @@ class _ProgressPhotoPreviewDialogState
                           onPressed: _currentIndex > 0
                               ? () => _switchPhoto(-1)
                               : null,
-                          icon: const Icon(Icons.chevron_left_rounded, size: 22),
+                          icon: const Icon(
+                            Icons.chevron_left_rounded,
+                            size: 22,
+                          ),
                         ),
                         IconButton(
                           tooltip: 'Foto berikutnya',
@@ -750,7 +752,10 @@ class _ProgressPhotoPreviewDialogState
                           onPressed: _currentIndex < widget.photos.length - 1
                               ? () => _switchPhoto(1)
                               : null,
-                          icon: const Icon(Icons.chevron_right_rounded, size: 22),
+                          icon: const Icon(
+                            Icons.chevron_right_rounded,
+                            size: 22,
+                          ),
                         ),
                       ],
                     )

@@ -1,22 +1,22 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../data_sources/clients_local_data_source.dart';
+import '../data_sources/clients_remote_data_source.dart';
 import '../models/client_model.dart';
+import '../../domain/entities/clients_fetch_result.dart';
+import '../../domain/repositories/clients_repository_contract.dart';
 
-class ClientsFetchResult {
-  final List<ClientModel> clients;
-  final List<String> availableCategories;
-  final bool fromCache;
+class ClientsRepository implements ClientsRepositoryContract {
+  final ClientsRemoteDataSource _remoteDataSource;
+  final ClientsLocalDataSource _localDataSource;
 
-  const ClientsFetchResult({
-    required this.clients,
-    this.availableCategories = const ['Klien', 'Vendor', 'Subkontraktor'],
-    this.fromCache = false,
-  });
-}
+  ClientsRepository({
+    ClientsRemoteDataSource remoteDataSource = const ClientsRemoteDataSource(),
+    ClientsLocalDataSource localDataSource = const ClientsLocalDataSource(),
+  }) : _remoteDataSource = remoteDataSource,
+       _localDataSource = localDataSource;
 
-class ClientsRepository {
-  static const _cacheKey = 'clients.list.all';
-
+  @override
   Future<ClientsFetchResult> fetchClients({
     String search = '',
     String category = '',
@@ -24,22 +24,18 @@ class ClientsRepository {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final services = AppServices.instance;
     final filtered = search.trim().isNotEmpty || category.trim().isNotEmpty;
     try {
-      final res = await services.apiClient.get(
-        '/clients',
-        query: {
-          if (search.trim().isNotEmpty) 'search': search.trim(),
-          if (category.trim().isNotEmpty) 'category': category.trim(),
-          'per_page': 50,
-        },
+      final res = await _remoteDataSource.fetchClients(
+        search: search,
+        category: category,
       );
       final list = res.dataList
           .whereType<Map>()
           .map((e) => ClientModel.fromJson(Map<String, dynamic>.from(e)))
           .toList();
-      final rawCats = (res.meta?['available_categories'] as List?)
+      final rawCats =
+          (res.meta?['available_categories'] as List?)
               ?.map((e) => '$e'.trim())
               .where((e) => e.isNotEmpty)
               .toList() ??
@@ -48,7 +44,7 @@ class ClientsRepository {
           ? rawCats
           : const ['Klien', 'Vendor', 'Subkontraktor'];
       if (!filtered) {
-        await services.db.writeCache(_cacheKey, {
+        await _localDataSource.cacheClients({
           'items': res.dataList,
           'categories': cats,
         });
@@ -56,7 +52,7 @@ class ClientsRepository {
       return ClientsFetchResult(clients: list, availableCategories: cats);
     } on ApiException catch (e) {
       if (e.isRetryable) {
-        final cached = await services.db.readCacheMap(_cacheKey);
+        final cached = await _localDataSource.readCachedClients();
         if (cached != null) {
           var items = (cached['items'] as List? ?? const [])
               .whereType<Map>()
@@ -64,7 +60,9 @@ class ClientsRepository {
               .toList();
           if (category.trim().isNotEmpty) {
             items = items
-                .where((c) => c.category.toLowerCase() == category.toLowerCase())
+                .where(
+                  (c) => c.category.toLowerCase() == category.toLowerCase(),
+                )
                 .toList();
           }
           if (search.trim().isNotEmpty) {
@@ -83,8 +81,9 @@ class ClientsRepository {
               .toList();
           return ClientsFetchResult(
             clients: items,
-            availableCategories:
-                cats.isNotEmpty ? cats : const ['Klien', 'Vendor', 'Subkontraktor'],
+            availableCategories: cats.isNotEmpty
+                ? cats
+                : const ['Klien', 'Vendor', 'Subkontraktor'],
             fromCache: true,
           );
         }

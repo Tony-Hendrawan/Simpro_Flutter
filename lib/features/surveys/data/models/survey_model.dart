@@ -40,7 +40,9 @@ class SurveyModel extends SurveyEntity {
       userId: (json['user_id'] as num?)?.toInt(),
       projectId: (json['project_id'] as num?)?.toInt(),
       projectCode: project?['project_code']?.toString() ?? '',
-      projectName: project?['name']?.toString() ?? 'Proyek #${json['project_id'] ?? '-'}',
+      projectName:
+          project?['name']?.toString() ??
+          'Proyek #${json['project_id'] ?? '-'}',
       projectLocation: project?['location']?.toString() ?? '',
       surveyorName: surveyor?['name']?.toString() ?? '-',
       surveyDate: AppFormatters.dateShort(json['created_at']?.toString()),

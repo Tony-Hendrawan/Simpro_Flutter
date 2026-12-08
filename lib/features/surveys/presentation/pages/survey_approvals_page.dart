@@ -1,13 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
-import '../../data/models/survey_model.dart';
 import '../../data/repositories/surveys_repository.dart';
 import '../../domain/entities/survey_entity.dart';
+import '../../domain/use_cases/fetch_survey_detail_use_case.dart';
+import '../../domain/use_cases/get_surveys_use_case.dart';
+import '../../domain/use_cases/review_survey_use_case.dart';
+import '../blocs/surveys_bloc.dart';
+import '../blocs/surveys_state.dart';
 import '../widgets/survey_modern_widgets.dart';
 
 class SurveyApprovalsPage extends StatefulWidget {
@@ -22,46 +27,32 @@ class SurveyApprovalsPage extends StatefulWidget {
 class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
   final _repo = SurveysRepository();
   final _searchCtrl = TextEditingController();
-  List<SurveyModel> _surveys = const [];
+  late final _fetchSurveyDetail = FetchSurveyDetailUseCase(_repo);
+  late final _reviewSurvey = ReviewSurveyUseCase(_repo);
+  late final SurveysBloc _bloc;
   String _selectedStatus = 'pending';
-  bool _loading = true;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
+    _bloc = SurveysBloc(GetSurveysUseCase(_repo));
     _load();
   }
 
   @override
   void dispose() {
+    _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await _repo.fetchSurveys(
-        status: _selectedStatus,
-        search: _searchCtrl.text,
-        approvalsMode: true,
-      );
-      if (!mounted) return;
-      setState(() {
-        _surveys = res.surveys;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+    await _bloc.load(
+      status: _selectedStatus,
+      search: _searchCtrl.text,
+      approvalsMode: true,
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _downloadAttachment(SurveyDocumentItem doc) async {
@@ -95,7 +86,7 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
     }
   }
 
-  Future<void> _review(SurveyModel s, String action) async {
+  Future<void> _review(SurveyEntity s, String action) async {
     String? notes;
     if (action == 'reject') {
       notes = await showDialog<String>(
@@ -106,7 +97,7 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
     }
 
     try {
-      final msg = await _repo.reviewSurvey(
+      final msg = await _reviewSurvey(
         id: s.id,
         action: action,
         reviewerNotes: notes,
@@ -203,20 +194,29 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
   }
 
   Widget _buildBody() {
-    if (_loading && _surveys.isEmpty) {
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<SurveysBloc, SurveysState>(
+        builder: (context, state) => _buildBodyForState(state),
+      ),
+    );
+  }
+
+  Widget _buildBodyForState(SurveysState state) {
+    if (state.loading && state.surveys.isEmpty) {
       return const AppLoadingSkeleton(
         key: ValueKey('approvals_skeleton'),
         itemCount: 3,
       );
     }
-    if (_error != null && _surveys.isEmpty) {
+    if (state.error != null && state.surveys.isEmpty) {
       return AppErrorCard(
         key: const ValueKey('approvals_error'),
-        message: _error!,
+        message: state.error!,
         onRetry: _load,
       );
     }
-    if (_surveys.isEmpty) {
+    if (state.surveys.isEmpty) {
       return Container(
         key: const ValueKey('approvals_empty'),
         padding: const EdgeInsets.all(24),
@@ -234,20 +234,21 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
       );
     }
     return Column(
-      key: ValueKey('approvals_list_${_surveys.length}_$_selectedStatus'),
+      key: ValueKey('approvals_list_${state.surveys.length}_$_selectedStatus'),
       children: [
-        for (var i = 0; i < _surveys.length; i++)
-          ProgressRevealItem(index: i, child: _buildCard(_surveys[i])),
+        for (var i = 0; i < state.surveys.length; i++)
+          ProgressRevealItem(index: i, child: _buildCard(state.surveys[i])),
       ],
     );
   }
 
   /// Kartu validasi: garis aksen status, avatar surveyor, spesifikasi fisik lahan (Luas/Elevasi/Tanah/Kontur), dan aksi tinjau.
-  Widget _buildCard(SurveyModel s) {
+  Widget _buildCard(SurveyEntity s) {
     final canReview = s.status == 'pending' || s.status == 'review';
     final accent = surveyStatusColor(s.status);
-    final initial =
-        s.surveyorName.trim().isEmpty ? '?' : s.surveyorName.trim()[0].toUpperCase();
+    final initial = s.surveyorName.trim().isEmpty
+        ? '?'
+        : s.surveyorName.trim()[0].toUpperCase();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -271,7 +272,7 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                 onTap: () => showSurveyDetailSheet(
                   context,
                   survey: s,
-                  repo: _repo,
+                  fetchSurveyDetail: _fetchSurveyDetail,
                   onOpenDocument: _downloadAttachment,
                 ),
                 child: Padding(
@@ -279,163 +280,167 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          initial,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: accent,
+                      Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              initial,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.projectName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${s.surveyorName} · ${s.surveyDate}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SurveyStatusBadge(status: s.status),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SurveyLandSpecsBox(survey: s),
+                      if ((s.accessibility ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Keterangan: ${s.accessibility}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      ],
+                      if (s.notes.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Catatan revisi: ${s.notes}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ],
+                      if (s.documents.isNotEmpty &&
+                          AppServices.isInitialized) ...[
+                        const SizedBox(height: 10),
+                        SurveyDocumentsStrip(
+                          survey: s,
+                          onOpenDocument: _downloadAttachment,
+                        ),
+                      ],
+                      if (canReview) ...[
+                        const SizedBox(height: 12),
+                        const Divider(height: 1, color: Color(0xFFE3ECF8)),
+                        const SizedBox(height: 10),
+                        Row(
                           children: [
-                            Text(
-                              s.projectName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
+                            ProgressTapScale(
+                              child: TextButton.icon(
+                                onPressed: () => _review(s, 'reject'),
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                label: const Text(
+                                  'Tolak',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.danger,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${s.surveyorName} · ${s.surveyDate}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppColors.muted,
+                            const Spacer(),
+                            if (s.status == 'pending')
+                              ProgressTapScale(
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _review(s, 'start_review'),
+                                  icon: const Icon(
+                                    Icons.fact_check_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text(
+                                    'Mulai Tinjau',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF1E3A8A),
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                            if (s.status == 'review')
+                              ProgressTapScale(
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _review(s, 'approve'),
+                                  icon: const Icon(
+                                    Icons.verified_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text(
+                                    'Terima',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.success,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      SurveyStatusBadge(status: s.status),
+                      ],
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  SurveyLandSpecsBox(survey: s),
-                  if ((s.accessibility ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Keterangan: ${s.accessibility}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                  if (s.notes.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Catatan revisi: ${s.notes}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.danger,
-                      ),
-                    ),
-                  ],
-                  if (s.documents.isNotEmpty && AppServices.isInitialized) ...[
-                    const SizedBox(height: 10),
-                    SurveyDocumentsStrip(
-                      survey: s,
-                      onOpenDocument: _downloadAttachment,
-                    ),
-                  ],
-                  if (canReview) ...[
-                    const SizedBox(height: 12),
-                    const Divider(height: 1, color: Color(0xFFE3ECF8)),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        ProgressTapScale(
-                          child: TextButton.icon(
-                            onPressed: () => _review(s, 'reject'),
-                            icon: const Icon(Icons.close_rounded, size: 16),
-                            label: const Text(
-                              'Tolak',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.danger,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
-                        if (s.status == 'pending')
-                          ProgressTapScale(
-                            child: ElevatedButton.icon(
-                              onPressed: () => _review(s, 'start_review'),
-                              icon: const Icon(
-                                Icons.fact_check_outlined,
-                                size: 16,
-                              ),
-                              label: const Text(
-                                'Mulai Tinjau',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF1E3A8A),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (s.status == 'review')
-                          ProgressTapScale(
-                            child: ElevatedButton.icon(
-                              onPressed: () => _review(s, 'approve'),
-                              icon: const Icon(Icons.verified_rounded, size: 16),
-                              label: const Text(
-                                'Terima',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.success,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-            ),
             ),
             Positioned(
               left: 0,
@@ -452,37 +457,38 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
 
   /// Header identik halaman Survei Lokasi + ringkasan jumlah survei per status.
   Widget _buildHero() {
-    int count(String st) => _surveys.where((s) => s.status == st).length;
+    int count(String st) =>
+        _bloc.state.surveys.where((s) => s.status == st).length;
     Widget stat(String label, int value, Color color) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
             ),
-            child: Column(
-              children: [
-                Text(
-                  '$value',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: AppColors.muted,
+              ),
             ),
-          ),
-        );
+          ],
+        ),
+      ),
+    );
 
     return Column(
       children: [
@@ -527,7 +533,11 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                 children: [
                   stat('Menunggu', count('pending'), AppColors.warning),
                   const SizedBox(width: 6),
-                  stat('Sedang Ditinjau', count('review'), const Color(0xFF1D4ED8)),
+                  stat(
+                    'Sedang Ditinjau',
+                    count('review'),
+                    const Color(0xFF1D4ED8),
+                  ),
                   const SizedBox(width: 6),
                   stat('Diterima', count('approved'), AppColors.success),
                   const SizedBox(width: 6),

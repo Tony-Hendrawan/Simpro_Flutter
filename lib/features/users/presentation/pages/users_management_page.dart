@@ -4,8 +4,16 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
-import '../../data/models/user_account_model.dart';
 import '../../data/repositories/users_repository.dart';
+import '../../domain/entities/user_account_entity.dart';
+import '../../domain/entities/user_permission_config.dart';
+import '../../domain/use_cases/get_roles_use_case.dart';
+import '../../domain/use_cases/get_user_permissions_use_case.dart';
+import '../../domain/use_cases/get_users_use_case.dart';
+import '../../domain/use_cases/save_role_use_case.dart';
+import '../../domain/use_cases/save_user_permissions_use_case.dart';
+import '../../domain/use_cases/save_user_use_case.dart';
+import '../blocs/users_bloc.dart';
 
 class UsersManagementPage extends StatefulWidget {
   const UsersManagementPage({super.key});
@@ -21,8 +29,9 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   TabController? _tabCtrl;
   final _repo = UsersRepository();
   final _searchCtrl = TextEditingController();
+  late final UsersBloc _bloc;
 
-  List<UserAccountModel> _users = const [];
+  List<UserAccountEntity> _users = const [];
   Map<String, String> _roleLabels = const {};
   List<String> _availableRoles = const [];
   List<Map<String, dynamic>> _rolesList = const [];
@@ -39,6 +48,10 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     if (_isOwner) {
       _tabCtrl = TabController(length: 2, vsync: this);
     }
+    _bloc = UsersBloc(
+      getUsersUseCase: GetUsersUseCase(_repo),
+      getRolesUseCase: GetRolesUseCase(_repo),
+    );
     _load();
   }
 
@@ -46,58 +59,30 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   void dispose() {
     _tabCtrl?.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _rolesError = null;
-    });
-    UsersFetchResult? usersRes;
-    String? usersError;
-    List<Map<String, dynamic>>? roles;
-    List<String>? allPerms;
-    String? rolesError;
-
-    try {
-      usersRes = await _repo.fetchUsers(search: _searchCtrl.text);
-    } catch (e) {
-      usersError = e.toString();
-    }
-
-    if (_isOwner) {
-      try {
-        final rolesData = await _repo.fetchRoles();
-        roles = (rolesData['roles'] as List? ?? const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        allPerms = (rolesData['all_permissions'] as List? ?? const [])
-            .map((e) => '$e')
-            .toList();
-      } catch (e) {
-        rolesError = e.toString();
-      }
-    }
-
+    setState(() => _loading = true);
+    final result = await _bloc.load(
+      isOwner: _isOwner,
+      search: _searchCtrl.text,
+    );
     if (!mounted) return;
     setState(() {
-      if (usersRes != null) {
-        _users = usersRes.users;
-        _roleLabels = usersRes.roleLabels;
-        _availableRoles = usersRes.availableRoles;
-      }
-      _error = usersError;
-      if (roles != null) _rolesList = roles;
-      if (allPerms != null) _allPermissions = allPerms;
-      _rolesError = rolesError;
-      _loading = false;
+      _users = result.usersResult.users;
+      _roleLabels = result.usersResult.roleLabels;
+      _availableRoles = result.usersResult.availableRoles;
+      _rolesList = result.roles;
+      _allPermissions = result.allPermissions;
+      _error = result.error;
+      _rolesError = result.rolesError;
+      _loading = result.loading;
     });
   }
 
-  Future<void> _openUserForm([UserAccountModel? existing]) async {
+  Future<void> _openUserForm([UserAccountEntity? existing]) async {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -106,7 +91,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _UserFormSheet(
-        repo: _repo,
+        saveUserUseCase: SaveUserUseCase(_repo),
         existing: existing,
         availableRoles: _availableRoles,
         roleLabels: _roleLabels,
@@ -116,14 +101,17 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     if (ok == true && mounted) unawaited(_load());
   }
 
-  Future<void> _openPermissionsModal(UserAccountModel user) async {
+  Future<void> _openPermissionsModal(UserAccountEntity user) async {
     UserPermissionConfigData cfg;
     try {
-      cfg = await _repo.fetchUserPermissions(user.id);
+      cfg = await GetUserPermissionsUseCase(_repo)(user.id);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
       return;
     }
@@ -137,17 +125,14 @@ class _UsersManagementPageState extends State<UsersManagementPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _UserPermissionsSheet(
-        repo: _repo,
+        savePermissionsUseCase: SaveUserPermissionsUseCase(_repo),
         userId: user.id,
         config: cfg,
       ),
     );
     if (savedMsg != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(savedMsg),
-          backgroundColor: AppColors.success,
-        ),
+        SnackBar(content: Text(savedMsg), backgroundColor: AppColors.success),
       );
       unawaited(_load());
     }
@@ -162,7 +147,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _RoleFormSheet(
-        repo: _repo,
+        saveRoleUseCase: SaveRoleUseCase(_repo),
         role: role,
         allPermissions: _allPermissions,
         decorationBuilder: _deco,
@@ -193,15 +178,19 @@ class _UsersManagementPageState extends State<UsersManagementPage>
         actions: [
           if (canCreate)
             IconButton(
-              icon: const Icon(Icons.person_add_alt_1_outlined,
-                  color: AppColors.primary),
+              icon: const Icon(
+                Icons.person_add_alt_1_outlined,
+                color: AppColors.primary,
+              ),
               tooltip: 'Tambah Pengguna',
               onPressed: () => _openUserForm(),
             ),
           if (_isOwner)
             IconButton(
-              icon: const Icon(Icons.add_moderator_outlined,
-                  color: AppColors.primary),
+              icon: const Icon(
+                Icons.add_moderator_outlined,
+                color: AppColors.primary,
+              ),
               tooltip: 'Tambah Role',
               onPressed: () => _openRoleForm(),
             ),
@@ -229,10 +218,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
             child: _isOwner && _tabCtrl != null
                 ? TabBarView(
                     controller: _tabCtrl,
-                    children: [
-                      _buildUsersList(canEdit),
-                      _buildRolesList(),
-                    ],
+                    children: [_buildUsersList(canEdit), _buildRolesList()],
                   )
                 : _buildUsersList(canEdit),
           ),
@@ -483,14 +469,14 @@ class _UsersManagementPageState extends State<UsersManagementPage>
 }
 
 class _UserFormSheet extends StatefulWidget {
-  final UsersRepository repo;
-  final UserAccountModel? existing;
+  final SaveUserUseCase saveUserUseCase;
+  final UserAccountEntity? existing;
   final List<String> availableRoles;
   final Map<String, String> roleLabels;
   final InputDecoration Function(String label) decorationBuilder;
 
   const _UserFormSheet({
-    required this.repo,
+    required this.saveUserUseCase,
     required this.existing,
     required this.availableRoles,
     required this.roleLabels,
@@ -523,7 +509,7 @@ class _UserFormSheetState extends State<_UserFormSheet> {
     _passCtrl = TextEditingController();
     _selectedRole =
         safeDropdownValue<String>(widget.existing?.role, _roles) ??
-            _roles.first;
+        _roles.first;
   }
 
   @override
@@ -545,9 +531,9 @@ class _UserFormSheetState extends State<_UserFormSheet> {
     };
     try {
       if (widget.existing == null) {
-        await widget.repo.createUser(payload);
+        await widget.saveUserUseCase.create(payload);
       } else {
-        await widget.repo.updateUser(widget.existing!.id, payload);
+        await widget.saveUserUseCase.update(widget.existing!.id, payload);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -555,7 +541,10 @@ class _UserFormSheetState extends State<_UserFormSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -665,12 +654,12 @@ class _UserFormSheetState extends State<_UserFormSheet> {
 }
 
 class _UserPermissionsSheet extends StatefulWidget {
-  final UsersRepository repo;
+  final SaveUserPermissionsUseCase savePermissionsUseCase;
   final int userId;
   final UserPermissionConfigData config;
 
   const _UserPermissionsSheet({
-    required this.repo,
+    required this.savePermissionsUseCase,
     required this.userId,
     required this.config,
   });
@@ -700,7 +689,7 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
         .map((e) => e.key)
         .toList();
     try {
-      final msg = await widget.repo.saveUserPermissions(
+      final msg = await widget.savePermissionsUseCase(
         id: widget.userId,
         permissions: _selectedPerms.toList(),
         visibleDashboardWidgets: visibleWidgets,
@@ -711,7 +700,10 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -790,13 +782,20 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                     (w) => SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(w.label, style: const TextStyle(fontSize: 12.5)),
+                      title: Text(
+                        w.label,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
                       subtitle: Text(
                         w.description,
-                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
                       ),
                       value: _widgetVisible[w.key] ?? true,
-                      onChanged: (v) => setState(() => _widgetVisible[w.key] = v),
+                      onChanged: (v) =>
+                          setState(() => _widgetVisible[w.key] = v),
                     ),
                   ),
                   const Divider(height: 24),
@@ -825,7 +824,10 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                           (perm) => CheckboxListTile(
                             dense: true,
                             controlAffinity: ListTileControlAffinity.leading,
-                            title: Text(perm, style: const TextStyle(fontSize: 12)),
+                            title: Text(
+                              perm,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                             value: _selectedPerms.contains(perm),
                             onChanged: (checked) {
                               setState(() {
@@ -851,13 +853,13 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
 }
 
 class _RoleFormSheet extends StatefulWidget {
-  final UsersRepository repo;
+  final SaveRoleUseCase saveRoleUseCase;
   final Map<String, dynamic>? role;
   final List<String> allPermissions;
   final InputDecoration Function(String label) decorationBuilder;
 
   const _RoleFormSheet({
-    required this.repo,
+    required this.saveRoleUseCase,
     required this.role,
     required this.allPermissions,
     required this.decorationBuilder,
@@ -897,7 +899,7 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _saving = true);
     try {
-      await widget.repo.saveRole(
+      await widget.saveRoleUseCase(
         id: (widget.role?['id'] as num?)?.toInt(),
         name: _nameCtrl.text.trim().toLowerCase(),
         permissions: _perms.toList(),
@@ -908,7 +910,10 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -963,7 +968,9 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
                     enabled: !_isProtectedSystemRole,
                     readOnly: _isProtectedSystemRole,
                     decoration: widget
-                        .decorationBuilder('Nama Role (huruf kecil, tanpa spasi)')
+                        .decorationBuilder(
+                          'Nama Role (huruf kecil, tanpa spasi)',
+                        )
                         .copyWith(
                           helperText: _isProtectedSystemRole
                               ? 'Nama role sistem tidak dapat diubah.'
