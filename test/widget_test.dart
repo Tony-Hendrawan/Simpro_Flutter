@@ -200,7 +200,7 @@ void main() {
   testWidgets('Auth page shows Welcome intro then transitions smoothly to Login form', (
     WidgetTester tester,
   ) async {
-    expect(AppConfig.baseUrl, 'http://127.0.0.1:8000/api/v1');
+    expect(AppConfig.baseUrl, 'https://simpro.arthamasgraha.tech/api/v1');
 
     await tester.pumpWidget(const SimproApp());
     await tester.pump(const Duration(milliseconds: 500));
