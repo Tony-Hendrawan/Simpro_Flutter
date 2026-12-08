@@ -9,6 +9,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/pdf_preview_page.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/documents_repository.dart';
@@ -181,15 +182,24 @@ class _DocumentsPageState extends State<DocumentsPage>
       return;
     }
     try {
+      final ext = _inferExtension(doc);
       final safeName = sanitizeDownloadFilename(
         doc.name,
-        fallbackExtension: _inferExtension(doc),
+        fallbackExtension: ext,
       );
       final savedLocation = await AppServices.instance.media.downloadToFile(
         url,
         filename: safeName,
       );
       if (!mounted) return;
+      if (ext == 'pdf' && !kIsWeb) {
+        await PdfPreviewPage.openFile(
+          context,
+          filePath: savedLocation,
+          title: doc.name,
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Tersimpan: $savedLocation'),
