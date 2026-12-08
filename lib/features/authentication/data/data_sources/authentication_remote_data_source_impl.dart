@@ -13,7 +13,7 @@ class AuthenticationRemoteDataSourceImpl
   Future<AuthenticationModel> loginWithUsernamePassword({
     required String username,
     required String password,
-    String deviceName = 'flutter_android',
+    String deviceName = 'Aplikasi Mobile',
   }) async {
     final res = await apiClient.post(
       '/auth/login',
