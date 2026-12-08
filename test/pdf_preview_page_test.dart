@@ -20,4 +20,22 @@ void main() {
     expect(find.text('Berkas PDF belum ditemukan di perangkat.'), findsOneWidget);
     expect(find.byIcon(Icons.zoom_in_rounded), findsNothing);
   });
+
+  testWidgets('ViewDocumentButton displays Lihat label with eye icon', (
+    WidgetTester tester,
+  ) async {
+    var tapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ViewDocumentButton(onPressed: () => tapped = true),
+        ),
+      ),
+    );
+
+    expect(find.text('Lihat'), findsOneWidget);
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+    await tester.tap(find.text('Lihat'));
+    expect(tapped, isTrue);
+  });
 }
