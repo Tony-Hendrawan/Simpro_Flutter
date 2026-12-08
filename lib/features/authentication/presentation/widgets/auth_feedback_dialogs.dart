@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../domain/entities/auth_error.dart';
 import '../../domain/entities/authentication.dart';
@@ -367,8 +366,6 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
   @override
   Widget build(BuildContext context) {
     final style = _visualStyle();
-    final canOpenServer =
-        widget.error.canAdjustServer && AppServices.isInitialized;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
@@ -482,31 +479,6 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
           const SizedBox(height: 18),
           Row(
             children: [
-              if (canOpenServer) ...[
-                Expanded(
-                  child: SizedBox(
-                    height: 44,
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.ink,
-                        side: const BorderSide(color: AppColors.border),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Atur Server',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
               Expanded(
                 child: SizedBox(
                   height: 44,
