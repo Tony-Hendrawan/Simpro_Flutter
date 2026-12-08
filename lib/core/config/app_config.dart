@@ -3,15 +3,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Konfigurasi aplikasi & **Base URL API** yang dinamis.
 ///
 /// Prioritas URL (tertinggi -> terendah):
-/// 1. URL override yang disimpan pengguna dari layar Login / Profil ("Pengaturan Server").
-/// 2. Build-time `--dart-define=API_BASE_URL=https://domainbaru.com/api/v1` saat build Play Store.
-/// 3. Default lokal development (`http://127.0.0.1:8000/api/v1`).
+/// 1. Build-time `--dart-define=API_BASE_URL=...` (opsional jika ingin override).
+/// 2. Default production (`https://simpro.arthamasgraha.tech/api/v1`).
 class AppConfig {
   AppConfig._();
 
   static const String _prefsKey = 'simpro_api_base_url_override';
 
-  static const String localDefaultUrl = 'http://127.0.0.1:8000/api/v1';
+  static const String localDefaultUrl = 'https://simpro.arthamasgraha.tech/api/v1';
 
   static const String defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -30,17 +29,31 @@ class AppConfig {
   /// `true` bila user mengganti URL manual di dalam aplikasi.
   static bool get hasOverride => _hasOverride;
 
-  /// Muat override dari SharedPreferences. Panggil sekali sebelum [runApp].
+  /// Muat konfigurasi Base URL. Jika `API_BASE_URL` diset saat build (`--dart-define`),
+  /// bersihkan override lokal lama agar aplikasi selalu memakai server target build.
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    if (defaultBaseUrl.trim().isNotEmpty) {
+      await prefs.remove(_prefsKey);
+      _baseUrl = _normalizeOrDefault(defaultBaseUrl);
+      _hasOverride = false;
+      return;
+    }
     final saved = prefs.getString(_prefsKey);
     if (saved != null && saved.trim().isNotEmpty) {
-      try {
-        _baseUrl = normalize(saved);
-        _hasOverride = true;
-        return;
-      } on FormatException {
+      final lower = saved.toLowerCase();
+      if (lower.contains('127.0.0.1') ||
+          lower.contains('10.0.2.2') ||
+          lower.contains('localhost')) {
         await prefs.remove(_prefsKey);
+      } else {
+        try {
+          _baseUrl = normalize(saved);
+          _hasOverride = true;
+          return;
+        } on FormatException {
+          await prefs.remove(_prefsKey);
+        }
       }
     }
     _baseUrl = _normalizeOrDefault(resolvedDefaultUrl);
