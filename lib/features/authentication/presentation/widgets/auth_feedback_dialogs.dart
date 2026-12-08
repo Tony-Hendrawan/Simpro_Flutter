@@ -25,11 +25,17 @@ class AuthFeedbackDialogs {
   static Future<bool?> showFailure(
     BuildContext context, {
     required AuthError error,
+    int? remainingAttempts,
+    Duration? lockDuration,
   }) {
     return _showModal<bool>(
       context: context,
       barrierDismissible: true,
-      child: _AuthFailurePopup(error: error),
+      child: _AuthFailurePopup(
+        error: error,
+        remainingAttempts: remainingAttempts,
+        lockDuration: lockDuration,
+      ),
     );
   }
 
@@ -43,14 +49,14 @@ class AuthFeedbackDialogs {
       barrierDismissible: barrierDismissible,
       barrierLabel: 'AuthFeedback',
       barrierColor: const Color(0x88091020),
-      transitionDuration: const Duration(milliseconds: 300),
+      transitionDuration: const Duration(milliseconds: 280),
       pageBuilder: (dialogCtx, _, _) {
         return SafeArea(
           child: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
+                constraints: const BoxConstraints(maxWidth: 340),
                 child: Material(
                   color: Colors.transparent,
                   child: child,
@@ -61,11 +67,14 @@ class AuthFeedbackDialogs {
         );
       },
       transitionBuilder: (ctx, animation, _, dialogChild) {
-        final scale = Tween<double>(begin: 0.86, end: 1.0).animate(
-          CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
         );
+        final scale = Tween<double>(begin: 0.90, end: 1.0).animate(curved);
         return FadeTransition(
-          opacity: animation,
+          opacity: curved,
           child: ScaleTransition(scale: scale, child: dialogChild),
         );
       },
@@ -85,7 +94,8 @@ class _AuthSuccessPopup extends StatefulWidget {
 class _AuthSuccessPopupState extends State<_AuthSuccessPopup>
     with SingleTickerProviderStateMixin {
   late final AnimationController _checkCtrl;
-  Timer? _autoCloseTimer;
+  Timer? _countdownTimer;
+  int _secondsLeft = 3;
   bool _closed = false;
 
   @override
@@ -93,25 +103,33 @@ class _AuthSuccessPopupState extends State<_AuthSuccessPopup>
     super.initState();
     _checkCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 620),
+      duration: const Duration(milliseconds: 520),
     )..forward();
 
-    _autoCloseTimer = Timer(
-      const Duration(milliseconds: 1450),
-      _closePopup,
-    );
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_secondsLeft <= 1) {
+        timer.cancel();
+        _closePopup();
+      } else {
+        setState(() => _secondsLeft -= 1);
+      }
+    });
   }
 
   void _closePopup() {
     if (_closed || !mounted) return;
     _closed = true;
-    _autoCloseTimer?.cancel();
+    _countdownTimer?.cancel();
     Navigator.of(context).pop();
   }
 
   @override
   void dispose() {
-    _autoCloseTimer?.cancel();
+    _countdownTimer?.cancel();
     _checkCtrl.dispose();
     super.dispose();
   }
@@ -119,16 +137,16 @@ class _AuthSuccessPopupState extends State<_AuthSuccessPopup>
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: const Color(0xFFD1FAE5)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x28059669),
-            blurRadius: 32,
-            offset: Offset(0, 14),
+            color: Color(0x1E059669),
+            blurRadius: 24,
+            offset: Offset(0, 10),
           ),
         ],
       ),
@@ -143,18 +161,11 @@ class _AuthSuccessPopupState extends State<_AuthSuccessPopup>
                 curve: Curves.easeOutCubic,
               ).value;
               return Container(
-                width: 74,
-                height: 74,
-                decoration: BoxDecoration(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(
                   shape: BoxShape.circle,
                   color: AppColors.successSoft,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.success.withValues(alpha: 0.20 * t),
-                      blurRadius: 18 * t,
-                      spreadRadius: 4 * t,
-                    ),
-                  ],
                 ),
                 child: CustomPaint(
                   painter: _AnimatedCheckmarkPainter(progress: t),
@@ -167,62 +178,21 @@ class _AuthSuccessPopupState extends State<_AuthSuccessPopup>
             'Login Berhasil',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
               letterSpacing: -0.2,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
-            'Selamat datang kembali, ${widget.user.name}',
+            'Mohon tunggu selama $_secondsLeft detik...',
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 13.5,
               fontWeight: FontWeight.w500,
               color: AppColors.muted,
             ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppColors.primarySoft,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              widget.user.displayRole,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: ElevatedButton(
-              onPressed: _closePopup,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.success,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Masuk ke Dashboard',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Mengalihkan otomatis...',
-            style: TextStyle(fontSize: 11, color: AppColors.subtle),
           ),
         ],
       ),
@@ -292,8 +262,14 @@ class _AnimatedCheckmarkPainter extends CustomPainter {
 
 class _AuthFailurePopup extends StatefulWidget {
   final AuthError error;
+  final int? remainingAttempts;
+  final Duration? lockDuration;
 
-  const _AuthFailurePopup({required this.error});
+  const _AuthFailurePopup({
+    required this.error,
+    this.remainingAttempts,
+    this.lockDuration,
+  });
 
   @override
   State<_AuthFailurePopup> createState() => _AuthFailurePopupState();
@@ -302,82 +278,73 @@ class _AuthFailurePopup extends StatefulWidget {
 class _AuthFailurePopupState extends State<_AuthFailurePopup>
     with SingleTickerProviderStateMixin {
   late final AnimationController _iconCtrl;
+  Timer? _lockTimer;
+  Duration _remainingLock = Duration.zero;
 
   @override
   void initState() {
     super.initState();
     _iconCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 420),
     )..forward();
+
+    if (widget.lockDuration != null && widget.lockDuration! > Duration.zero) {
+      _remainingLock = widget.lockDuration!;
+      _lockTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) {
+          t.cancel();
+          return;
+        }
+        if (_remainingLock.inSeconds <= 1) {
+          t.cancel();
+          setState(() => _remainingLock = Duration.zero);
+        } else {
+          setState(() => _remainingLock -= const Duration(seconds: 1));
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _lockTimer?.cancel();
     _iconCtrl.dispose();
     super.dispose();
   }
 
-  ({IconData icon, Color fg, Color bg}) _visualStyle() {
-    return switch (widget.error.kind) {
-      AuthErrorKind.invalidCredentials => (
-          icon: Icons.lock_person_rounded,
-          fg: AppColors.danger,
-          bg: AppColors.dangerSoft,
-        ),
-      AuthErrorKind.validation => (
-          icon: Icons.warning_amber_rounded,
-          fg: AppColors.warning,
-          bg: AppColors.warningSoft,
-        ),
-      AuthErrorKind.forbidden => (
-          icon: Icons.block_rounded,
-          fg: AppColors.danger,
-          bg: AppColors.dangerSoft,
-        ),
-      AuthErrorKind.rateLimited => (
-          icon: Icons.hourglass_top_rounded,
-          fg: AppColors.warning,
-          bg: AppColors.warningSoft,
-        ),
-      AuthErrorKind.networkTimeout => (
-          icon: Icons.timer_off_outlined,
-          fg: AppColors.warning,
-          bg: AppColors.warningSoft,
-        ),
-      AuthErrorKind.networkOffline => (
-          icon: Icons.wifi_off_rounded,
-          fg: AppColors.warning,
-          bg: AppColors.warningSoft,
-        ),
-      AuthErrorKind.endpointNotFound || AuthErrorKind.invalidResponse => (
-          icon: Icons.dns_rounded,
-          fg: AppColors.danger,
-          bg: AppColors.dangerSoft,
-        ),
-      AuthErrorKind.serverError || AuthErrorKind.unknown => (
-          icon: Icons.cloud_off_rounded,
-          fg: AppColors.danger,
-          bg: AppColors.dangerSoft,
-        ),
-    };
+  String _formatDuration(Duration d) {
+    final totalSecs = d.inSeconds.clamp(0, 86400);
+    final mins = (totalSecs ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSecs % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
   }
 
   @override
   Widget build(BuildContext context) {
-    final style = _visualStyle();
+    final isLocked = _remainingLock > Duration.zero;
+    final titleText = isLocked
+        ? 'Terlalu Banyak Permintaan'
+        : (widget.error.kind == AuthErrorKind.validation
+            ? widget.error.title
+            : 'Login Gagal');
+    final messageText = isLocked
+        ? 'Login ditunda sementara. Silakan coba lagi dalam ${_formatDuration(_remainingLock)}.'
+        : (widget.remainingAttempts != null
+            ? 'Percobaan login tersisa ${widget.remainingAttempts}. Harap coba lagi.'
+            : widget.error.message);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: style.fg.withValues(alpha: 0.25)),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.25)),
         boxShadow: [
           BoxShadow(
-            color: style.fg.withValues(alpha: 0.16),
-            blurRadius: 30,
-            offset: const Offset(0, 14),
+            color: AppColors.danger.withValues(alpha: 0.14),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -388,7 +355,7 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
             animation: _iconCtrl,
             builder: (context, child) {
               final t = _iconCtrl.value;
-              final wobble = math.sin(t * math.pi * 4) * (1 - t) * 7.0;
+              final wobble = math.sin(t * math.pi * 3) * (1 - t) * 5.0;
               return Transform.translate(
                 offset: Offset(wobble, 0),
                 child: child,
@@ -397,33 +364,20 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
             child: Container(
               width: 68,
               height: 68,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                color: style.bg,
+                color: AppColors.dangerSoft,
               ),
-              child: Icon(style.icon, size: 34, color: style.fg),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: style.bg,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              widget.error.badgeLabel,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                color: style.fg,
-                letterSpacing: 0.8,
+              child: const Icon(
+                Icons.close_rounded,
+                size: 38,
+                color: AppColors.danger,
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Text(
-            widget.error.title,
+            titleText,
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 18,
@@ -433,76 +387,34 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
           ),
           const SizedBox(height: 8),
           Text(
-            widget.error.message,
+            messageText,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: 13.5,
               fontWeight: FontWeight.w500,
               color: AppColors.muted,
               height: 1.4,
             ),
           ),
-          const SizedBox(height: 14),
-          Container(
+          const SizedBox(height: 20),
+          SizedBox(
             width: double.infinity,
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 1),
-                  child: Icon(
-                    Icons.info_outline_rounded,
-                    size: 15,
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.error.hint,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.muted,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: style.fg,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text(
-                      'Coba Lagi',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+            height: 44,
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.danger,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            ],
+              child: const Text(
+                'Coba Lagi',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
+            ),
           ),
         ],
       ),
