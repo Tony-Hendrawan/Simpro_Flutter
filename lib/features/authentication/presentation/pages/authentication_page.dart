@@ -8,7 +8,6 @@ import 'package:fpdart/fpdart.dart' show Either, Left;
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/server_settings_dialog.dart';
 import '../../domain/entities/auth_error.dart';
 import '../../domain/entities/authentication.dart';
 import '../../domain/repositories/authentication_repository.dart';
@@ -122,14 +121,11 @@ class _AuthenticationViewState extends State<_AuthenticationView>
 
     if (state is AuthFailure) {
       _feedbackVisible = true;
-      final openServer = await AuthFeedbackDialogs.showFailure(
+      await AuthFeedbackDialogs.showFailure(
         context,
         error: state.error,
       );
       _feedbackVisible = false;
-      if (openServer == true && context.mounted && AppServices.isInitialized) {
-        await ServerSettingsDialog.show(context);
-      }
       return;
     }
 
