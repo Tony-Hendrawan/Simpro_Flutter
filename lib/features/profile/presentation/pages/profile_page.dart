@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/config/app_config.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
-import '../../../../core/ui/server_settings_dialog.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../dashboard/presentation/widgets/dashboard_bottom_nav.dart';
 import '../widgets/logout_card.dart';
@@ -114,6 +112,9 @@ class _AppToolsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = AppServices.isInitialized ? AppServices.instance : null;
+    if (services == null) {
+      return const SizedBox.shrink();
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
@@ -138,7 +139,7 @@ class _AppToolsCard extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: Text(
-              'Koneksi & Sinkronisasi',
+              'Sinkronisasi Data',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -146,51 +147,7 @@ class _AppToolsCard extends StatelessWidget {
               ),
             ),
           ),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 4,
-            ),
-            leading: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: AppColors.primarySoft,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: const Icon(
-                Icons.dns_rounded,
-                size: 19,
-                color: AppColors.primary,
-              ),
-            ),
-            title: const Text(
-              'Alamat Server API',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              AppConfig.baseUrl,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-            ),
-            trailing: const Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: AppColors.subtle,
-            ),
-            onTap: () async {
-              await ServerSettingsDialog.show(context);
-              if (context.mounted) onServerUpdated();
-            },
-          ),
-          if (services != null) ...[
-            const Divider(
-              height: 1,
-              indent: 64,
-              endIndent: 14,
-              color: Color(0xFFF1F5F9),
-            ),
+          if (true) ...[
             StreamBuilder<int>(
               stream: services.outbox.watchCount(),
               initialData: 0,
