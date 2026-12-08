@@ -39,6 +39,8 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     _loadMeta();
   }
 
+  static const String _reportsMetaCacheKey = 'reports_export_meta_v1';
+
   Future<void> _loadMeta() async {
     if (!AppServices.isInitialized) {
       if (!mounted) return;
@@ -52,37 +54,56 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
       _loadingMeta = true;
       _metaError = null;
     });
+
+    final db = AppServices.instance.db;
+    final cached = await db.readCacheMap(_reportsMetaCacheKey);
+    if (cached != null && mounted) {
+      _applyMetaMap(cached);
+    }
+
     try {
       final res = await AppServices.instance.apiClient.get('/reports');
-      final types = (res.dataMap['available_report_types'] as List? ?? const [])
-          .map((e) => '$e')
-          .where((e) => e.isNotEmpty)
-          .toList();
-      final projects = (res.dataMap['projects'] as List? ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+      await db.writeCache(_reportsMetaCacheKey, res.dataMap);
       if (!mounted) return;
-      setState(() {
-        if (types.isNotEmpty) {
-          _availableTypes = types;
-          if (!_availableTypes.contains(_selectedType)) {
-            _selectedType = _availableTypes.first;
-          }
-        }
-        _projects = projects;
-        final projIds = ['all', ...projects.map((p) => '${p['id']}')];
-        _selectedProject =
-            safeDropdownValue<String>(_selectedProject, projIds, fallback: 'all')!;
-        _loadingMeta = false;
-      });
+      _applyMetaMap(res.dataMap);
     } catch (e) {
       if (!mounted) return;
+      if (cached != null) {
+        setState(() {
+          _metaError = null;
+          _loadingMeta = false;
+        });
+        return;
+      }
       setState(() {
-        _metaError = 'Gagal memuat metadata laporan: $e';
+        _metaError = 'Mode offline: belum ada riwayat laporan tersimpan.';
         _loadingMeta = false;
       });
     }
+  }
+
+  void _applyMetaMap(Map<String, dynamic> dataMap) {
+    final types = (dataMap['available_report_types'] as List? ?? const [])
+        .map((e) => '$e')
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final projects = (dataMap['projects'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    setState(() {
+      if (types.isNotEmpty) {
+        _availableTypes = types;
+        if (!_availableTypes.contains(_selectedType)) {
+          _selectedType = _availableTypes.first;
+        }
+      }
+      _projects = projects;
+      final projIds = ['all', ...projects.map((p) => '${p['id']}')];
+      _selectedProject =
+          safeDropdownValue<String>(_selectedProject, projIds, fallback: 'all')!;
+      _loadingMeta = false;
+    });
   }
 
   Future<void> _export() async {
