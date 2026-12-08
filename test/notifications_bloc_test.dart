@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simpro/features/notifications/domain/entities/notification_entity.dart';
 import 'package:simpro/features/notifications/domain/entities/notification_page_result.dart';
@@ -59,4 +61,43 @@ void main() {
       contains('Gagal memperbarui notifikasi'),
     );
   });
+
+  test('does not throw Bad state when closed while load is in flight', () async {
+    final completer = Completer<NotificationPageResult>();
+    final repository = _DelayedNotificationRepository(completer);
+    final bloc = NotificationsBloc(
+      getNotificationsUseCase: GetNotificationsUseCase(repository),
+      markNotificationReadUseCase: MarkNotificationReadUseCase(repository),
+      markAllNotificationsReadUseCase: MarkAllNotificationsReadUseCase(
+        repository,
+      ),
+    );
+
+    final loadFuture = bloc.load();
+    await bloc.close();
+    await expectLater(loadFuture, completes);
+    await expectLater(bloc.load(), completes);
+
+    completer.complete(const NotificationPageResult(items: [], unreadCount: 0));
+  });
+}
+
+class _DelayedNotificationRepository implements NotificationRepositoryContract {
+  final Completer<NotificationPageResult> completer;
+
+  _DelayedNotificationRepository(this.completer);
+
+  @override
+  Future<NotificationPageResult> fetchNotifications({
+    bool unreadOnly = false,
+  }) => completer.future;
+
+  @override
+  Future<int?> markAsRead(String id) async => 0;
+
+  @override
+  Future<int> markAllAsRead() async => 0;
+
+  @override
+  Future<int> unreadCount() async => 0;
 }
