@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/ui/app_components.dart';
+import '../../data/login_throttle_service.dart';
 import '../../domain/entities/auth_error.dart';
 import '../blocs/auth_bloc.dart';
 import '../blocs/auth_event.dart';
@@ -28,6 +30,8 @@ class _LoginFormState extends State<LoginForm>
 
   bool _showPassword = false;
   bool _isPressed = false;
+  Timer? _lockCountdownTimer;
+  Duration _lockRemaining = Duration.zero;
 
   @override
   void initState() {
@@ -38,6 +42,30 @@ class _LoginFormState extends State<LoginForm>
       vsync: this,
       duration: const Duration(milliseconds: 420),
     );
+    _refreshThrottleStatus();
+  }
+
+  Future<void> _refreshThrottleStatus() async {
+    final status = await LoginThrottleService.getStatus();
+    if (!mounted) return;
+    _lockCountdownTimer?.cancel();
+    if (status.isLocked) {
+      setState(() => _lockRemaining = status.remainingLockDuration);
+      _lockCountdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) {
+          t.cancel();
+          return;
+        }
+        if (_lockRemaining.inSeconds <= 1) {
+          t.cancel();
+          setState(() => _lockRemaining = Duration.zero);
+        } else {
+          setState(() => _lockRemaining -= const Duration(seconds: 1));
+        }
+      });
+    } else if (_lockRemaining != Duration.zero) {
+      setState(() => _lockRemaining = Duration.zero);
+    }
   }
 
   void _handleFocusChange() {
@@ -50,6 +78,7 @@ class _LoginFormState extends State<LoginForm>
 
   @override
   void dispose() {
+    _lockCountdownTimer?.cancel();
     _usernameFocus.removeListener(_handleFocusChange);
     _passwordFocus.removeListener(_handleFocusChange);
     _usernameFocus.dispose();
@@ -62,6 +91,22 @@ class _LoginFormState extends State<LoginForm>
 
   Future<void> _onSubmit() async {
     FocusScope.of(context).unfocus();
+    final throttle = await LoginThrottleService.getStatus();
+    if (!mounted) return;
+    if (throttle.isLocked) {
+      await _refreshThrottleStatus();
+      if (!mounted) return;
+      _triggerShake();
+      await AuthFeedbackDialogs.showFailure(
+        context,
+        error: AuthError.validation(
+          'Terlalu banyak percobaan login. Silakan tunggu.',
+        ),
+        lockDuration: throttle.remainingLockDuration,
+      );
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) {
       _triggerShake();
       final userEmpty = _usernameController.text.trim().isEmpty;
@@ -92,6 +137,12 @@ class _LoginFormState extends State<LoginForm>
       listener: (context, state) {
         if (state is AuthFailure) {
           _triggerShake();
+          _refreshThrottleStatus();
+        } else if (state is AuthSuccess) {
+          _lockCountdownTimer?.cancel();
+          if (_lockRemaining != Duration.zero) {
+            setState(() => _lockRemaining = Duration.zero);
+          }
         }
       },
       child: AnimatedBuilder(
@@ -246,21 +297,25 @@ class _LoginFormState extends State<LoginForm>
                                         strokeWidth: 2.5,
                                       ),
                                     )
-                                  : const Row(
+                                  : Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
                                         Text(
-                                          'MASUK',
-                                          style: TextStyle(
+                                          _lockRemaining > Duration.zero
+                                              ? 'TUNGGU ${(_lockRemaining.inSeconds ~/ 60).toString().padLeft(2, '0')}:${(_lockRemaining.inSeconds % 60).toString().padLeft(2, '0')}'
+                                              : 'MASUK',
+                                          style: const TextStyle(
                                             fontSize: 15,
                                             fontWeight: FontWeight.w800,
                                             letterSpacing: 1.5,
                                           ),
                                         ),
-                                        SizedBox(width: 10),
+                                        const SizedBox(width: 10),
                                         Icon(
-                                          Icons.arrow_forward_rounded,
+                                          _lockRemaining > Duration.zero
+                                              ? Icons.lock_clock_rounded
+                                              : Icons.arrow_forward_rounded,
                                           size: 19,
                                         ),
                                       ],
