@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../authentication/domain/entities/authentication.dart';
@@ -2275,6 +2276,9 @@ class _ModernActivityTile extends StatelessWidget {
     final badge = _styleForActivity();
     final actor = _cleanActor(item.user);
     final timeLabel = _friendlyTimeAgo(item.timeAgo);
+    final isSystemAdmin = AppServices.isInitialized &&
+        (AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ?? '') == 'admin';
+    final displayAction = item.displayAction(showIpAddress: isSystemAdmin);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -2325,7 +2329,7 @@ class _ModernActivityTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  item.action,
+                  displayAction,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
