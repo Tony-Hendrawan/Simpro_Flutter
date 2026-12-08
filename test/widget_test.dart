@@ -19,6 +19,7 @@ import 'package:simpro/core/di/app_services.dart';
 import 'package:simpro/core/network/api_exception.dart';
 import 'package:simpro/core/network/connectivity_service.dart';
 import 'package:simpro/core/storage/token_store.dart';
+import 'package:simpro/core/ui/app_components.dart';
 import 'package:simpro/core/ui/modern_form_widgets.dart';
 import 'package:simpro/core/ui/server_settings_dialog.dart';
 import 'package:simpro/features/authentication/data/models/authentication_model.dart';
@@ -1001,18 +1002,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Filter Aktivitas Sistem'), findsOneWidget);
-      expect(find.text('Terbaru -> Terlama'), findsOneWidget);
-      expect(find.text('Terlama -> Terbaru'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Semua'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Operasional'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Akses & Sistem'), findsOneWidget);
+      expect(find.text('Terbaru'), findsOneWidget);
+      expect(find.text('Terlama'), findsOneWidget);
       expect(find.text('Semua Waktu'), findsOneWidget);
       expect(find.text('Hari Ini'), findsOneWidget);
       expect(find.text('7 Hari'), findsOneWidget);
       expect(find.text('30 Hari'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Semua Modul'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Proyek'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Keuangan'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Terlama -> Terbaru'));
-      await tester.tap(find.text('Terlama -> Terbaru'));
+      await tester.ensureVisible(find.text('Terlama'));
+      await tester.tap(find.text('Terlama'));
       await tester.pumpAndSettle();
       expect(find.text('Owner Pertama'), findsOneWidget);
 
@@ -1021,6 +1022,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Admin Kedua'), findsOneWidget);
       expect(find.text('Owner Pertama'), findsNothing);
+
+      const loginAct = DashboardActivityItem(
+        id: 99,
+        user: 'Owner',
+        action: 'Login berhasil (flutter_android) dari IP 192.168.1.55',
+        target: 'Autentikasi',
+        timeAgo: 'Baru saja',
+      );
+      expect(loginAct.displayAction(showIpAddress: false), isNot(contains('flutter_android')));
+      expect(loginAct.displayAction(showIpAddress: false), isNot(contains('192.168.1.55')));
+      expect(loginAct.displayAction(showIpAddress: true), contains('192.168.1.55'));
+      expect(loginAct.displayAction(showIpAddress: true), contains('Aplikasi Mobile'));
     });
 
     testWidgets(
@@ -1088,63 +1101,58 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Footer menggunakan iOS rounded corners (35% di 4 sudut), sisi tengah rata + glassmorphism putih susu
+        // Footer modern menyatu (docked) dengan sudut kanan-kiri atas membulat, warna putih solid tanpa gradient/BackdropFilter
         final footerFinder = find.byType(DashboardBottomNavBar);
         expect(footerFinder, findsOneWidget);
-        final footerClipFinder = find.descendant(
-          of: footerFinder,
-          matching: find.byType(ClipPath),
-        );
-        expect(footerClipFinder, findsOneWidget);
         expect(
           find.descendant(
             of: footerFinder,
             matching: find.byType(BackdropFilter),
           ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: footerFinder,
+            matching: find.byType(AnimatedAlign),
+          ),
           findsOneWidget,
         );
-        final footerClipWidget = tester.widget<ClipPath>(footerClipFinder);
-        final clipPath = footerClipWidget.clipper!.getClip(const Size(360, 72));
-        // Bagian tengah keempat sisi rata penuh (tanpa cekungan masuk di kiri/kanan/atas/bawah)
-        expect(clipPath.contains(const Offset(180, 2)), isTrue);
-        expect(clipPath.contains(const Offset(180, 70)), isTrue);
-        expect(clipPath.contains(const Offset(2, 36)), isTrue);
-        expect(clipPath.contains(const Offset(358, 36)), isTrue);
-        // Keempat sudut (kiri-atas, kanan-atas, kanan-bawah, kiri-bawah) melengkung bundar ~35% gaya iOS
-        expect(clipPath.contains(const Offset(2, 2)), isFalse);
-        expect(clipPath.contains(const Offset(358, 2)), isFalse);
-        expect(clipPath.contains(const Offset(358, 70)), isFalse);
-        expect(clipPath.contains(const Offset(2, 70)), isFalse);
-        expect(clipPath.contains(const Offset(18, 18)), isTrue);
-        // Warna footer navy biru cerah solid (#1E3A8A, tanpa gradient) dengan glassmorphism, item aktif putih
-        final glassBox = tester.widget<DecoratedBox>(
+        final footerSurface = tester.widget<DecoratedBox>(
           find
               .descendant(
-                of: find.descendant(
-                  of: footerFinder,
-                  matching: find.byType(BackdropFilter),
-                ),
+                of: footerFinder,
                 matching: find.byType(DecoratedBox),
               )
               .first,
         );
-        final glassDeco = glassBox.decoration as BoxDecoration;
-        expect(glassDeco.gradient, isNull);
-        expect(glassDeco.color, isNotNull);
-        expect(glassDeco.color!.toARGB32() & 0x00FFFFFF, 0x1E3A8A);
-        expect(glassDeco.color!.a, lessThan(0.95));
-
-        final activeLabel = tester.widget<Text>(
-          find.descendant(of: footerFinder, matching: find.text('Beranda')),
+        final footerDeco = footerSurface.decoration as BoxDecoration;
+        expect(footerDeco.gradient, isNull);
+        expect(footerDeco.color, Colors.white);
+        expect(
+          footerDeco.borderRadius,
+          const BorderRadius.vertical(top: Radius.circular(22)),
         );
-        expect(activeLabel.style?.color, Colors.white);
+
+        final activeLabelStyle = tester.widget<AnimatedDefaultTextStyle>(
+          find
+              .ancestor(
+                of: find.descendant(
+                  of: footerFinder,
+                  matching: find.text('Beranda'),
+                ),
+                matching: find.byType(AnimatedDefaultTextStyle),
+              )
+              .first,
+        );
+        expect(activeLabelStyle.style.color, AppColors.primary);
         final activeIcon = tester.widget<Icon>(
           find.descendant(
             of: footerFinder,
-            matching: find.byIcon(Icons.dashboard_rounded),
+            matching: find.byIcon(Icons.home_rounded),
           ),
         );
-        expect(activeIcon.color, Colors.white);
+        expect(activeIcon.color, AppColors.primary);
         final activePill = tester.widget<AnimatedContainer>(
           find
               .descendant(
@@ -1154,7 +1162,7 @@ void main() {
               .first,
         );
         final activeDeco = activePill.decoration as BoxDecoration;
-        expect((activeDeco.border as Border?)?.top.color.a, greaterThan(0.5));
+        expect(activeDeco.color, AppColors.primarySoft);
 
         // Ketuk ikon lonceng notifikasi -> transisi halus ke halaman Notifikasi + tombol Kembali di kiri atas
         await tester.tap(find.byKey(const Key('dashboard_notif_button')));
