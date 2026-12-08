@@ -12,3 +12,7 @@
 # SQLite / Drift
 -keep class org.sqlite.** { *; }
 -keep class eu.simonbinder.sqlite3.** { *; }
+
+# PDF Viewer (pdfrx / pdfium)
+-keep class jp.espresso3389.pdfrx.** { *; }
+-dontwarn jp.espresso3389.pdfrx.**
