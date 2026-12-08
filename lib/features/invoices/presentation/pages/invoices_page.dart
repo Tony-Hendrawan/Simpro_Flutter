@@ -6,6 +6,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/pdf_preview_page.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/invoices_repository.dart';
@@ -140,8 +141,14 @@ class _InvoicesPageState extends State<InvoicesPage> {
         '/invoices/${doc.id}/pdf',
         filename: '${doc.documentType}_$safeNum.pdf',
       );
-      _showSnack('PDF tersimpan: $saved', isSuccess: true);
+      if (!mounted) return;
+      await PdfPreviewPage.openFile(
+        context,
+        filePath: saved,
+        title: '${doc.typeLabel} ${doc.documentNumber}',
+      );
     } catch (e) {
+      if (!mounted) return;
       _showSnack(e.toString(), isSuccess: false);
     }
   }
