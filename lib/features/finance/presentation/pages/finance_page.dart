@@ -6,6 +6,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/pdf_preview_page.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../invoices/presentation/pages/invoices_page.dart';
@@ -167,7 +168,11 @@ class _FinancePageState extends State<FinancePage>
         filename: filename,
       );
       if (!mounted) return;
-      _showSnack('PDF tersimpan: $savedLocation');
+      await PdfPreviewPage.openFile(
+        context,
+        filePath: savedLocation,
+        title: '${inv['document_number'] ?? 'Dokumen #$id'}',
+      );
     } catch (e) {
       if (!mounted) return;
       _showSnack(e.toString(), isError: true);
@@ -606,16 +611,8 @@ class _FinancePageState extends State<FinancePage>
                     const SizedBox(height: 8),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: OutlinedButton.icon(
+                      child: ViewDocumentButton(
                         onPressed: () => _downloadInvoicePdf(inv),
-                        icon: const Icon(
-                          Icons.picture_as_pdf_outlined,
-                          size: 16,
-                        ),
-                        label: const Text(
-                          'Unduh PDF',
-                          style: TextStyle(fontSize: 12),
-                        ),
                       ),
                     ),
                   ],
