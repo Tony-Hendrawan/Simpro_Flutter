@@ -206,6 +206,46 @@ class DashboardActivityItem {
       createdAt: json['created_at']?.toString(),
     );
   }
+
+  /// Kategori sederhana untuk filter UX: `akses` (Login/User/Sistem) atau `operasional` (Proyek/Keuangan/Logistik).
+  String get simpleCategory {
+    final hay = '$target $action'.toLowerCase();
+    if (hay.contains('login') ||
+        hay.contains('logout') ||
+        hay.contains('autentikasi') ||
+        hay.contains('pengguna') ||
+        hay.contains('user') ||
+        hay.contains('role') ||
+        hay.contains('akses') ||
+        hay.contains('pengaturan') ||
+        hay.contains('sistem')) {
+      return 'akses';
+    }
+    return 'operasional';
+  }
+
+  /// Memformat teks aktivitas agar ramah pengguna:
+  /// - Menghapus label teknis `(flutter_android)` / `(flutter_ios)`.
+  /// - Menyembunyikan alamat IP untuk Owner/non-admin; tetap menampilkannya untuk Admin Sistem.
+  String displayAction({required bool showIpAddress}) {
+    var text = action.trim();
+    if (text.isEmpty) return '';
+
+    text = text
+        .replaceAll(RegExp(r'\s*\((?:flutter_android|flutter_ios|flutter_web|mobile_app)\)', caseSensitive: false), ' melalui Aplikasi Mobile')
+        .replaceAll(RegExp(r'\b(?:flutter_android|flutter_ios|flutter_web)\b', caseSensitive: false), 'Aplikasi Mobile');
+
+    if (!showIpAddress) {
+      text = text
+          .replaceAll(RegExp(r'\s*[\(\[]?\s*(?:dari\s+)?ip(?:\s*address)?\s*[:=]?\s*[0-9a-fA-F:\.]+\s*[\)\]]?', caseSensitive: false), '')
+          .replaceAll(RegExp(r'\s*\(\s*\d{1,3}(?:\.\d{1,3}){3}\s*\)'), '')
+          .replaceAll(RegExp(r'\s+dari\s+\d{1,3}(?:\.\d{1,3}){3}\b', caseSensitive: false), '')
+          .replaceAll(RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}\b'), '');
+    }
+
+    text = text.replaceAll(RegExp(r'\s{2,}'), ' ').replaceAll(RegExp(r'\s+([.,])'), r'$1').trim();
+    return text;
+  }
 }
 
 /// Statistik operasional lintas peran dari API `/api/v1/dashboard`.
