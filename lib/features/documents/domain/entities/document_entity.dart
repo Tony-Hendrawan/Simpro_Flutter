@@ -1,7 +1,10 @@
-class DocumentEntity {
+import 'package:equatable/equatable.dart';
+
+class DocumentEntity extends Equatable {
   final int id;
   final String name;
-  final String category; // 'kontrak', 'gambar_kerja', 'rab', 'laporan', 'legal', 'lainnya'
+  final String
+  category; // 'kontrak', 'gambar_kerja', 'rab', 'laporan', 'legal', 'lainnya'
   final String projectName;
   final int? projectId;
   final String size;
@@ -26,4 +29,20 @@ class DocumentEntity {
     this.hasSystemFile = true,
     this.filePath,
   });
+
+  @override
+  List<Object?> get props => [
+    id,
+    name,
+    category,
+    projectName,
+    projectId,
+    size,
+    uploadedBy,
+    isArchived,
+    createdAt,
+    googleDriveUrl,
+    hasSystemFile,
+    filePath,
+  ];
 }

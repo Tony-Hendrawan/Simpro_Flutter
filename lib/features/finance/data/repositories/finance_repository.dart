@@ -2,22 +2,17 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../models/finance_transaction_model.dart';
+import '../../domain/entities/finance_dashboard_entity.dart';
+import '../../domain/repositories/finance_repository_contract.dart';
 
-class FinanceDashboardData {
-  final double totalBudget;
-  final double totalSpent;
-  final double totalIncome;
-  final double totalExpense;
-  final List<FinanceTransactionModel> transactions;
-  final bool fromCache;
-
+class FinanceDashboardData extends FinanceDashboardEntity {
   const FinanceDashboardData({
-    this.totalBudget = 0,
-    this.totalSpent = 0,
-    this.totalIncome = 0,
-    this.totalExpense = 0,
-    this.transactions = const [],
-    this.fromCache = false,
+    super.totalBudget,
+    super.totalSpent,
+    super.totalIncome,
+    super.totalExpense,
+    super.transactions,
+    super.fromCache,
   });
 
   factory FinanceDashboardData.fromRaw(
@@ -76,9 +71,10 @@ class FinanceDashboardData {
   }
 }
 
-class FinanceRepository {
+class FinanceRepository implements FinanceRepositoryContract {
   static const _cacheKey = 'finance.summary';
 
+  @override
   Future<FinanceDashboardData> fetchFinance({
     String type = '',
     String search = '',
@@ -119,6 +115,7 @@ class FinanceRepository {
     }
   }
 
+  @override
   Future<List<Map<String, dynamic>>> fetchCategories() async {
     if (!AppServices.isInitialized) return const [];
     final res = await AppServices.instance.apiClient.get('/finance/categories');
@@ -128,6 +125,7 @@ class FinanceRepository {
         .toList();
   }
 
+  @override
   Future<String> storeTransaction({
     required int projectId,
     int? financeCategoryId,
@@ -156,6 +154,7 @@ class FinanceRepository {
     return res.message;
   }
 
+  @override
   Future<String> voidTransaction(int id, String reason) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
@@ -167,6 +166,7 @@ class FinanceRepository {
     return res.message;
   }
 
+  @override
   Future<List<Map<String, dynamic>>> fetchInvoices() async {
     if (!AppServices.isInitialized) return const [];
     final res = await AppServices.instance.apiClient.get('/invoices');

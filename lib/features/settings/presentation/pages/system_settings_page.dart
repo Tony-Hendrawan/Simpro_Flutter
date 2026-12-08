@@ -1,7 +1,16 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../../../../core/di/app_services.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/ui/app_components.dart';
+import '../../data/repositories/system_settings_repository.dart';
+import '../../domain/entities/system_settings_entity.dart';
+import '../../domain/use_cases/get_system_settings_use_case.dart';
+import '../../domain/use_cases/save_system_settings_use_case.dart';
+import '../blocs/system_settings_bloc.dart';
+import '../blocs/system_settings_event.dart';
+import '../blocs/system_settings_state.dart';
 
 class SystemSettingsPage extends StatefulWidget {
   const SystemSettingsPage({super.key});
@@ -19,16 +28,18 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
 
+  late final SystemSettingsBloc _bloc;
   bool _photoRequired = false;
   bool _canEdit = false;
-  bool _loading = true;
-  bool _saving = false;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final repository = SystemSettingsRepository();
+    _bloc = SystemSettingsBloc(
+      getSettingsUseCase: GetSystemSettingsUseCase(repository),
+      saveSettingsUseCase: SaveSystemSettingsUseCase(repository),
+    )..add(const SystemSettingsLoadRequested());
   }
 
   @override
@@ -37,80 +48,28 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     _addressCtrl.dispose();
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (!AppServices.isInitialized) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Layanan aplikasi belum siap.';
-        _loading = false;
-      });
-      return;
-    }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await AppServices.instance.apiClient.get('/settings');
-      final d = res.dataMap;
-      if (!mounted) return;
-      setState(() {
-        final company = d['company_name']?.toString() ?? '';
-        _nameCtrl.text = company.isNotEmpty ? company : 'CV Arthamas Graha';
-        _addressCtrl.text = d['address']?.toString() ?? '';
-        _phoneCtrl.text = d['phone']?.toString() ?? '';
-        _emailCtrl.text = d['email']?.toString() ?? '';
-        _photoRequired = d['site_survey_photo_required'] == true;
-        _canEdit = d['can_edit_settings'] == true;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+  void _load() {
+    _bloc.add(const SystemSettingsLoadRequested());
   }
 
-  Future<void> _save() async {
-    if (!AppServices.isInitialized) return;
+  void _save() {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
-    try {
-      final res = await AppServices.instance.apiClient.put(
-        '/settings',
-        body: {
-          'company_name': _nameCtrl.text.trim(),
-          'address': _addressCtrl.text.trim(),
-          'phone': _phoneCtrl.text.trim(),
-          'email': _emailCtrl.text.trim(),
-          'site_survey_photo_required': _photoRequired,
-        },
-      );
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res.message),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
+    _bloc.add(
+      SystemSettingsSaveRequested(
+        SystemSettingsEntity(
+          companyName: _nameCtrl.text.trim(),
+          address: _addressCtrl.text.trim(),
+          phone: _phoneCtrl.text.trim(),
+          email: _emailCtrl.text.trim(),
+          siteSurveyPhotoRequired: _photoRequired,
+          canEditSettings: _canEdit,
         ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+      ),
+    );
   }
 
   @override
@@ -138,146 +97,189 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
         children: [
           const OfflineSyncBanner(),
           Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : (_error != null
-                    ? Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: AppErrorCard(message: _error!, onRetry: _load),
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          Material(
-                            color: Colors.white,
-                            clipBehavior: Clip.antiAlias,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              side: const BorderSide(color: AppColors.border),
+            child: BlocConsumer<SystemSettingsBloc, SystemSettingsState>(
+              bloc: _bloc,
+              listenWhen: (previous, current) =>
+                  previous.settings != current.settings ||
+                  previous.feedbackId != current.feedbackId,
+              listener: (context, state) {
+                final settings = state.settings;
+                if (settings != null) {
+                  setState(() {
+                    _nameCtrl.text = settings.companyName;
+                    _addressCtrl.text = settings.address;
+                    _phoneCtrl.text = settings.phone;
+                    _emailCtrl.text = settings.email;
+                    _photoRequired = settings.siteSurveyPhotoRequired;
+                    _canEdit = settings.canEditSettings;
+                  });
+                }
+                if (state.feedback != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(state.feedback!),
+                      backgroundColor: state.feedbackSuccess
+                          ? AppColors.success
+                          : AppColors.danger,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              builder: (context, state) => state.loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : (state.error != null
+                        ? Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: AppErrorCard(
+                              message: state.error!,
+                              onRetry: _load,
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Form(
-                                key: _formKey,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Profil Perusahaan',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    TextFormField(
-                                      controller: _nameCtrl,
-                                      enabled: _canEdit,
-                                      decoration: _deco('Nama Perusahaan'),
-                                      validator: (v) =>
-                                          (v == null || v.trim().isEmpty)
-                                              ? 'Wajib diisi'
-                                              : null,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    TextFormField(
-                                      controller: _addressCtrl,
-                                      enabled: _canEdit,
-                                      maxLines: 2,
-                                      decoration: _deco('Alamat'),
-                                      validator: (v) =>
-                                          (v == null || v.trim().isEmpty)
-                                              ? 'Wajib diisi'
-                                              : null,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    TextFormField(
-                                      controller: _phoneCtrl,
-                                      enabled: _canEdit,
-                                      keyboardType: TextInputType.phone,
-                                      decoration: _deco('Telepon'),
-                                      validator: (v) {
-                                        final val = (v ?? '').trim();
-                                        if (val.isEmpty) {
-                                          return 'Telepon wajib diisi';
-                                        }
-                                        if (val.length > 50) {
-                                          return 'Telepon maksimal 50 karakter';
-                                        }
-                                        return null;
-                                      },
-                                    ),
-                                    const SizedBox(height: 10),
-                                    TextFormField(
-                                      controller: _emailCtrl,
-                                      enabled: _canEdit,
-                                      keyboardType: TextInputType.emailAddress,
-                                      decoration: _deco('Email'),
-                                      validator: (v) {
-                                        final val = (v ?? '').trim();
-                                        if (val.isEmpty) {
-                                          return 'Email wajib diisi';
-                                        }
-                                        if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                            .hasMatch(val)) {
-                                          return 'Format email tidak valid';
-                                        }
-                                        if (val.length > 255) {
-                                          return 'Email maksimal 255 karakter';
-                                        }
-                                        return null;
-                                      },
-                                    ),
-                                    const SizedBox(height: 12),
-                                    SwitchListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      title: const Text(
-                                        'Wajibkan Foto/Dokumen Survei Lokasi',
-                                        style: TextStyle(fontSize: 13),
-                                      ),
-                                      subtitle: const Text(
-                                        'Pengawas wajib melampirkan bukti foto saat submit survei.',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.muted,
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.all(16),
+                            children: [
+                              Material(
+                                color: Colors.white,
+                                clipBehavior: Clip.antiAlias,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  side: const BorderSide(
+                                    color: AppColors.border,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Form(
+                                    key: _formKey,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Profil Perusahaan',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.ink,
+                                          ),
                                         ),
-                                      ),
-                                      value: _photoRequired,
-                                      onChanged: _canEdit
-                                          ? (v) =>
-                                              setState(() => _photoRequired = v)
-                                          : null,
-                                    ),
-                                    if (_canEdit) ...[
-                                      const SizedBox(height: 14),
-                                      SizedBox(
-                                        width: double.infinity,
-                                        child: ElevatedButton(
-                                          onPressed: _saving ? null : _save,
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: AppColors.primary,
-                                            foregroundColor: Colors.white,
-                                            elevation: 0,
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 13,
+                                        const SizedBox(height: 12),
+                                        TextFormField(
+                                          controller: _nameCtrl,
+                                          enabled: _canEdit,
+                                          decoration: _deco('Nama Perusahaan'),
+                                          validator: (v) =>
+                                              (v == null || v.trim().isEmpty)
+                                              ? 'Wajib diisi'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        TextFormField(
+                                          controller: _addressCtrl,
+                                          enabled: _canEdit,
+                                          maxLines: 2,
+                                          decoration: _deco('Alamat'),
+                                          validator: (v) =>
+                                              (v == null || v.trim().isEmpty)
+                                              ? 'Wajib diisi'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        TextFormField(
+                                          controller: _phoneCtrl,
+                                          enabled: _canEdit,
+                                          keyboardType: TextInputType.phone,
+                                          decoration: _deco('Telepon'),
+                                          validator: (v) {
+                                            final val = (v ?? '').trim();
+                                            if (val.isEmpty) {
+                                              return 'Telepon wajib diisi';
+                                            }
+                                            if (val.length > 50) {
+                                              return 'Telepon maksimal 50 karakter';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 10),
+                                        TextFormField(
+                                          controller: _emailCtrl,
+                                          enabled: _canEdit,
+                                          keyboardType:
+                                              TextInputType.emailAddress,
+                                          decoration: _deco('Email'),
+                                          validator: (v) {
+                                            final val = (v ?? '').trim();
+                                            if (val.isEmpty) {
+                                              return 'Email wajib diisi';
+                                            }
+                                            if (!RegExp(
+                                              r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                            ).hasMatch(val)) {
+                                              return 'Format email tidak valid';
+                                            }
+                                            if (val.length > 255) {
+                                              return 'Email maksimal 255 karakter';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 12),
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text(
+                                            'Wajibkan Foto/Dokumen Survei Lokasi',
+                                            style: TextStyle(fontSize: 13),
+                                          ),
+                                          subtitle: const Text(
+                                            'Pengawas wajib melampirkan bukti foto saat submit survei.',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.muted,
                                             ),
                                           ),
-                                          child: Text(
-                                            _saving
-                                                ? 'Menyimpan...'
-                                                : 'Simpan Pengaturan',
-                                          ),
+                                          value: _photoRequired,
+                                          onChanged: _canEdit
+                                              ? (v) => setState(
+                                                  () => _photoRequired = v,
+                                                )
+                                              : null,
                                         ),
-                                      ),
-                                    ],
-                                  ],
+                                        if (_canEdit) ...[
+                                          const SizedBox(height: 14),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: ElevatedButton(
+                                              onPressed: state.saving
+                                                  ? null
+                                                  : _save,
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    AppColors.primary,
+                                                foregroundColor: Colors.white,
+                                                elevation: 0,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      vertical: 13,
+                                                    ),
+                                              ),
+                                              child: Text(
+                                                state.saving
+                                                    ? 'Menyimpan...'
+                                                    : 'Simpan Pengaturan',
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        ],
-                      )),
+                            ],
+                          )),
+            ),
           ),
         ],
       ),

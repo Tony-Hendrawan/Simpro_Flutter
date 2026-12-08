@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/access_control.dart';
-import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/surveys_repository.dart';
+import '../../domain/entities/surveys_fetch_result.dart';
+import '../../domain/entities/survey_mutation_result.dart';
+import '../../domain/use_cases/create_survey_use_case.dart';
+import '../../domain/use_cases/get_surveys_use_case.dart';
+import '../../domain/use_cases/submit_survey_draft_use_case.dart';
+import '../../domain/use_cases/update_survey_use_case.dart';
 import '../widgets/survey_form_widget.dart';
 import 'surveys_page.dart';
 
@@ -27,6 +32,10 @@ class SurveySubmissionPage extends StatefulWidget {
 class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
   final _repo = SurveysRepository();
   final _projectsRepo = ProjectsRepository();
+  late final _createSurvey = CreateSurveyUseCase(_repo);
+  late final _getSurveys = GetSurveysUseCase(_repo);
+  late final _submitSurveyDraft = SubmitSurveyDraftUseCase(_repo);
+  late final _updateSurvey = UpdateSurveyUseCase(_repo);
 
   List<ProjectModel> _projects = const [];
   bool _photoRequired = false;
@@ -49,8 +58,8 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
           .fetchProjects()
           .then<List<ProjectModel>?>((res) => res.projects)
           .catchError((Object _) => null);
-      final metaFuture = _repo
-          .fetchSurveys()
+      final metaFuture = _getSurveys
+          .call()
           .then<SurveysFetchResult?>((res) => res)
           .catchError((Object _) => null);
 
@@ -75,12 +84,13 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
     }
   }
 
-  void _onSaved(EnqueueOutcome outcome) {
+  void _onSaved(SurveyMutationResult outcome) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(outcome.message),
-        backgroundColor: outcome.status == EnqueueStatus.syncedImmediately
+        backgroundColor:
+            outcome.status == SurveyMutationStatus.syncedImmediately
             ? AppColors.success
             : AppColors.warning,
         behavior: SnackBarBehavior.floating,
@@ -95,8 +105,9 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canListSurveys =
-        AccessControl.canPermission(AppPermissions.siteSurveysView);
+    final canListSurveys = AccessControl.canPermission(
+      AppPermissions.siteSurveysView,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFEAF2FC),
@@ -157,7 +168,10 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                           child: LinearProgressIndicator(minHeight: 2),
                         ),
                       if (_loadError != null) ...[
-                        AppErrorCard(message: _loadError!, onRetry: _loadContext),
+                        AppErrorCard(
+                          message: _loadError!,
+                          onRetry: _loadContext,
+                        ),
                         const SizedBox(height: 12),
                       ],
                       Container(
@@ -177,7 +191,9 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                         child: _loading
                             ? const AppLoadingSkeleton(itemCount: 3)
                             : SurveySubmissionForm(
-                                repo: _repo,
+                                createSurvey: _createSurvey,
+                                submitDraft: _submitSurveyDraft,
+                                updateSurvey: _updateSurvey,
                                 projects: _projects,
                                 photoRequired: _photoRequired,
                                 showSheetChrome: false,

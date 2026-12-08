@@ -1,20 +1,12 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../domain/entities/notification_entity.dart';
+import '../../domain/entities/notification_page_result.dart' as domain;
+import '../../domain/repositories/notification_repository_contract.dart';
 
-class NotificationPageResult {
-  final List<AppNotificationEntity> items;
-  final int unreadCount;
-  final bool fromCache;
+typedef NotificationPageResult = domain.NotificationPageResult;
 
-  const NotificationPageResult({
-    required this.items,
-    required this.unreadCount,
-    this.fromCache = false,
-  });
-}
-
-class NotificationRepository {
+class NotificationRepository implements NotificationRepositoryContract {
   String get _cacheKey {
     final userId = AppServices.isInitialized
         ? AppServices.instance.currentUser?.id
@@ -22,6 +14,7 @@ class NotificationRepository {
     return 'notifications.list.${userId ?? 'guest'}';
   }
 
+  @override
   Future<NotificationPageResult> fetchNotifications({
     bool unreadOnly = false,
   }) async {
@@ -32,10 +25,7 @@ class NotificationRepository {
     try {
       final res = await services.apiClient.get(
         '/notifications',
-        query: {
-          if (unreadOnly) 'unread_only': 1,
-          'per_page': 30,
-        },
+        query: {if (unreadOnly) 'unread_only': 1, 'per_page': 30},
       );
       final items = res.dataList
           .whereType<Map>()
@@ -84,6 +74,7 @@ class NotificationRepository {
     );
   }
 
+  @override
   Future<int> unreadCount() async {
     if (!AppServices.isInitialized) return 0;
     try {
@@ -103,17 +94,23 @@ class NotificationRepository {
     }
   }
 
+  @override
   Future<int?> markAsRead(String id) async {
     if (!AppServices.isInitialized) return null;
-    final res = await AppServices.instance.apiClient.post('/notifications/$id/read');
+    final res = await AppServices.instance.apiClient.post(
+      '/notifications/$id/read',
+    );
     final serverUnread = (res.meta?['unread_count'] as num?)?.toInt();
     await _syncCacheMarkAsRead(id: id, unreadCountOverride: serverUnread);
     return serverUnread;
   }
 
+  @override
   Future<int> markAllAsRead() async {
     if (!AppServices.isInitialized) return 0;
-    final res = await AppServices.instance.apiClient.post('/notifications/mark-all-read');
+    final res = await AppServices.instance.apiClient.post(
+      '/notifications/mark-all-read',
+    );
     final serverUnread = (res.meta?['unread_count'] as num?)?.toInt() ?? 0;
     await _syncCacheMarkAllRead(unreadCount: serverUnread);
     return serverUnread;
@@ -134,7 +131,8 @@ class NotificationRepository {
       }
       return item;
     }).toList();
-    final computedUnread = unreadCountOverride ??
+    final computedUnread =
+        unreadCountOverride ??
         (changed
             ? (cached.unreadCount - 1).clamp(0, updatedItems.length)
             : cached.unreadCount);
@@ -148,8 +146,9 @@ class NotificationRepository {
     if (!AppServices.isInitialized) return;
     final cached = await _readCache();
     if (cached == null) return;
-    final updatedItems =
-        cached.items.map((item) => item.copyWith(isRead: true)).toList();
+    final updatedItems = cached.items
+        .map((item) => item.copyWith(isRead: true))
+        .toList();
     await AppServices.instance.db.writeCache(_cacheKey, {
       'items': updatedItems.map((e) => e.toJson()).toList(),
       'unread_count': unreadCount,

@@ -26,12 +26,12 @@ class CompanyDocumentItemEntity {
   }
 
   Map<String, dynamic> toJson() => {
-        'description': description,
-        'qty': qty,
-        'unit': unit,
-        'unit_price': unitPrice,
-        if (condition != null && condition!.isNotEmpty) 'condition': condition,
-      };
+    'description': description,
+    'qty': qty,
+    'unit': unit,
+    'unit_price': unitPrice,
+    if (condition != null && condition!.isNotEmpty) 'condition': condition,
+  };
 }
 
 class CompanyDocumentEntity {
@@ -146,7 +146,9 @@ class CompanyDocumentEntity {
     final isRevoked = json['is_revoked'] == true;
     final defaultStatusLabel = isRevoked
         ? 'Dicabut'
-        : (!isBilling ? 'Terbit' : (status == 'paid' ? 'Lunas' : 'Belum Lunas'));
+        : (!isBilling
+              ? 'Terbit'
+              : (status == 'paid' ? 'Lunas' : 'Belum Lunas'));
 
     return CompanyDocumentEntity(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -207,13 +209,16 @@ class CompanyDocumentStats {
   factory CompanyDocumentStats.fromJson(Map<String, dynamic>? json) {
     if (json == null) return const CompanyDocumentStats();
     return CompanyDocumentStats(
-      totalCount: (json['total_count'] as num?)?.toInt() ??
+      totalCount:
+          (json['total_count'] as num?)?.toInt() ??
           (json['total'] as num?)?.toInt() ??
           0,
-      paidCount: (json['paid_count'] as num?)?.toInt() ??
+      paidCount:
+          (json['paid_count'] as num?)?.toInt() ??
           (json['paid'] as num?)?.toInt() ??
           0,
-      unpaidCount: (json['unpaid_count'] as num?)?.toInt() ??
+      unpaidCount:
+          (json['unpaid_count'] as num?)?.toInt() ??
           (json['unpaid'] as num?)?.toInt() ??
           0,
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0,

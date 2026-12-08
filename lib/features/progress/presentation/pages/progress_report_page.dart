@@ -15,8 +15,8 @@ import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
-import '../../data/models/progress_report_model.dart';
 import '../../data/repositories/progress_repository.dart';
+import '../../domain/entities/progress_report_entity.dart';
 import '../widgets/progress_modern_chrome.dart';
 import 'progress_history_page.dart';
 
@@ -35,7 +35,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
   final _picker = ImagePicker();
 
   List<ProjectModel> _projects = const [];
-  List<ProgressReportModel> _reports = const [];
+  List<ProgressReportEntity> _reports = const [];
   ProjectModel? _selectedProject;
   double _targetProgress = 0;
   final _notesCtrl = TextEditingController();
@@ -166,7 +166,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
           if (mounted && list.length > remaining) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Sebagian foto dilewati karena batas maksimal 5 file.'),
+                content: Text(
+                  'Sebagian foto dilewati karena batas maksimal 5 file.',
+                ),
                 behavior: SnackBarBehavior.floating,
               ),
             );
@@ -275,8 +277,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.progressCreate);
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.progressCreate,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFEAF2FC),
@@ -401,45 +404,39 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                                   itemCount: 3,
                                 )
                               : (_error != null && _reports.isEmpty)
-                                  ? AppErrorCard(
-                                      key: const ValueKey('prog_error'),
-                                      message: _error!,
-                                      onRetry: _load,
-                                    )
-                                  : _reports.isEmpty
-                                      ? Container(
-                                          key: const ValueKey('prog_empty'),
-                                          padding: const EdgeInsets.all(24),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.85),
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            border: Border.all(
-                                              color: const Color(0xFFD6E3F4),
-                                            ),
-                                          ),
-                                          child: const Center(
-                                            child: Text(
-                                              'Belum ada riwayat progres tercatat.',
-                                              style: TextStyle(
-                                                color: AppColors.muted,
-                                              ),
-                                            ),
-                                          ),
-                                        )
-                                      : Column(
-                                          key: ValueKey(
-                                            'prog_list_${_reports.length}',
-                                          ),
-                                          children: List.generate(
-                                            _reports.length,
-                                            (i) => ProgressReportCardTile(
-                                              report: _reports[i],
-                                              index: i,
-                                            ),
-                                          ),
-                                        ),
+                              ? AppErrorCard(
+                                  key: const ValueKey('prog_error'),
+                                  message: _error!,
+                                  onRetry: _load,
+                                )
+                              : _reports.isEmpty
+                              ? Container(
+                                  key: const ValueKey('prog_empty'),
+                                  padding: const EdgeInsets.all(24),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: const Color(0xFFD6E3F4),
+                                    ),
+                                  ),
+                                  child: const Center(
+                                    child: Text(
+                                      'Belum ada riwayat progres tercatat.',
+                                      style: TextStyle(color: AppColors.muted),
+                                    ),
+                                  ),
+                                )
+                              : Column(
+                                  key: ValueKey('prog_list_${_reports.length}'),
+                                  children: List.generate(
+                                    _reports.length,
+                                    (i) => ProgressReportCardTile(
+                                      report: _reports[i],
+                                      index: i,
+                                    ),
+                                  ),
+                                ),
                         ),
                       ],
                     ),
@@ -699,7 +696,10 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                       'Kamera',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFF1E3A8A),

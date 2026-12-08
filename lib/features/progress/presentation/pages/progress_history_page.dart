@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/ui/app_components.dart';
-import '../../data/models/progress_report_model.dart';
 import '../../data/repositories/progress_repository.dart';
+import '../../domain/use_cases/get_progress_reports_use_case.dart';
+import '../blocs/progress_history_bloc.dart';
+import '../blocs/progress_history_state.dart';
 import '../widgets/progress_modern_chrome.dart';
 
 class ProgressHistoryPage extends StatefulWidget {
@@ -15,44 +18,26 @@ class ProgressHistoryPage extends StatefulWidget {
 }
 
 class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
-  final _repo = ProgressRepository();
+  late final ProgressHistoryBloc _bloc;
   final _searchCtrl = TextEditingController();
-  List<ProgressReportModel> _reports = const [];
-  bool _loading = true;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
+    _bloc = ProgressHistoryBloc(
+      GetProgressReportsUseCase(ProgressRepository()),
+    );
     _load();
   }
 
   @override
   void dispose() {
+    _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await _repo.fetchReports(search: _searchCtrl.text);
-      if (!mounted) return;
-      setState(() {
-        _reports = res.reports;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
+  Future<void> _load() => _bloc.load(_searchCtrl.text);
 
   @override
   Widget build(BuildContext context) {
@@ -134,13 +119,15 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                               ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(13),
-                                borderSide:
-                                    const BorderSide(color: Color(0xFFD6E3F4)),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFD6E3F4),
+                                ),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(13),
-                                borderSide:
-                                    const BorderSide(color: Color(0xFFD6E3F4)),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFD6E3F4),
+                                ),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(13),
@@ -153,30 +140,40 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: _loading && _reports.isEmpty
-                              ? const AppLoadingSkeleton(
-                                  key: ValueKey('hist_skeleton'),
-                                  itemCount: 4,
-                                )
-                              : (_error != null && _reports.isEmpty)
-                                  ? AppErrorCard(
-                                      key: const ValueKey('hist_error'),
-                                      message: _error!,
-                                      onRetry: _load,
-                                    )
-                                  : _reports.isEmpty
+                        BlocProvider.value(
+                          value: _bloc,
+                          child:
+                              BlocBuilder<
+                                ProgressHistoryBloc,
+                                ProgressHistoryState
+                              >(
+                                builder: (context, state) => AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 240),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  child: state.loading && state.reports.isEmpty
+                                      ? const AppLoadingSkeleton(
+                                          key: ValueKey('hist_skeleton'),
+                                          itemCount: 4,
+                                        )
+                                      : (state.error != null &&
+                                            state.reports.isEmpty)
+                                      ? AppErrorCard(
+                                          key: const ValueKey('hist_error'),
+                                          message: state.error!,
+                                          onRetry: _load,
+                                        )
+                                      : state.reports.isEmpty
                                       ? Container(
                                           key: const ValueKey('hist_empty'),
                                           padding: const EdgeInsets.all(24),
                                           decoration: BoxDecoration(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.85),
-                                            borderRadius:
-                                                BorderRadius.circular(18),
+                                            color: Colors.white.withValues(
+                                              alpha: 0.85,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
                                             border: Border.all(
                                               color: const Color(0xFFD6E3F4),
                                             ),
@@ -192,17 +189,19 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                                         )
                                       : Column(
                                           key: ValueKey(
-                                            'hist_list_${_reports.length}',
+                                            'hist_list_${state.reports.length}',
                                           ),
                                           children: List.generate(
-                                            _reports.length,
+                                            state.reports.length,
                                             (i) => ProgressReportCardTile(
-                                              report: _reports[i],
+                                              report: state.reports[i],
                                               index: i,
                                               showProgressDelta: false,
                                             ),
                                           ),
                                         ),
+                                ),
+                              ),
                         ),
                       ],
                     ),

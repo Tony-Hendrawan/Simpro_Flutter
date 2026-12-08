@@ -7,14 +7,17 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
-import '../../../../core/network/api_client.dart';
-import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
-import '../../data/models/document_model.dart';
+import '../../data/repositories/documents_repository.dart';
 import '../../domain/entities/document_entity.dart';
+import '../../domain/use_cases/delete_document_use_case.dart';
+import '../../domain/use_cases/get_documents_use_case.dart';
+import '../../domain/use_cases/toggle_document_archive_use_case.dart';
+import '../../domain/use_cases/upload_document_use_case.dart';
+import '../blocs/documents_bloc.dart';
 
 class DocumentsPage extends StatefulWidget {
   const DocumentsPage({super.key});
@@ -30,6 +33,8 @@ class _DocumentsPageState extends State<DocumentsPage>
   late final TabController _tabCtrl;
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
+  late final DocumentsBloc _bloc;
+  late final UploadDocumentUseCase _uploadDocumentUseCase;
 
   List<DocumentEntity> _documents = const [];
   String _selectedCategory = 'semua';
@@ -51,6 +56,13 @@ class _DocumentsPageState extends State<DocumentsPage>
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
+    final repository = DocumentsRepository();
+    _uploadDocumentUseCase = UploadDocumentUseCase(repository);
+    _bloc = DocumentsBloc(
+      getDocumentsUseCase: GetDocumentsUseCase(repository),
+      toggleArchiveUseCase: ToggleDocumentArchiveUseCase(repository),
+      deleteDocumentUseCase: DeleteDocumentUseCase(repository),
+    );
     _tabCtrl.addListener(() {
       if (!_tabCtrl.indexIsChanging) _load();
     });
@@ -61,98 +73,28 @@ class _DocumentsPageState extends State<DocumentsPage>
   void dispose() {
     _tabCtrl.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
   Future<void> _load() async {
-    if (!AppServices.isInitialized) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Layanan aplikasi belum siap.';
-        _loading = false;
-      });
-      return;
-    }
     final tab = _tabCtrl.index == 1 ? 'archived' : 'active';
-    final cacheKey = 'documents.list.$tab';
-    final services = AppServices.instance;
-
     setState(() {
       _loading = true;
       _error = null;
     });
-
-    try {
-      final res = await services.apiClient.get(
-        '/documents',
-        query: {
-          'tab': tab,
-          if (_selectedCategory != 'semua') 'category': _selectedCategory,
-          if (_searchCtrl.text.trim().isNotEmpty)
-            'search': _searchCtrl.text.trim(),
-          'per_page': 40,
-        },
-      );
-      if (_selectedCategory == 'semua' && _searchCtrl.text.trim().isEmpty) {
-        await services.db.writeCache(cacheKey, res.dataList);
-      }
-      final list = _parseList(res.dataList);
-      if (!mounted) return;
-      setState(() {
-        _documents = list;
-        _fromCache = false;
-        _loading = false;
-      });
-    } on ApiException catch (e) {
-      if (e.isRetryable) {
-        final cached = await services.db.readCacheList(cacheKey);
-        if (cached != null && mounted) {
-          setState(() {
-            _documents = _parseList(cached);
-            _fromCache = true;
-            _loading = false;
-          });
-          return;
-        }
-      }
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
-
-  List<DocumentEntity> _parseList(List<dynamic> raw) {
-    return raw.whereType<Map>().map((item) {
-      final m = Map<String, dynamic>.from(item);
-      final proj = m['project'] is Map
-          ? Map<String, dynamic>.from(m['project'] as Map)
-          : null;
-      final downloadUrl = m['download_url']?.toString();
-      return DocumentModel(
-        id: (m['id'] as num?)?.toInt() ?? 0,
-        name: m['name']?.toString() ?? '-',
-        category: m['category']?.toString() ?? 'lainnya',
-        projectName: proj?['name']?.toString() ?? '-',
-        projectId: (m['project_id'] as num?)?.toInt(),
-        size: m['size']?.toString() ?? '-',
-        uploadedBy: m['uploaded_by']?.toString() ?? '-',
-        isArchived: m['is_archived'] == true,
-        createdAt: DateTime.tryParse('${m['created_at'] ?? ''}'),
-        googleDriveUrl: m['google_drive_url']?.toString(),
-        hasSystemFile: m['has_system_file'] is bool
-            ? m['has_system_file'] as bool
-            : ((downloadUrl ?? '').trim().isNotEmpty),
-        filePath: downloadUrl,
-      );
-    }).toList();
+    final result = await _bloc.load(
+      tab: tab,
+      category: _selectedCategory,
+      search: _searchCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _documents = result.documents;
+      _fromCache = result.fromCache;
+      _error = result.error;
+      _loading = result.loading;
+    });
   }
 
   Future<void> _openUploadSheet() async {
@@ -184,6 +126,7 @@ class _DocumentsPageState extends State<DocumentsPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _UploadDocumentSheet(
+        uploadDocumentUseCase: _uploadDocumentUseCase,
         projects: projects,
         categories: _categories.where((c) => c.$1 != 'semua').toList(),
         decoBuilder: _deco,
@@ -213,9 +156,7 @@ class _DocumentsPageState extends State<DocumentsPage>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          'Tautan Google Drive disalin ke clipboard.',
-        ),
+        content: Text('Tautan Google Drive disalin ke clipboard.'),
         backgroundColor: AppColors.success,
         behavior: SnackBarBehavior.floating,
       ),
@@ -258,22 +199,21 @@ class _DocumentsPageState extends State<DocumentsPage>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
 
   Future<void> _toggleArchive(DocumentEntity doc) async {
-    if (!AppServices.isInitialized) return;
     try {
-      final action = doc.isArchived ? 'restore' : 'archive';
-      final res = await AppServices.instance.apiClient.patch(
-        '/documents/${doc.id}/$action',
-      );
+      final message = await _bloc.toggleArchive(doc);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res.message),
+          content: Text(message),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),
@@ -323,16 +263,14 @@ class _DocumentsPageState extends State<DocumentsPage>
         ],
       ),
     );
-    if (confirm != true || !mounted || !AppServices.isInitialized) return;
+    if (confirm != true || !mounted) return;
 
     try {
-      final res = await AppServices.instance.apiClient.delete(
-        '/documents/${doc.id}',
-      );
+      final message = await _bloc.delete(doc.id);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res.message),
+          content: Text(message),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),
@@ -393,10 +331,12 @@ class _DocumentsPageState extends State<DocumentsPage>
 
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.documentsCreate);
-    final canDelete =
-        AccessControl.canPermission(AppPermissions.documentsDelete);
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.documentsCreate,
+    );
+    final canDelete = AccessControl.canPermission(
+      AppPermissions.documentsDelete,
+    );
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -494,23 +434,27 @@ class _DocumentsPageState extends State<DocumentsPage>
                             onChanged: (_) => setState(() {}),
                             onSubmitted: (_) => _load(),
                             decoration:
-                                _deco('Cari nama dokumen atau proyek...').copyWith(
-                              prefixIcon:
-                                  const Icon(Icons.search_rounded, size: 18),
-                              suffixIcon: _searchCtrl.text.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      onPressed: () {
-                                        _searchCtrl.clear();
-                                        setState(() {});
-                                        _load();
-                                      },
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                      ),
-                                    ),
-                            ),
+                                _deco(
+                                  'Cari nama dokumen atau proyek...',
+                                ).copyWith(
+                                  prefixIcon: const Icon(
+                                    Icons.search_rounded,
+                                    size: 18,
+                                  ),
+                                  suffixIcon: _searchCtrl.text.isEmpty
+                                      ? null
+                                      : IconButton(
+                                          onPressed: () {
+                                            _searchCtrl.clear();
+                                            setState(() {});
+                                            _load();
+                                          },
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                          ),
+                                        ),
+                                ),
                           ),
                           const SizedBox(height: 10),
                           SingleChildScrollView(
@@ -656,7 +600,9 @@ class _DocumentsPageState extends State<DocumentsPage>
                                         vertical: 3,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: vis.color.withValues(alpha: 0.11),
+                                        color: vis.color.withValues(
+                                          alpha: 0.11,
+                                        ),
                                         borderRadius: BorderRadius.circular(12),
                                       ),
                                       child: Text(
@@ -752,8 +698,9 @@ class _DocumentsPageState extends State<DocumentsPage>
                                         tapTargetSize:
                                             MaterialTapTargetSize.shrinkWrap,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(18),
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
                                         ),
                                       ),
                                       icon: const Icon(
@@ -786,8 +733,9 @@ class _DocumentsPageState extends State<DocumentsPage>
                                         tapTargetSize:
                                             MaterialTapTargetSize.shrinkWrap,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(18),
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
                                         ),
                                       ),
                                       icon: const Icon(
@@ -838,11 +786,13 @@ class _DocumentsPageState extends State<DocumentsPage>
 }
 
 class _UploadDocumentSheet extends StatefulWidget {
+  final UploadDocumentUseCase uploadDocumentUseCase;
   final List<ProjectModel> projects;
   final List<(String, String)> categories;
   final InputDecoration Function(String) decoBuilder;
 
   const _UploadDocumentSheet({
+    required this.uploadDocumentUseCase,
     required this.projects,
     required this.categories,
     required this.decoBuilder,
@@ -937,25 +887,16 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
 
     setState(() => _saving = true);
     try {
-      await AppServices.instance.apiClient.request(
-        'POST',
-        '/documents',
-        body: {
+      await widget.uploadDocumentUseCase(
+        fields: {
           'name': _nameCtrl.text.trim(),
           'category': _category,
           'project_id': '$_projectId',
           if (hasDrive) 'google_drive_url': _driveCtrl.text.trim(),
         },
-        files: hasFile
-            ? [
-                ApiFile(
-                  field: 'document_file',
-                  path: _pickedPath ?? '',
-                  filename: _pickedName,
-                  bytes: _pickedBytes,
-                ),
-              ]
-            : const [],
+        path: _pickedPath,
+        bytes: _pickedBytes,
+        filename: _pickedName,
       );
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -1048,13 +989,16 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
               TextFormField(
                 controller: _nameCtrl,
                 decoration: widget.decoBuilder('Nama Dokumen'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Nama dokumen wajib diisi' : null,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Nama dokumen wajib diisi'
+                    : null,
               ),
               const SizedBox(height: 10),
               TextFormField(
                 controller: _driveCtrl,
-                decoration: widget.decoBuilder('Tautan Google Drive (opsional)'),
+                decoration: widget.decoBuilder(
+                  'Tautan Google Drive (opsional)',
+                ),
                 validator: (v) {
                   final val = (v ?? '').trim();
                   if (val.isNotEmpty) {

@@ -1,9 +1,6 @@
 import '../../domain/entities/client_entity.dart';
 
 class ClientModel extends ClientEntity {
-  final int projectsCount;
-  final String notes;
-
   const ClientModel({
     required super.id,
     required super.name,
@@ -12,8 +9,8 @@ class ClientModel extends ClientEntity {
     required super.address,
     required super.category,
     super.company,
-    this.projectsCount = 0,
-    this.notes = '',
+    super.projectsCount,
+    super.notes,
   });
 
   factory ClientModel.fromJson(Map<String, dynamic> json) {

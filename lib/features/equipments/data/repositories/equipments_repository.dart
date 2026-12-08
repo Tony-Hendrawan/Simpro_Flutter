@@ -1,23 +1,16 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../domain/entities/equipments_fetch_result.dart' as domain;
+import '../../domain/repositories/equipments_repository_contract.dart';
 import '../models/equipment_model.dart';
 
-class EquipmentsFetchResult {
-  final List<EquipmentModel> equipments;
-  final Map<String, dynamic> stats;
-  final bool fromCache;
+typedef EquipmentsFetchResult = domain.EquipmentsFetchResult;
 
-  const EquipmentsFetchResult({
-    required this.equipments,
-    this.stats = const {},
-    this.fromCache = false,
-  });
-}
-
-class EquipmentsRepository {
+class EquipmentsRepository implements EquipmentsRepositoryContract {
   static const _cacheEquipments = 'equipments.list';
   static const _cacheRentals = 'equipments.rentals';
 
+  @override
   Future<EquipmentsFetchResult> fetchEquipments({
     String status = '',
     String search = '',
@@ -85,6 +78,7 @@ class EquipmentsRepository {
     }
   }
 
+  @override
   Future<List<EquipmentRentalModel>> fetchRentals() async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -99,8 +93,7 @@ class EquipmentsRepository {
       return res.dataList
           .whereType<Map>()
           .map(
-            (e) =>
-                EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
+            (e) => EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
           )
           .toList();
     } on ApiException catch (e) {
@@ -110,9 +103,8 @@ class EquipmentsRepository {
           return raw
               .whereType<Map>()
               .map(
-                (e) => EquipmentRentalModel.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (e) =>
+                    EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList();
         }
@@ -121,6 +113,7 @@ class EquipmentsRepository {
     }
   }
 
+  @override
   Future<String> createEquipment(Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -132,6 +125,7 @@ class EquipmentsRepository {
     return res.message;
   }
 
+  @override
   Future<String> updateStatus({
     required int id,
     required String status,

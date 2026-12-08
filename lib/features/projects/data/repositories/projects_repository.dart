@@ -1,6 +1,10 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../models/project_model.dart';
+import '../../domain/entities/projects_fetch_result.dart' as domain;
+import '../../domain/entities/project_entity.dart';
+import '../../domain/entities/project_submission.dart';
+import '../../domain/repositories/projects_repository_contract.dart';
 
 class ProjectsFetchResult {
   final List<ProjectModel> projects;
@@ -9,7 +13,7 @@ class ProjectsFetchResult {
   const ProjectsFetchResult({required this.projects, this.fromCache = false});
 }
 
-class ProjectsRepository {
+class ProjectsRepository implements ProjectsRepositoryContract {
   static const _cacheKey = 'projects.list.all';
 
   Future<ProjectsFetchResult> fetchProjects({
@@ -35,10 +39,7 @@ class ProjectsRepository {
           .map((e) => ProjectModel.fromJson(Map<String, dynamic>.from(e)))
           .toList();
       if (!isFiltered) {
-        await services.db.writeCache(
-          _cacheKey,
-          res.dataList,
-        );
+        await services.db.writeCache(_cacheKey, res.dataList);
       }
       return ProjectsFetchResult(projects: list);
     } on ApiException catch (e) {
@@ -81,11 +82,26 @@ class ProjectsRepository {
     return ProjectsFetchResult(projects: list, fromCache: true);
   }
 
+  @override
+  Future<domain.ProjectsFetchResult> getProjects({
+    String search = '',
+    String status = '',
+  }) async {
+    final result = await fetchProjects(search: search, status: status);
+    return domain.ProjectsFetchResult(
+      projects: result.projects,
+      fromCache: result.fromCache,
+    );
+  }
+
   Future<String> fetchNextCode() async {
     if (!AppServices.isInitialized) return '';
     final res = await AppServices.instance.apiClient.get('/projects/next-code');
     return res.dataMap['project_code']?.toString() ?? '';
   }
+
+  @override
+  Future<String> getNextProjectCode() => fetchNextCode();
 
   Future<Map<String, dynamic>> fetchProjectDetail(int id) async {
     if (!AppServices.isInitialized) {
@@ -106,28 +122,58 @@ class ProjectsRepository {
     }
   }
 
-  Future<ProjectModel> createProject(Map<String, dynamic> payload) async {
+  @override
+  Future<ProjectEntity> createProject(ProjectSubmission submission) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final res = await AppServices.instance.apiClient.post(
       '/projects',
-      body: payload,
+      body: _buildPayload(submission, includeProjectCode: true),
     );
     return ProjectModel.fromJson(res.dataMap);
   }
 
-  Future<ProjectModel> updateProject(int id, Map<String, dynamic> payload) async {
+  @override
+  Future<ProjectEntity> updateProject(
+    int id,
+    ProjectSubmission submission,
+  ) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final res = await AppServices.instance.apiClient.put(
       '/projects/$id',
-      body: payload,
+      body: _buildPayload(submission, includeProjectCode: false),
     );
     return ProjectModel.fromJson(res.dataMap);
   }
 
+  Map<String, dynamic> _buildPayload(
+    ProjectSubmission submission, {
+    required bool includeProjectCode,
+  }) {
+    final newClientName = submission.newClientName?.trim() ?? '';
+    final newClientPhone = submission.newClientPhone?.trim() ?? '';
+    return <String, dynamic>{
+      if (includeProjectCode) 'project_code': submission.projectCode,
+      'name': submission.name,
+      'location': submission.location,
+      'manager': submission.manager,
+      'client_id': submission.clientId,
+      if (submission.clientId == null && newClientName.isNotEmpty) ...{
+        'client_name': newClientName,
+        if (newClientPhone.isNotEmpty) 'client_phone': newClientPhone,
+      },
+      'contract_value': submission.contractValue,
+      'budget': submission.budget,
+      'start_date': submission.startDate,
+      'end_date': submission.endDate,
+      'status': submission.status,
+    };
+  }
+
+  @override
   Future<String> deleteProject(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');

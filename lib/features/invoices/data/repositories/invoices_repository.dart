@@ -1,40 +1,13 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../domain/entities/company_document_entity.dart';
+import '../../domain/entities/invoice_project_autofill.dart';
+import '../../domain/entities/invoices_fetch_result.dart' as domain;
+import '../../domain/repositories/invoices_repository_contract.dart';
 
-class InvoicesFetchResult {
-  final List<CompanyDocumentEntity> items;
-  final CompanyDocumentStats stats;
-  final Map<String, String> catalogLabels;
-  final Map<String, String> nextNumbers;
-  final bool fromCache;
+typedef InvoicesFetchResult = domain.InvoicesFetchResult;
 
-  const InvoicesFetchResult({
-    required this.items,
-    this.stats = const CompanyDocumentStats(),
-    this.catalogLabels = const {},
-    this.nextNumbers = const {},
-    this.fromCache = false,
-  });
-}
-
-class ProjectAutofillEntry {
-  final int projectId;
-  final String projectCode;
-  final String projectName;
-  final String recipientName;
-  final String recipientAddress;
-
-  const ProjectAutofillEntry({
-    required this.projectId,
-    required this.projectCode,
-    required this.projectName,
-    required this.recipientName,
-    required this.recipientAddress,
-  });
-}
-
-class InvoicesRepository {
+class InvoicesRepository implements InvoicesRepositoryContract {
   static const _cacheKey = 'invoices.list';
 
   static const Map<String, String> defaultTypeLabels = {
@@ -49,6 +22,7 @@ class InvoicesRepository {
     'surat_resmi': 'Surat Resmi',
   };
 
+  @override
   Future<InvoicesFetchResult> fetchInvoices({
     String documentType = '',
     String status = '',
@@ -59,7 +33,8 @@ class InvoicesRepository {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    final filtered = documentType.isNotEmpty ||
+    final filtered =
+        documentType.isNotEmpty ||
         status.isNotEmpty ||
         search.trim().isNotEmpty ||
         projectId != null;
@@ -175,8 +150,9 @@ class InvoicesRepository {
         : null;
 
     var stats = CompanyDocumentStats.fromJson(rawStats);
-    final activeBilling =
-        items.where((i) => !i.isRevoked && i.isBillingType).toList();
+    final activeBilling = items
+        .where((i) => !i.isRevoked && i.isBillingType)
+        .toList();
     if (rawStats == null && items.isNotEmpty) {
       final paid = activeBilling.where((i) => i.isPaid).toList();
       final unpaid = activeBilling.where((i) => !i.isPaid).toList();
@@ -215,23 +191,25 @@ class InvoicesRepository {
     return InvoicesFetchResult(
       items: items,
       stats: stats,
-      catalogLabels:
-          catalogLabels.isNotEmpty ? catalogLabels : defaultTypeLabels,
+      catalogLabels: catalogLabels.isNotEmpty
+          ? catalogLabels
+          : defaultTypeLabels,
       nextNumbers: nextNumbers,
       fromCache: fromCache,
     );
   }
 
-  Future<({Map<int, ProjectAutofillEntry> byProject, Map<String, String> nextNumbers})>
-      fetchProjectAutofill() async {
+  @override
+  Future<InvoiceProjectAutofill> fetchProjectAutofill() async {
     if (!AppServices.isInitialized) {
-      return (
-        byProject: const <int, ProjectAutofillEntry>{},
-        nextNumbers: const <String, String>{},
+      return const InvoiceProjectAutofill(
+        byProject: <int, ProjectAutofillEntry>{},
+        nextNumbers: <String, String>{},
       );
     }
-    final res =
-        await AppServices.instance.apiClient.get('/invoices/project-autofill');
+    final res = await AppServices.instance.apiClient.get(
+      '/invoices/project-autofill',
+    );
     final data = res.dataMap;
     final rawAutofill = data['project_autofill'];
     final map = <int, ProjectAutofillEntry>{};
@@ -245,13 +223,14 @@ class InvoicesRepository {
             map[id] = ProjectAutofillEntry(
               projectId: id,
               projectCode: m['project_code'] as String? ?? '-',
-              projectName: m['project_name'] as String? ??
-                  m['name'] as String? ??
-                  '-',
-              recipientName: m['recipient_name'] as String? ??
+              projectName:
+                  m['project_name'] as String? ?? m['name'] as String? ?? '-',
+              recipientName:
+                  m['recipient_name'] as String? ??
                   m['client_name'] as String? ??
                   '',
-              recipientAddress: m['recipient_address'] as String? ??
+              recipientAddress:
+                  m['recipient_address'] as String? ??
                   m['client_address'] as String? ??
                   m['location'] as String? ??
                   '',
@@ -266,9 +245,10 @@ class InvoicesRepository {
         : const <String, dynamic>{};
     final nextNumbers = rawNumbers.map((k, v) => MapEntry(k, '$v'));
 
-    return (byProject: map, nextNumbers: nextNumbers);
+    return InvoiceProjectAutofill(byProject: map, nextNumbers: nextNumbers);
   }
 
+  @override
   Future<CompanyDocumentEntity> fetchDetail(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -277,6 +257,7 @@ class InvoicesRepository {
     return CompanyDocumentEntity.fromJson(res.dataMap);
   }
 
+  @override
   Future<CompanyDocumentEntity> createDocument({
     required String documentType,
     int? projectId,
@@ -318,20 +299,23 @@ class InvoicesRepository {
     return CompanyDocumentEntity.fromJson(res.dataMap);
   }
 
+  @override
   Future<({CompanyDocumentEntity document, String message})> togglePaid(
     int id,
   ) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res =
-        await AppServices.instance.apiClient.patch('/invoices/$id/toggle-paid');
+    final res = await AppServices.instance.apiClient.patch(
+      '/invoices/$id/toggle-paid',
+    );
     return (
       document: CompanyDocumentEntity.fromJson(res.dataMap),
       message: res.message,
     );
   }
 
+  @override
   Future<String> archiveToProject(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -342,6 +326,7 @@ class InvoicesRepository {
     return res.message;
   }
 
+  @override
   Future<({CompanyDocumentEntity document, String message})> revokeDocument(
     int id, {
     String? reason,
@@ -362,6 +347,7 @@ class InvoicesRepository {
     );
   }
 
+  @override
   Future<String> deleteDocument(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');

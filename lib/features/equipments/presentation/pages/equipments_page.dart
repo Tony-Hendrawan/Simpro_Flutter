@@ -6,9 +6,15 @@ import '../../../../core/access_control.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../domain/entities/equipment_entity.dart';
+import '../../domain/entities/equipment_rental_entity.dart';
+import '../../domain/use_cases/create_equipment_use_case.dart';
+import '../../domain/use_cases/get_equipment_rentals_use_case.dart';
+import '../../domain/use_cases/get_equipments_use_case.dart';
+import '../../domain/use_cases/update_equipment_status_use_case.dart';
+import '../blocs/equipments_bloc.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
-import '../../data/models/equipment_model.dart';
 import '../../data/repositories/equipments_repository.dart';
 
 class EquipmentsPage extends StatefulWidget {
@@ -26,9 +32,10 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   final _repo = EquipmentsRepository();
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
+  late final EquipmentsBloc _bloc;
 
-  List<EquipmentModel> _equipments = const [];
-  List<EquipmentRentalModel> _rentals = const [];
+  List<EquipmentEntity> _equipments = const [];
+  List<EquipmentRentalEntity> _rentals = const [];
   String _statusFilter = '';
   bool _loading = true;
   bool _fromCache = false;
@@ -39,6 +46,10 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
+    _bloc = EquipmentsBloc(
+      getEquipmentsUseCase: GetEquipmentsUseCase(_repo),
+      getRentalsUseCase: GetEquipmentRentalsUseCase(_repo),
+    );
     _load();
   }
 
@@ -46,6 +57,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   void dispose() {
     _tabCtrl.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
@@ -55,39 +67,18 @@ class _EquipmentsPageState extends State<EquipmentsPage>
       _error = null;
       _rentalsError = null;
     });
-    EquipmentsFetchResult? eqRes;
-    Object? eqErr;
-    try {
-      eqRes = await _repo.fetchEquipments(
-        status: _statusFilter,
-        search: _searchCtrl.text,
-      );
-    } catch (e) {
-      eqErr = e;
-    }
-
-    List<EquipmentRentalModel>? rentalRes;
-    Object? rentalErr;
-    try {
-      rentalRes = await _repo.fetchRentals();
-    } catch (e) {
-      rentalErr = e;
-    }
-
+    final result = await _bloc.load(
+      status: _statusFilter,
+      search: _searchCtrl.text,
+    );
     if (!mounted) return;
     setState(() {
-      if (eqRes != null) {
-        _equipments = eqRes.equipments;
-        _fromCache = eqRes.fromCache;
-      } else if (eqErr != null) {
-        _error = eqErr.toString();
-      }
-      if (rentalRes != null) {
-        _rentals = rentalRes;
-      } else if (rentalErr != null) {
-        _rentalsError = rentalErr.toString();
-      }
-      _loading = false;
+      _equipments = result.equipments;
+      _rentals = result.rentals;
+      _fromCache = result.fromCache;
+      _error = result.error;
+      _rentalsError = result.rentalsError;
+      _loading = result.loading;
     });
   }
 
@@ -100,7 +91,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _EquipmentCreateSheet(
-        repo: _repo,
+        createUseCase: CreateEquipmentUseCase(_repo),
         decoBuilder: _deco,
       ),
     );
@@ -112,7 +103,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     }
   }
 
-  Future<void> _changeStatus(EquipmentModel eq) async {
+  Future<void> _changeStatus(EquipmentEntity eq) async {
     List<ProjectModel> projects = const [];
     try {
       projects = (await _projectsRepo.fetchProjects()).projects;
@@ -129,7 +120,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _EquipmentStatusSheet(
-        repo: _repo,
+        updateStatusUseCase: UpdateEquipmentStatusUseCase(_repo),
         equipment: eq,
         projects: projects,
         decoBuilder: _deco,
@@ -145,8 +136,9 @@ class _EquipmentsPageState extends State<EquipmentsPage>
 
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.equipmentsCreate);
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.equipmentsCreate,
+    );
     final canEdit = AccessControl.canPermission(AppPermissions.equipmentsEdit);
 
     return Scaffold(
@@ -192,10 +184,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           Expanded(
             child: TabBarView(
               controller: _tabCtrl,
-              children: [
-                _buildListTab(canEdit),
-                _buildRentalsTab(),
-              ],
+              children: [_buildListTab(canEdit), _buildRentalsTab()],
             ),
           ),
         ],
@@ -231,24 +220,28 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                ('', 'Semua'),
-                ('tersedia', 'Tersedia'),
-                ('dipinjam', 'Dipinjam'),
-                ('diservis', 'Diservis'),
-              ].map((f) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(f.$2, style: const TextStyle(fontSize: 11.5)),
-                    selected: _statusFilter == f.$1,
-                    onSelected: (_) {
-                      setState(() => _statusFilter = f.$1);
-                      _load();
-                    },
-                  ),
-                );
-              }).toList(),
+              children:
+                  [
+                    ('', 'Semua'),
+                    ('tersedia', 'Tersedia'),
+                    ('dipinjam', 'Dipinjam'),
+                    ('diservis', 'Diservis'),
+                  ].map((f) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          f.$2,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: _statusFilter == f.$1,
+                        onSelected: (_) {
+                          setState(() => _statusFilter = f.$1);
+                          _load();
+                        },
+                      ),
+                    );
+                  }).toList(),
             ),
           ),
           if (_fromCache)
@@ -475,11 +468,11 @@ class _EquipmentsPageState extends State<EquipmentsPage>
 }
 
 class _EquipmentCreateSheet extends StatefulWidget {
-  final EquipmentsRepository repo;
+  final CreateEquipmentUseCase createUseCase;
   final InputDecoration Function(String) decoBuilder;
 
   const _EquipmentCreateSheet({
-    required this.repo,
+    required this.createUseCase,
     required this.decoBuilder,
   });
 
@@ -514,7 +507,7 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
       'daily_cost': num.tryParse(_costCtrl.text.trim()) ?? 0,
     };
     try {
-      final msg = await widget.repo.createEquipment(payload);
+      final msg = await widget.createUseCase(payload);
       if (!mounted) return;
       Navigator.pop(
         context,
@@ -555,7 +548,9 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _codeCtrl,
-                decoration: widget.decoBuilder('Kode Inventaris (mis. EXC-010)'),
+                decoration: widget.decoBuilder(
+                  'Kode Inventaris (mis. EXC-010)',
+                ),
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
               ),
@@ -608,13 +603,13 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
 }
 
 class _EquipmentStatusSheet extends StatefulWidget {
-  final EquipmentsRepository repo;
-  final EquipmentModel equipment;
+  final UpdateEquipmentStatusUseCase updateStatusUseCase;
+  final EquipmentEntity equipment;
   final List<ProjectModel> projects;
   final InputDecoration Function(String) decoBuilder;
 
   const _EquipmentStatusSheet({
-    required this.repo,
+    required this.updateStatusUseCase,
     required this.equipment,
     required this.projects,
     required this.decoBuilder,
@@ -692,7 +687,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
     }
     setState(() => _saving = true);
     try {
-      final msg = await widget.repo.updateStatus(
+      final msg = await widget.updateStatusUseCase(
         id: widget.equipment.id,
         status: _status,
         currentProjectId: _status == 'dipinjam' ? _projectId : null,
@@ -746,7 +741,10 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }

@@ -10,6 +10,12 @@ import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../invoices/presentation/pages/invoices_page.dart';
 import '../../data/repositories/finance_repository.dart';
+import '../../domain/entities/finance_dashboard_entity.dart';
+import '../../domain/use_cases/get_finance_categories_use_case.dart';
+import '../../domain/use_cases/get_finance_dashboard_use_case.dart';
+import '../../domain/use_cases/store_finance_transaction_use_case.dart';
+import '../../domain/use_cases/void_finance_transaction_use_case.dart';
+import '../blocs/finance_bloc.dart';
 
 class FinancePage extends StatefulWidget {
   const FinancePage({super.key});
@@ -26,8 +32,12 @@ class _FinancePageState extends State<FinancePage>
   final _repo = FinanceRepository();
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
+  late final FinanceBloc _bloc;
+  late final StoreFinanceTransactionUseCase _storeTransactionUseCase;
+  late final VoidFinanceTransactionUseCase _voidTransactionUseCase;
+  late final GetFinanceCategoriesUseCase _getCategoriesUseCase;
 
-  FinanceDashboardData _data = const FinanceDashboardData();
+  FinanceDashboardEntity _data = const FinanceDashboardEntity();
   List<Map<String, dynamic>> _invoices = const [];
   String _typeFilter = '';
   bool _loading = true;
@@ -38,6 +48,10 @@ class _FinancePageState extends State<FinancePage>
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
+    _bloc = FinanceBloc(getDashboardUseCase: GetFinanceDashboardUseCase(_repo));
+    _storeTransactionUseCase = StoreFinanceTransactionUseCase(_repo);
+    _voidTransactionUseCase = VoidFinanceTransactionUseCase(_repo);
+    _getCategoriesUseCase = GetFinanceCategoriesUseCase(_repo);
     _load();
   }
 
@@ -45,6 +59,7 @@ class _FinancePageState extends State<FinancePage>
   void dispose() {
     _tabCtrl.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
@@ -54,33 +69,15 @@ class _FinancePageState extends State<FinancePage>
       _error = null;
       _invoicesError = null;
     });
-    FinanceDashboardData? financeData;
-    String? financeError;
-    List<Map<String, dynamic>>? invoices;
-    String? invoicesError;
-
-    try {
-      financeData = await _repo.fetchFinance(
-        type: _typeFilter,
-        search: _searchCtrl.text,
-      );
-    } catch (e) {
-      financeError = e.toString();
-    }
-
-    try {
-      invoices = await _repo.fetchInvoices();
-    } catch (e) {
-      invoicesError = e.toString();
-    }
-
+    final state = await _bloc.load(type: _typeFilter, search: _searchCtrl.text);
     if (!mounted) return;
     setState(() {
-      if (financeData != null) _data = financeData;
-      _error = financeError;
-      if (invoices != null) _invoices = invoices;
-      _invoicesError = invoicesError;
-      _loading = false;
+      final result = state.result;
+      if (result?.finance != null) _data = result!.finance!;
+      _error = result?.financeError;
+      if (result?.invoices != null) _invoices = result!.invoices!;
+      _invoicesError = result?.invoicesError;
+      _loading = state.loading;
     });
   }
 
@@ -115,7 +112,7 @@ class _FinancePageState extends State<FinancePage>
     }
 
     try {
-      categories = await _repo.fetchCategories();
+      categories = await _getCategoriesUseCase();
     } catch (e) {
       categoriesError = e.toString();
     }
@@ -129,7 +126,7 @@ class _FinancePageState extends State<FinancePage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _FinanceTransactionSheet(
-        repo: _repo,
+        storeTransactionUseCase: _storeTransactionUseCase,
         projects: projects,
         categories: categories,
         categoriesError: categoriesError,
@@ -146,7 +143,7 @@ class _FinancePageState extends State<FinancePage>
     );
     if (reason == null || reason.length < 3 || !mounted) return;
     try {
-      final msg = await _repo.voidTransaction(id, reason);
+      final msg = await _voidTransactionUseCase(id, reason);
       if (!mounted) return;
       _showSnack(msg);
       unawaited(_load());
@@ -224,10 +221,7 @@ class _FinancePageState extends State<FinancePage>
           Expanded(
             child: TabBarView(
               controller: _tabCtrl,
-              children: [
-                _buildLedgerTab(canCreate),
-                _buildInvoicesTab(),
-              ],
+              children: [_buildLedgerTab(canCreate), _buildInvoicesTab()],
             ),
           ),
         ],
@@ -303,23 +297,27 @@ class _FinancePageState extends State<FinancePage>
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                ('', 'Semua'),
-                ('income', 'Pemasukan'),
-                ('expense', 'Pengeluaran'),
-              ].map((f) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(f.$2, style: const TextStyle(fontSize: 11.5)),
-                    selected: _typeFilter == f.$1,
-                    onSelected: (_) {
-                      setState(() => _typeFilter = f.$1);
-                      _load();
-                    },
-                  ),
-                );
-              }).toList(),
+              children:
+                  [
+                    ('', 'Semua'),
+                    ('income', 'Pemasukan'),
+                    ('expense', 'Pengeluaran'),
+                  ].map((f) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          f.$2,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: _typeFilter == f.$1,
+                        onSelected: (_) {
+                          setState(() => _typeFilter = f.$1);
+                          _load();
+                        },
+                      ),
+                    );
+                  }).toList(),
             ),
           ),
           const SizedBox(height: 12),
@@ -381,7 +379,10 @@ class _FinancePageState extends State<FinancePage>
                     const SizedBox(height: 4),
                     Text(
                       t.description,
-                      style: const TextStyle(fontSize: 12, color: AppColors.ink),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.ink,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Row(
@@ -445,7 +446,8 @@ class _FinancePageState extends State<FinancePage>
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                onTap: () => Navigator.pushNamed(context, InvoicesPage.routeName),
+                onTap: () =>
+                    Navigator.pushNamed(context, InvoicesPage.routeName),
                 child: const Padding(
                   padding: EdgeInsets.all(14),
                   child: Row(
@@ -524,19 +526,21 @@ class _FinancePageState extends State<FinancePage>
               final badgeBg = isRevoked
                   ? AppColors.dangerSoft
                   : (!isBilling
-                      ? AppColors.primarySoft
-                      : (isPaid ? AppColors.successSoft : AppColors.warningSoft));
+                        ? AppColors.primarySoft
+                        : (isPaid
+                              ? AppColors.successSoft
+                              : AppColors.warningSoft));
               final badgeFg = isRevoked
                   ? AppColors.danger
                   : (!isBilling
-                      ? AppColors.primary
-                      : (isPaid ? AppColors.success : AppColors.warning));
+                        ? AppColors.primary
+                        : (isPaid ? AppColors.success : AppColors.warning));
               final badgeText = isRevoked
                   ? 'DICABUT'
                   : (!isBilling
-                      ? '${inv['status_label'] ?? inv['type_label'] ?? 'TERBIT'}'
-                          .toUpperCase()
-                      : (isPaid ? 'LUNAS' : 'BELUM LUNAS'));
+                        ? '${inv['status_label'] ?? inv['type_label'] ?? 'TERBIT'}'
+                              .toUpperCase()
+                        : (isPaid ? 'LUNAS' : 'BELUM LUNAS'));
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
@@ -604,8 +608,14 @@ class _FinancePageState extends State<FinancePage>
                       alignment: Alignment.centerRight,
                       child: OutlinedButton.icon(
                         onPressed: () => _downloadInvoicePdf(inv),
-                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-                        label: const Text('Unduh PDF', style: TextStyle(fontSize: 12)),
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          'Unduh PDF',
+                          style: TextStyle(fontSize: 12),
+                        ),
                       ),
                     ),
                   ],
@@ -670,14 +680,14 @@ class _FinancePageState extends State<FinancePage>
 }
 
 class _FinanceTransactionSheet extends StatefulWidget {
-  final FinanceRepository repo;
+  final StoreFinanceTransactionUseCase storeTransactionUseCase;
   final List<ProjectModel> projects;
   final List<Map<String, dynamic>> categories;
   final String? categoriesError;
   final InputDecoration Function(String label) decorationBuilder;
 
   const _FinanceTransactionSheet({
-    required this.repo,
+    required this.storeTransactionUseCase,
     required this.projects,
     required this.categories,
     this.categoriesError,
@@ -755,11 +765,12 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
 
     setState(() => _saving = true);
     try {
-      await widget.repo.storeTransaction(
+      await widget.storeTransactionUseCase(
         projectId: _projectId,
         financeCategoryId: _categoryId,
-        customCategoryName:
-            _categoryId == null ? _customCatCtrl.text.trim() : null,
+        customCategoryName: _categoryId == null
+            ? _customCatCtrl.text.trim()
+            : null,
         type: _type,
         amount: amt,
         date: normalizedDate,
@@ -785,13 +796,15 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
     final validProjectIds = widget.projects.map((p) => p.id).toList();
     final selectedProject =
         safeDropdownValue<int>(_projectId, validProjectIds) ??
-            widget.projects.first.id;
+        widget.projects.first.id;
     final validCategoryIds = [
       ...filteredCats.map((c) => (c['id'] as num?)?.toInt()).whereType<int>(),
       null,
     ];
-    final selectedCategory =
-        safeDropdownValue<int?>(_categoryId, validCategoryIds);
+    final selectedCategory = safeDropdownValue<int?>(
+      _categoryId,
+      validCategoryIds,
+    );
 
     return Padding(
       padding: EdgeInsets.only(
@@ -917,8 +930,9 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
                   Expanded(
                     child: TextFormField(
                       controller: _amountCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: widget.decorationBuilder('Nominal (Rp)'),
                       validator: (v) {
                         if (parseFlexibleAmount(v ?? '') <= 0) {
@@ -932,17 +946,17 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
                   Expanded(
                     child: TextFormField(
                       controller: _dateCtrl,
-                      decoration:
-                          widget.decorationBuilder('Tanggal (YYYY-MM-DD)')
-                              .copyWith(
-                        suffixIcon: IconButton(
-                          icon: const Icon(
-                            Icons.calendar_today_outlined,
-                            size: 18,
+                      decoration: widget
+                          .decorationBuilder('Tanggal (YYYY-MM-DD)')
+                          .copyWith(
+                            suffixIcon: IconButton(
+                              icon: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 18,
+                              ),
+                              onPressed: _pickDate,
+                            ),
                           ),
-                          onPressed: _pickDate,
-                        ),
-                      ),
                       validator: (v) {
                         final iso = toIsoDateOnly(v);
                         if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(iso)) {

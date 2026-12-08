@@ -1,4 +1,5 @@
 import '../../domain/entities/material_entity.dart';
+import '../../domain/entities/material_transaction_entity.dart';
 
 class MaterialModel extends MaterialEntity {
   const MaterialModel({
@@ -37,42 +38,24 @@ class MaterialModel extends MaterialEntity {
   }
 }
 
-class MaterialTransactionModel {
-  final int id;
-  final int materialId;
-  final String materialName;
-  final String materialUnit;
-  final String type; // 'in' | 'out'
-  final int quantity;
-  final String? supplier;
-  final int? projectId;
-  final String? projectName;
-  final String transactionDate;
-  final String? recordedBy;
-  final bool hasDeliveryOrder;
-  final String? deliveryOrderUrl;
-  final String? voidedAt;
-  final String? voidReason;
-
+class MaterialTransactionModel extends MaterialTransactionEntity {
   const MaterialTransactionModel({
-    required this.id,
-    required this.materialId,
-    required this.materialName,
-    required this.materialUnit,
-    required this.type,
-    required this.quantity,
-    this.supplier,
-    this.projectId,
-    this.projectName,
-    required this.transactionDate,
-    this.recordedBy,
-    this.hasDeliveryOrder = false,
-    this.deliveryOrderUrl,
-    this.voidedAt,
-    this.voidReason,
+    required super.id,
+    required super.materialId,
+    required super.materialName,
+    required super.materialUnit,
+    required super.type,
+    required super.quantity,
+    super.supplier,
+    super.projectId,
+    super.projectName,
+    required super.transactionDate,
+    super.recordedBy,
+    super.hasDeliveryOrder,
+    super.deliveryOrderUrl,
+    super.voidedAt,
+    super.voidReason,
   });
-
-  bool get isVoided => voidedAt != null && voidedAt!.isNotEmpty;
 
   factory MaterialTransactionModel.fromJson(Map<String, dynamic> json) {
     return MaterialTransactionModel(

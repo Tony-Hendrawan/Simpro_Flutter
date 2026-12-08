@@ -9,6 +9,7 @@ import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../notifications/data/repositories/notification_repository.dart';
+import '../../../notifications/domain/repositories/notification_repository_contract.dart';
 import '../../../notifications/presentation/pages/notifications_body.dart';
 import '../../../profile/presentation/pages/profile_page.dart';
 import '../../data/repositories/dashboard_repository_impl.dart';
@@ -24,7 +25,7 @@ class DashboardPage extends StatefulWidget {
   final DashboardBloc? dashboardBloc;
   final Authentication? userOverride;
   final DateTime? currentDateOverride;
-  final NotificationRepository? notificationRepositoryOverride;
+  final NotificationRepositoryContract? notificationRepositoryOverride;
 
   const DashboardPage({
     super.key,
@@ -46,6 +47,7 @@ class _DashboardPageState extends State<DashboardPage>
   int _previousIndex = 0;
   int? _notificationsUnreadCount;
   late final DashboardBloc _dashboardBloc;
+  late final NotificationRepositoryContract _notificationRepository;
   late final bool _ownsBloc;
   ValueNotifier<Authentication?>? _fallbackUserNotifier;
   final ValueNotifier<int> _notificationsRefreshSignal = ValueNotifier<int>(0);
@@ -62,6 +64,8 @@ class _DashboardPageState extends State<DashboardPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _notificationRepository =
+        widget.notificationRepositoryOverride ?? NotificationRepository();
     _ownsBloc = widget.dashboardBloc == null;
     if (widget.dashboardBloc != null) {
       _dashboardBloc = widget.dashboardBloc!;
@@ -80,7 +84,9 @@ class _DashboardPageState extends State<DashboardPage>
       unawaited(AppServices.instance.authRepository.refreshProfile());
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     } else {
-      _fallbackUserNotifier = ValueNotifier<Authentication?>(widget.userOverride);
+      _fallbackUserNotifier = ValueNotifier<Authentication?>(
+        widget.userOverride,
+      );
     }
   }
 
@@ -160,8 +166,10 @@ class _DashboardPageState extends State<DashboardPage>
             widget.userOverride,
           ))
         : (AppServices.isInitialized
-            ? AppServices.instance.currentUserNotifier
-            : (_fallbackUserNotifier ??= ValueNotifier<Authentication?>(null)));
+              ? AppServices.instance.currentUserNotifier
+              : (_fallbackUserNotifier ??= ValueNotifier<Authentication?>(
+                  null,
+                )));
 
     return BlocProvider.value(
       value: _dashboardBloc,
@@ -236,7 +244,7 @@ class _DashboardPageState extends State<DashboardPage>
                         _buildDashboardTab(activeUser, effectiveUnread),
                         ModulesDirectoryBody(user: activeUser),
                         NotificationsBody(
-                          repository: widget.notificationRepositoryOverride,
+                          repository: _notificationRepository,
                           refreshSignal: _notificationsRefreshSignal,
                           onUnreadCountChanged: (c) {
                             if (_notificationsUnreadCount != c && mounted) {
@@ -370,8 +378,9 @@ class _DashboardPageState extends State<DashboardPage>
                   onRefresh: _refreshAll,
                   child: BlocBuilder<DashboardBloc, DashboardState>(
                     builder: (context, state) {
-                      final summary =
-                          state is DashboardSuccess ? state.summary : null;
+                      final summary = state is DashboardSuccess
+                          ? state.summary
+                          : null;
                       final todayText = AppFormatters.dateFullWithDay(
                         widget.currentDateOverride ?? DateTime.now(),
                       );
@@ -383,12 +392,7 @@ class _DashboardPageState extends State<DashboardPage>
                         padding: EdgeInsets.zero,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              20,
-                              14,
-                              20,
-                              0,
-                            ),
+                            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -460,9 +464,7 @@ class _DashboardPageState extends State<DashboardPage>
                           const SizedBox(height: 18),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: DashboardAccessiblePagesScaffold(
-                              user: user,
-                            ),
+                            child: DashboardAccessiblePagesScaffold(user: user),
                           ),
                           if (summary != null) ...[
                             const SizedBox(height: 16),
@@ -471,8 +473,9 @@ class _DashboardPageState extends State<DashboardPage>
                                 14,
                                 0,
                                 14,
-                                DashboardBottomNavBar
-                                    .reservedScrollBottomPadding(context),
+                                DashboardBottomNavBar.reservedScrollBottomPadding(
+                                  context,
+                                ),
                               ),
                               child: DashboardSimpleInsightsSection(
                                 summary: summary,
@@ -480,8 +483,10 @@ class _DashboardPageState extends State<DashboardPage>
                             ),
                           ] else
                             SizedBox(
-                              height: DashboardBottomNavBar
-                                  .reservedScrollBottomPadding(context),
+                              height:
+                                  DashboardBottomNavBar.reservedScrollBottomPadding(
+                                    context,
+                                  ),
                             ),
                         ],
                       );
@@ -564,7 +569,10 @@ class _DashboardPageState extends State<DashboardPage>
                 foregroundColor: AppColors.primary,
                 backgroundColor: Colors.white,
                 side: const BorderSide(color: AppColors.border),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
@@ -742,15 +750,16 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 320),
-      value: 1.0,
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {});
-        }
-      });
+    _controller =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 320),
+          value: 1.0,
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {});
+          }
+        });
   }
 
   @override
@@ -775,7 +784,8 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
       animation: _controller,
       builder: (context, _) {
         final t = Curves.easeOutCubic.transform(_controller.value);
-        final isTransitioning = _controller.value < 1.0 &&
+        final isTransitioning =
+            _controller.value < 1.0 &&
             widget.previousIndex != widget.currentIndex;
 
         return Stack(

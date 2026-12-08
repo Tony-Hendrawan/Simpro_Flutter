@@ -9,7 +9,14 @@ import '../../../../core/ui/app_formatters.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/invoices_repository.dart';
+import '../../domain/entities/invoice_project_autofill.dart';
 import '../../domain/entities/company_document_entity.dart';
+import '../../domain/use_cases/get_invoices_use_case.dart';
+import '../../domain/use_cases/create_invoice_use_case.dart';
+import '../../domain/use_cases/get_invoice_project_autofill_use_case.dart';
+import '../../domain/use_cases/manage_invoice_use_case.dart';
+import '../../domain/use_cases/toggle_invoice_paid_use_case.dart';
+import '../blocs/invoices_bloc.dart';
 
 class InvoicesPage extends StatefulWidget {
   final InvoicesRepository? repository;
@@ -32,6 +39,9 @@ class InvoicesPage extends StatefulWidget {
 class _InvoicesPageState extends State<InvoicesPage> {
   late final InvoicesRepository _repo;
   late final ProjectsRepository _projectsRepo;
+  late final InvoicesBloc _bloc;
+  late final ToggleInvoicePaidUseCase _togglePaidUseCase;
+  late final ManageInvoiceUseCase _manageInvoiceUseCase;
   final _searchCtrl = TextEditingController();
 
   List<CompanyDocumentEntity> _items = const [];
@@ -50,12 +60,16 @@ class _InvoicesPageState extends State<InvoicesPage> {
     super.initState();
     _repo = widget.repository ?? InvoicesRepository();
     _projectsRepo = widget.projectsRepository ?? ProjectsRepository();
+    _bloc = InvoicesBloc(getInvoicesUseCase: GetInvoicesUseCase(_repo));
+    _togglePaidUseCase = ToggleInvoicePaidUseCase(_repo);
+    _manageInvoiceUseCase = ManageInvoiceUseCase(_repo);
     _load();
   }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
@@ -64,28 +78,24 @@ class _InvoicesPageState extends State<InvoicesPage> {
       _loading = true;
       _error = null;
     });
-    try {
-      final res = await _repo.fetchInvoices(
-        documentType: _selectedType,
-        status: _selectedStatus,
-        search: _searchCtrl.text,
-      );
-      if (!mounted) return;
-      setState(() {
+    final result = await _bloc.load(
+      documentType: _selectedType,
+      status: _selectedStatus,
+      search: _searchCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      final res = result.result;
+      if (res != null) {
         _items = res.items;
         _stats = res.stats;
         if (res.catalogLabels.isNotEmpty) _catalog = res.catalogLabels;
         if (res.nextNumbers.isNotEmpty) _nextNumbers = res.nextNumbers;
         _fromCache = res.fromCache;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+      }
+      _error = result.error;
+      _loading = result.loading;
+    });
   }
 
   void _showSnack(String message, {required bool isSuccess}) {
@@ -138,7 +148,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   Future<void> _togglePaid(CompanyDocumentEntity doc) async {
     try {
-      final res = await _repo.togglePaid(doc.id);
+      final res = await _togglePaidUseCase(doc.id);
       if (!mounted) return;
       _showSnack(res.message, isSuccess: true);
       await _load();
@@ -150,7 +160,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   Future<void> _archiveToProject(CompanyDocumentEntity doc) async {
     try {
-      final msg = await _repo.archiveToProject(doc.id);
+      final msg = await _manageInvoiceUseCase.archive(doc.id);
       if (!mounted) return;
       _showSnack(msg, isSuccess: true);
     } catch (e) {
@@ -167,7 +177,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
     if (confirmedReason == null || !mounted) return;
 
     try {
-      final res = await _repo.revokeDocument(
+      final res = await _manageInvoiceUseCase.revoke(
         doc.id,
         reason: confirmedReason.isEmpty ? null : confirmedReason,
       );
@@ -215,7 +225,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
     if (confirm != true || !mounted) return;
 
     try {
-      final msg = await _repo.deleteDocument(doc.id);
+      final msg = await _manageInvoiceUseCase.delete(doc.id);
       if (!mounted) return;
       _showSnack(msg, isSuccess: true);
       await _load();
@@ -239,7 +249,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
     }
 
     try {
-      final af = await _repo.fetchProjectAutofill();
+      final af = await GetInvoiceProjectAutofillUseCase(_repo)();
       autofillMap = af.byProject;
       if (af.nextNumbers.isNotEmpty) {
         suggestedNumbers = af.nextNumbers;
@@ -250,7 +260,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
     final created = await _showPartialBottomSheet<bool>(
       child: _CreateInvoiceSheetBody(
-        repository: _repo,
+        createInvoiceUseCase: CreateInvoiceUseCase(_repo),
         catalog: _catalog,
         projects: projects,
         autofillMap: autofillMap,
@@ -270,7 +280,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
   ) async {
     CompanyDocumentEntity detail = summaryDoc;
     try {
-      detail = await _repo.fetchDetail(summaryDoc.id);
+      detail = await _manageInvoiceUseCase.detail(summaryDoc.id);
     } catch (_) {}
     if (!mounted) return;
 
@@ -289,7 +299,8 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canManage = widget.canCreateOverride ??
+    final canManage =
+        widget.canCreateOverride ??
         AccessControl.canPermission(AppPermissions.financeCreate);
 
     return Scaffold(
@@ -401,7 +412,8 @@ class _InvoicesPageState extends State<InvoicesPage> {
                       AppErrorCard(message: _error!, onRetry: _load)
                     else if (_items.isEmpty)
                       _EmptyInvoicesCard(
-                        filtered: _selectedType.isNotEmpty ||
+                        filtered:
+                            _selectedType.isNotEmpty ||
                             _selectedStatus.isNotEmpty ||
                             _searchCtrl.text.trim().isNotEmpty,
                       )
@@ -452,28 +464,31 @@ class _InvoicesPageState extends State<InvoicesPage> {
             style: const TextStyle(fontSize: 13, color: AppColors.ink),
             decoration: _invoiceFieldDeco('Cari nomor, penerima, atau perihal')
                 .copyWith(
-              labelText: null,
-              hintText: 'Cari nomor surat atau penerima...',
-              hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.subtle),
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                size: 19,
-                color: AppColors.muted,
-              ),
-              suffixIcon: _searchCtrl.text.isEmpty
-                  ? null
-                  : IconButton(
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        _load();
-                      },
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppColors.muted,
-                      ),
-                    ),
-            ),
+                  labelText: null,
+                  hintText: 'Cari nomor surat atau penerima...',
+                  hintStyle: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.subtle,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: AppColors.muted,
+                  ),
+                  suffixIcon: _searchCtrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            _load();
+                          },
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                ),
           ),
           const SizedBox(height: 10),
           Row(
@@ -519,10 +534,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                 itemBuilder: (_) => [
                   const PopupMenuItem<String>(
                     value: '',
-                    child: Text(
-                      'Semua Jenis',
-                      style: TextStyle(fontSize: 13),
-                    ),
+                    child: Text('Semua Jenis', style: TextStyle(fontSize: 13)),
                   ),
                   for (final entry in _catalog.entries)
                     PopupMenuItem<String>(
@@ -1024,11 +1036,7 @@ class _StatusBadge extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
       ),
     );
   }
@@ -1145,7 +1153,10 @@ class _InvoiceDetailSheet extends StatelessWidget {
                 _infoRow('Proyek', detail.projectName),
               if (detail.subject != null && detail.subject!.isNotEmpty)
                 _infoRow('Perihal', detail.subject!),
-              _infoRow('Tgl Terbit', AppFormatters.dateShort(detail.issuedDate)),
+              _infoRow(
+                'Tgl Terbit',
+                AppFormatters.dateShort(detail.issuedDate),
+              ),
               if (detail.dueDate != null && detail.dueDate!.isNotEmpty)
                 _infoRow(
                   'Jatuh Tempo',
@@ -1396,14 +1407,14 @@ class _InvoiceLineControllers {
 }
 
 class _CreateInvoiceSheetBody extends StatefulWidget {
-  final InvoicesRepository repository;
+  final CreateInvoiceUseCase createInvoiceUseCase;
   final Map<String, String> catalog;
   final List<ProjectModel> projects;
   final Map<int, ProjectAutofillEntry> autofillMap;
   final Map<String, String> suggestedNumbers;
 
   const _CreateInvoiceSheetBody({
-    required this.repository,
+    required this.createInvoiceUseCase,
     required this.catalog,
     required this.projects,
     required this.autofillMap,
@@ -1500,8 +1511,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
   }
 
   Future<void> _submit() async {
-    if (_recipientCtrl.text.trim().isEmpty ||
-        _issuedCtrl.text.trim().isEmpty) {
+    if (_recipientCtrl.text.trim().isEmpty || _issuedCtrl.text.trim().isEmpty) {
       setState(
         () => _formError = 'Nama penerima dan tanggal terbit wajib diisi.',
       );
@@ -1527,7 +1537,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
           )
           .toList();
 
-      await widget.repository.createDocument(
+      await widget.createInvoiceUseCase(
         documentType: _docType,
         projectId: _projectId,
         documentNumber: _numberCtrl.text,
@@ -1760,8 +1770,9 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                     children: [
                       TextField(
                         controller: _itemRows[i].desc,
-                        decoration:
-                            _invoiceFieldDeco('Uraian pekerjaan / barang'),
+                        decoration: _invoiceFieldDeco(
+                          'Uraian pekerjaan / barang',
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Row(
@@ -1826,11 +1837,10 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         isExpanded: true,
-                        initialValue: safeDropdownValue<String>(
-                          _status,
-                          const ['unpaid', 'paid'],
-                          fallback: 'unpaid',
-                        ),
+                        initialValue: safeDropdownValue<String>(_status, const [
+                          'unpaid',
+                          'paid',
+                        ], fallback: 'unpaid'),
                         decoration: _invoiceFieldDeco('Status'),
                         items: const [
                           DropdownMenuItem(
