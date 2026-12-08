@@ -112,9 +112,9 @@ class AuthError extends Equatable {
       if (code == 404) {
         return AuthError(
           kind: AuthErrorKind.endpointNotFound,
-          title: 'Endpoint API Tidak Ditemukan',
+          title: 'Layanan Tidak Ditemukan',
           message: error.message,
-          hint: 'Pastikan Base URL server mengarah ke backend SIMPRO yang benar (/api/v1).',
+          hint: 'Layanan sedang dalam pembaruan atau tidak tersedia. Hubungi administrator jika masalah berlanjut.',
           statusCode: code,
         );
       }
@@ -139,7 +139,7 @@ class AuthError extends Equatable {
             kind: AuthErrorKind.invalidResponse,
             title: 'Respons Server Tidak Valid',
             message: error.message,
-            hint: 'Periksa kembali alamat API server di pengaturan jika masalah berlanjut.',
+            hint: 'Koneksi ke layanan sedang terganggu. Coba beberapa saat lagi.',
             statusCode: code,
           );
         }
@@ -174,8 +174,8 @@ class AuthError extends Equatable {
       return const AuthError(
         kind: AuthErrorKind.invalidResponse,
         title: 'Format Respons Tidak Dikenali',
-        message: 'Server mengirimkan data yang tidak sesuai format JSON SIMPRO.',
-        hint: 'Pastikan URL server mengarah ke layanan API SIMPRO yang benar.',
+        message: 'Data yang diterima dari sistem tidak sesuai.',
+        hint: 'Periksa koneksi internet Anda atau coba beberapa saat lagi.',
       );
     }
 
