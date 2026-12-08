@@ -200,6 +200,7 @@ void main() {
   testWidgets('Auth page shows Welcome intro then transitions smoothly to Login form', (
     WidgetTester tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
     expect(AppConfig.baseUrl, 'https://simpro.arthamasgraha.tech/api/v1');
 
     await tester.pumpWidget(const SimproApp());
@@ -276,21 +277,19 @@ void main() {
 
     await tester.tap(find.text('TriggerSuccess'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Login Berhasil'), findsOneWidget);
-    expect(find.text('Selamat datang kembali, Owner'), findsOneWidget);
-    expect(find.text('Pemilik Sistem (Owner)'), findsOneWidget);
+    expect(find.text('Mohon tunggu selama 3 detik...'), findsOneWidget);
 
-    await tester.tap(find.text('Masuk ke Dashboard'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Login Berhasil'), findsNothing);
 
     await tester.tap(find.text('TriggerFail'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('OTENTIKASI 401'), findsOneWidget);
-    expect(find.text('Username atau Kata Sandi Salah'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Login Gagal'), findsOneWidget);
+    expect(find.text('Coba Lagi'), findsOneWidget);
   });
 
   group('AuthError classification handles all API & network errors', () {
