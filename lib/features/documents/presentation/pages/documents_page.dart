@@ -693,37 +693,8 @@ class _DocumentsPageState extends State<DocumentsPage>
                                       ),
                                     ),
                                   if (doc.hasSystemFile)
-                                    OutlinedButton.icon(
+                                    ViewDocumentButton(
                                       onPressed: () => _download(doc),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.primary,
-                                        side: const BorderSide(
-                                          color: Color(0xFFBFDBFE),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 5,
-                                        ),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            18,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.download_outlined,
-                                        size: 15,
-                                      ),
-                                      label: const Text(
-                                        'Unduh',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
                                     )
                                   else if ((doc.googleDriveUrl ?? '')
                                       .trim()
