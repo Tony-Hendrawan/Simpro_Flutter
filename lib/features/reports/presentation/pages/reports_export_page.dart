@@ -372,6 +372,20 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
                               ),
                             ),
                           ),
+                          if (state.exportResult?.bytes != null &&
+                              state.exportResult?.format == 'pdf') ...[
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ViewDocumentButton(
+                                onPressed: () => PdfPreviewPage.openBytes(
+                                  context,
+                                  bytes: state.exportResult!.bytes!,
+                                  title: 'Laporan ${state.exportResult!.reportType}',
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
