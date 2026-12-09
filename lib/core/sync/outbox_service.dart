@@ -11,6 +11,7 @@ import '../db/app_database.dart';
 import '../network/api_client.dart';
 import '../network/api_exception.dart';
 import '../network/connectivity_service.dart';
+import '../notifications/local_notification_service.dart';
 import '../platform/platform_io.dart';
 import '../storage/token_store.dart';
 
@@ -44,6 +45,15 @@ void simproOutboxDispatcher() {
 
     try {
       final result = await service.flushPending();
+      final localNotifs = LocalNotificationService(
+        db: db,
+        apiClient: apiClient,
+        connectivity: connectivity,
+        canCheck: () async => true,
+        enableSystemNotifications: true,
+      );
+      await localNotifs.init(startForegroundPolling: false);
+      await localNotifs.checkAndNotifyUnread();
       return !result.hasRetryableError;
     } catch (_) {
       return false;
