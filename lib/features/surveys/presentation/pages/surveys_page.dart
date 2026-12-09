@@ -45,13 +45,12 @@ class _SurveysPageState extends State<SurveysPage> {
   late final _updateSurvey = UpdateSurveyUseCase(_repo);
   late final SurveysBloc _bloc;
   String _selectedStatus = '';
+  Timer? _searchDebounce;
 
   static const _statusFilters = [
     ('', 'Semua'),
-    ('draft', 'Draf'),
     ('pending', 'Menunggu'),
-    ('review', 'Sedang Ditinjau'),
-    ('approved', 'Diterima'),
+    ('approved', 'Disetujui'),
     ('rejected', 'Ditolak'),
   ];
 
@@ -71,12 +70,28 @@ class _SurveysPageState extends State<SurveysPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
     }
     _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged() {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _load();
+    });
+  }
+
+  void _resetFilters() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() => _selectedStatus = '');
+    _load();
   }
 
   Future<void> _load() =>
@@ -100,32 +115,44 @@ class _SurveysPageState extends State<SurveysPage> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0x66091020),
-      builder: (sheetCtx) => ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(
-              top: BorderSide(color: Color(0xFFD6E3F4), width: 1.2),
-            ),
-          ),
-          padding: EdgeInsets.fromLTRB(
-            20,
-            10,
-            20,
-            MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: SurveySubmissionForm(
-              createSurvey: _createSurvey,
-              submitDraft: _submitSurveyDraft,
-              updateSurvey: _updateSurvey,
-              projects: projects,
-              photoRequired: _bloc.state.photoRequired,
-              existing: existing,
-              showSheetChrome: true,
-              onCancel: () => Navigator.pop(sheetCtx),
-              onSaved: (res) => Navigator.pop(sheetCtx, res),
+      sheetAnimationStyle: AnimationStyle(
+        duration: const Duration(milliseconds: 340),
+        reverseDuration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
+      builder: (sheetCtx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom),
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.56,
+          minChildSize: 0.45,
+          maxChildSize: 0.94,
+          builder: (ctx, scrollCtrl) => ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            child: Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  top: BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+                ),
+              ),
+              child: SingleChildScrollView(
+                controller: scrollCtrl,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                child: SurveySubmissionForm(
+                  createSurvey: _createSurvey,
+                  submitDraft: _submitSurveyDraft,
+                  updateSurvey: _updateSurvey,
+                  projects: projects,
+                  photoRequired: _bloc.state.photoRequired,
+                  existing: existing,
+                  showSheetChrome: true,
+                  onCancel: () => Navigator.pop(sheetCtx),
+                  onSaved: (res) => Navigator.pop(sheetCtx, res),
+                ),
+              ),
             ),
           ),
         ),
@@ -245,6 +272,7 @@ class _SurveysPageState extends State<SurveysPage> {
         return [
           if (canEdit)
             OutlinedButton.icon(
+              key: Key('survey_edit_${current.id}'),
               onPressed: () {
                 Navigator.pop(sheetCtx);
                 _openSurveyForm(existing: current);
@@ -254,19 +282,22 @@ class _SurveysPageState extends State<SurveysPage> {
             ),
           if (canSubmit)
             ElevatedButton.icon(
+              key: Key('survey_submit_${current.id}'),
               onPressed: () {
                 Navigator.pop(sheetCtx);
                 _submitDraft(current);
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1E3A8A),
+                backgroundColor: const Color(0xFF1D4ED8),
                 foregroundColor: Colors.white,
+                elevation: 0,
               ),
               icon: const Icon(Icons.send_rounded, size: 16),
               label: const Text('Ajukan Peninjauan'),
             ),
           if (_canDeleteSurvey)
             TextButton.icon(
+              key: Key('survey_delete_${current.id}'),
               onPressed: () {
                 Navigator.pop(sheetCtx);
                 _confirmDelete(current);
@@ -287,53 +318,52 @@ class _SurveysPageState extends State<SurveysPage> {
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFEAF2FC),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ProgressRichBackdrop(
-            assetPath: 'assets/images/validation_backdrop.jpg',
-            vivid: true,
-          ),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                ProgressModernHeader(
-                  eyebrow: 'LAPANGAN',
-                  title: 'Survei Lokasi',
-                  backButtonKey: const Key('surveys_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
-                  trailing: canCreate ? _buildCreateButton() : null,
-                ),
-                const OfflineSyncBanner(),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                      children: [
-                        _buildFilterPanel(),
-                        const SizedBox(height: 12),
-                        _buildOutboxBanner(),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: _buildBody(),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Survei Lokasi',
+              backButtonKey: const Key('surveys_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canCreate ? _buildCreateButton() : null,
             ),
-          ),
-        ],
+            const OfflineSyncBanner(),
+            _buildFilterPanel(),
+            Expanded(
+              child: RefreshIndicator(
+                color: const Color(0xFF1D4ED8),
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    4,
+                    0,
+                    MediaQuery.paddingOf(context).bottom + 28,
+                  ),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: _buildOutboxBanner(),
+                    ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _buildBody(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -348,33 +378,57 @@ class _SurveysPageState extends State<SurveysPage> {
   }
 
   Widget _buildBodyForState(SurveysState state) {
+    final hasActiveFilter =
+        _searchCtrl.text.trim().isNotEmpty || _selectedStatus.isNotEmpty;
+
     if (state.loading && state.surveys.isEmpty) {
-      return const AppLoadingSkeleton(
+      return const Padding(
         key: ValueKey('surveys_skeleton'),
-        itemCount: 3,
+        padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
+        child: AppLoadingSkeleton(itemCount: 3),
       );
     }
     if (state.error != null && state.surveys.isEmpty) {
-      return AppErrorCard(
+      return Padding(
         key: const ValueKey('surveys_error'),
-        message: state.error!,
-        onRetry: _load,
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+        child: AppErrorCard(
+          message: state.error!,
+          onRetry: _load,
+        ),
       );
     }
     if (state.surveys.isEmpty) {
-      return Container(
+      return Padding(
         key: const ValueKey('surveys_empty'),
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFD6E3F4)),
-        ),
-        child: const Center(
-          child: Text(
-            'Belum ada data survei lokasi.',
-            style: TextStyle(color: AppColors.muted),
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 64),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Belum ada survei ditemukan',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted,
+              ),
+            ),
+            if (hasActiveFilter) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _resetFilters,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF1D4ED8),
+                  textStyle: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('Reset Filter'),
+              ),
+            ],
+          ],
         ),
       );
     }
@@ -390,27 +444,34 @@ class _SurveysPageState extends State<SurveysPage> {
     );
   }
 
-  /// Tombol ajukan survei bergaya navy modern di header.
+  /// Tombol ajukan survei pill biru korporat di header.
   Widget _buildCreateButton() {
     return ProgressTapScale(
       child: Tooltip(
         message: 'Ajukan Survei',
         child: Material(
           key: const Key('surveys_create_button'),
-          color: const Color(0xFF1E3A8A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
+          color: const Color(0xFF1D4ED8),
+          borderRadius: BorderRadius.circular(999),
           child: InkWell(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(999),
             onTap: () => _openSurveyForm(),
-            child: const SizedBox(
-              width: 40,
-              height: 38,
-              child: Icon(
-                Icons.add_location_alt_rounded,
-                color: Colors.white,
-                size: 20,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_rounded, color: Colors.white, size: 16),
+                  SizedBox(width: 4),
+                  Text(
+                    'Ajukan',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -419,35 +480,25 @@ class _SurveysPageState extends State<SurveysPage> {
     );
   }
 
-  /// Panel kaca berisi pencarian dan filter status survei.
+  /// Panel pencarian pill putih dan tab status survei.
   Widget _buildFilterPanel() {
-    return BlocProvider.value(
-      value: _bloc,
-      child: BlocBuilder<SurveysBloc, SurveysState>(
-        builder: (context, state) => SurveyFilterPanel(
-          controller: _searchCtrl,
-          hint: 'Cari proyek, jenis tanah, atau keterangan...',
-          filters: _statusFilters,
-          selected: _selectedStatus,
-          onTextChanged: () => setState(() {}),
-          onSubmit: _load,
-          onClear: () {
-            _searchCtrl.clear();
-            setState(() {});
-            _load();
-          },
-          onSelect: (status) {
-            setState(() => _selectedStatus = status);
-            _load();
-          },
-          footer: state.fromCache
-              ? const Text(
-                  'Menampilkan daftar tersimpan (offline)',
-                  style: TextStyle(fontSize: 11, color: AppColors.warning),
-                )
-              : null,
-        ),
-      ),
+    return SurveyFilterPanel(
+      controller: _searchCtrl,
+      hint: 'Cari proyek, jenis tanah, atau keterangan...',
+      filters: _statusFilters,
+      selected: _selectedStatus,
+      onTextChanged: _onSearchChanged,
+      onSubmit: _load,
+      onClear: () {
+        _searchDebounce?.cancel();
+        _searchCtrl.clear();
+        setState(() {});
+        _load();
+      },
+      onSelect: (status) {
+        setState(() => _selectedStatus = status);
+        _load();
+      },
     );
   }
 
@@ -498,127 +549,109 @@ class _SurveysPageState extends State<SurveysPage> {
   }
 
   Widget _buildSurveyCard(SurveyEntity s) {
-    final canEdit = _canEditSurvey(s);
-    final canSubmit = s.status == 'draft' || s.status == 'rejected';
-    final canDelete = _canDeleteSurvey;
+    final statusColor = surveyStatusColor(s.status);
 
-    return SurveyCardShell(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _openDetail(s),
-        child: Column(
+    return Container(
+      key: Key('survey_card_${s.id}'),
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+          color: Colors.white,
+          child: InkWell(
+            onTap: () => _openDetail(s),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    s.projectName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.fact_check_rounded,
+                size: 22,
+                color: statusColor,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s.projectName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SurveyStatusBadge(status: s.status),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${s.surveyorName} · ${s.surveyDate}',
                     style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
+                      fontSize: 11.5,
+                      color: AppColors.muted,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: SurveyStatusBadge(status: s.status),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${s.surveyorName} · ${s.surveyDate}',
-              style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-            ),
-            if (s.landCondition.isNotEmpty ||
-                s.areaSize != null ||
-                s.elevation != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                [
-                  if (s.landCondition.isNotEmpty) 'Kondisi: ${s.landCondition}',
-                  if (s.areaSize != null)
-                    'Luas: ${formatSurveyMetric(s.areaSize, unit: 'm²')}',
-                  if (s.elevation != null)
-                    'Elevasi: ${formatSurveyMetric(s.elevation, unit: 'mdpl')}',
-                ].join(' · '),
-                style: const TextStyle(fontSize: 12, color: AppColors.ink),
-              ),
-            ],
-            if ((s.accessibility ?? '').isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Keterangan: ${s.accessibility}',
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
-            ],
-            if (s.notes.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Catatan peninjau: ${s.notes}',
-                style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
-              ),
-            ],
-            if (s.documents.isNotEmpty && AppServices.isInitialized) ...[
-              const SizedBox(height: 10),
-              SurveyDocumentsStrip(survey: s),
-            ],
-            if (canEdit || canSubmit || canDelete) ...[
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (canDelete)
-                    TextButton.icon(
-                      key: Key('survey_delete_${s.id}'),
-                      onPressed: () => _confirmDelete(s),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.danger,
-                      ),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: const Text(
-                        'Hapus',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                  if ((s.accessibility ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Keterangan: ${s.accessibility}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
                       ),
                     ),
-                  if (canEdit)
-                    TextButton.icon(
-                      key: Key('survey_edit_${s.id}'),
-                      onPressed: () => _openSurveyForm(existing: s),
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text(
-                        'Ubah / Revisi',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                  ],
+                  if (s.notes.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Catatan peninjau: ${s.notes}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.danger,
                       ),
                     ),
-                  if (canSubmit)
-                    TextButton.icon(
-                      key: Key('survey_submit_${s.id}'),
-                      onPressed: () => _submitDraft(s),
-                      icon: const Icon(Icons.send_rounded, size: 16),
-                      label: const Text(
-                        'Ajukan Peninjauan',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
+                  ],
+                  if (s.documents.isNotEmpty && AppServices.isInitialized) ...[
+                    const SizedBox(height: 10),
+                    SurveyDocumentsStrip(survey: s),
+                  ],
                 ],
               ),
-            ],
+            ),
           ],
+              ),
+            ),
+          ),
         ),
       ),
     );
