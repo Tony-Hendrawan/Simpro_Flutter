@@ -658,7 +658,8 @@ class _UnconfiguredAuthRepository implements AuthenticationRepository {
 
   @override
   Future<Either<String, Authentication>> updateUsername(
-    String username,
-  ) async =>
+    String username, {
+    String? name,
+  }) async =>
       const Left('Layanan belum siap.');
 }
