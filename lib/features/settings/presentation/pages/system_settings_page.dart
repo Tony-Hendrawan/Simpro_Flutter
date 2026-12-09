@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/ui/app_components.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/system_settings_repository.dart';
 import '../../domain/entities/system_settings_entity.dart';
 import '../../domain/use_cases/get_system_settings_use_case.dart';
@@ -76,28 +77,20 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Pengaturan Sistem',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.border, height: 1),
-        ),
-      ),
-      body: Column(
-        children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: BlocConsumer<SystemSettingsBloc, SystemSettingsState>(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Pengaturan Sistem',
+              backButtonKey: const Key('settings_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+            ),
+            const OfflineSyncBanner(),
+            Expanded(
+              child: BlocConsumer<SystemSettingsBloc, SystemSettingsState>(
               bloc: _bloc,
               listenWhen: (previous, current) =>
                   previous.settings != current.settings ||
@@ -140,7 +133,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                             padding: const EdgeInsets.all(16),
                             children: [
                               Material(
-                                color: Colors.white,
+                                color: AppColors.surface,
                                 clipBehavior: Clip.antiAlias,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(14),
@@ -282,6 +275,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
