@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -14,7 +16,9 @@ import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/material_requests_repository.dart';
 import '../../domain/entities/material_request_entity.dart';
 import '../../domain/use_cases/get_material_requests_use_case.dart';
@@ -42,6 +46,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   late final MaterialRequestsBloc _bloc;
   final Set<int> _processingIds = <int>{};
   String _selectedStatus = 'all';
+  int _tabDirection = 1;
 
   static const _filters = [
     ('all', 'Semua'),
@@ -117,7 +122,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => _MaterialRequestCreateSheet(
         repo: _repo,
@@ -144,13 +149,120 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   }
 
   Future<void> _uploadNota(MaterialRequestEntity req) async {
+    final fromCamera = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const Text(
+                'Unggah Foto Nota Pembelian',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Maks. 20 MB · Format: JPG, JPEG, PNG, WEBP, PDF (tersimpan ke Google Drive).',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                      label: const Text(
+                        'Kamera',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1D4ED8),
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      icon: const Icon(Icons.attach_file_rounded, size: 17),
+                      label: const Text(
+                        'Galeri / File',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1D4ED8),
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (fromCamera == null || !mounted) return;
+
     try {
-      final img = await ImagePicker().pickImage(
-        source: ImageSource.camera,
-        imageQuality: 80,
-        maxWidth: 1600,
+      XFile? picked;
+      if (fromCamera) {
+        picked = await ImagePicker().pickImage(
+          source: ImageSource.camera,
+          imageQuality: 80,
+          maxWidth: 1600,
+        );
+      } else {
+        final result = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+          withData: kIsWeb,
+        );
+        final file = result?.files.firstOrNull;
+        if (file != null && file.path != null) {
+          picked = XFile(file.path!, name: file.name, bytes: file.bytes);
+        }
+      }
+      if (picked == null || !mounted) return;
+      final accepted = await filterPickedImagesWithinLimit(
+        context,
+        [picked],
+        remainingSlots: 1,
       );
-      if (img == null || !mounted) return;
+      if (accepted.isEmpty || !mounted) return;
+      final img = accepted.first;
       final proofFile = ApiFile(
         field: 'proof',
         path: img.path,
@@ -163,15 +275,82 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: AppColors.success),
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       unawaited(_load());
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     }
+  }
+
+  Future<void> _showNotaPreview(String url, String title) async {
+    if (!AppServices.isInitialized) return;
+    await showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xCC0F172A),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.62,
+              ),
+              child: InteractiveViewer(
+                minScale: 1.0,
+                maxScale: 4.0,
+                child: AuthenticatedImage(
+                  url: url,
+                  mediaService: AppServices.instance.media,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _ownerProcessStatus(
@@ -186,7 +365,66 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
         context: context,
         builder: (_) => const _RejectReasonDialog(),
       );
-      if (rejectReason == null || !mounted) return;
+      if (rejectReason == null || rejectReason.isEmpty || !mounted) return;
+    } else if (targetStatus == 'approved' || targetStatus == 'delivered') {
+      final isApprove = targetStatus == 'approved';
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: Text(
+            isApprove ? 'Setujui Pengajuan?' : 'Tandai Dikirim / Realisasi?',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          content: Text(
+            '${req.materialName} (${req.quantity.toInt()} ${req.unit}) untuk ${req.projectName} · Estimasi ${AppFormatters.rupiah(req.estimatedCost)}.',
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.45,
+              color: AppColors.muted,
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.muted,
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+              ),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isApprove
+                    ? const Color(0xFF1D4ED8)
+                    : AppColors.success,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+              ),
+              child: Text(
+                isApprove ? 'Ya, Setujui' : 'Ya, Realisasi',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
     }
 
     setState(() => _processingIds.add(req.id));
@@ -272,50 +510,89 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     final isOwner = AccessControl.isOwner;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          widget.approvalsMode ? 'Validasi Material' : 'Pengajuan Material',
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        actions: [
-          if (canCreate && !widget.approvalsMode)
-            IconButton(
-              icon: const Icon(Icons.add_shopping_cart_outlined,
-                  color: AppColors.primary),
-              tooltip: 'Buat Pengajuan',
-              onPressed: _openCreateSheet,
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: widget.approvalsMode
+                  ? 'Validasi Material'
+                  : 'Pengajuan Material',
+              backButtonKey: const Key('material_requests_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canCreate && !widget.approvalsMode
+                  ? Material(
+                      color: const Color(0xFF1D4ED8),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: const Key('material_requests_create_button'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _openCreateSheet,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Ajukan',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
             ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.border, height: 1),
-        ),
-      ),
-      body: BlocBuilder<MaterialRequestsBloc, MaterialRequestsState>(
+            Expanded(
+              child: BlocBuilder<MaterialRequestsBloc, MaterialRequestsState>(
         bloc: _bloc,
         builder: (context, state) => Column(
           children: [
           const OfflineSyncBanner(),
           Expanded(
             child: RefreshIndicator(
+              color: const Color(0xFF1D4ED8),
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  12,
+                  20,
+                  MediaQuery.paddingOf(context).bottom + 28,
+                ),
                 children: [
+                  _buildMonitorStrip(state.requests),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: _searchCtrl,
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _load(),
                     decoration: _deco('Cari nama material atau proyek...').copyWith(
-                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
                       suffixIcon: _searchCtrl.text.isNotEmpty
                           ? IconButton(
                               icon: const Icon(Icons.close, size: 16),
@@ -333,16 +610,42 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: _filters.map((f) {
+                        final selected = _selectedStatus == f.$1;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
                             label: Text(
                               f.$2,
-                              style: const TextStyle(fontSize: 11.5),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: selected ? Colors.white : AppColors.ink,
+                              ),
                             ),
-                            selected: _selectedStatus == f.$1,
+                            selected: selected,
+                            selectedColor: const Color(0xFF1D4ED8),
+                            backgroundColor: Colors.white,
+                            side: BorderSide(
+                              color: selected
+                                  ? const Color(0xFF1D4ED8)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            showCheckmark: false,
                             onSelected: (_) {
-                              setState(() => _selectedStatus = f.$1);
+                              if (_selectedStatus == f.$1) return;
+                              final oldIdx = _filters.indexWhere(
+                                (e) => e.$1 == _selectedStatus,
+                              );
+                              final newIdx = _filters.indexWhere(
+                                (e) => e.$1 == f.$1,
+                              );
+                              setState(() {
+                                _tabDirection = newIdx >= oldIdx ? 1 : -1;
+                                _selectedStatus = f.$1;
+                              });
                               _load();
                             },
                           ),
@@ -360,22 +663,41 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                     ),
                   const SizedBox(height: 12),
                   _buildOutboxBanner(),
-                  if (state.loading && state.requests.isEmpty)
-                    const AppLoadingSkeleton(itemCount: 4)
-                  else if (state.error != null && state.requests.isEmpty)
-                    AppErrorCard(message: state.error!, onRetry: _load)
-                  else if (state.requests.isEmpty)
-                    const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                          'Belum ada pengajuan material.',
-                          style: TextStyle(color: AppColors.muted),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      alignment: Alignment.topCenter,
+                      children: [
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
+                    ),
+                    transitionBuilder: (child, animation) {
+                      final isIncoming =
+                          child.key == ValueKey('mr_tab_$_selectedStatus');
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: Offset(
+                              isIncoming
+                                  ? 0.14 * _tabDirection
+                                  : -0.14 * _tabDirection,
+                              0,
+                            ),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
                         ),
-                      ),
-                    )
-                  else
-                    ...state.requests.map((r) => _buildCard(r, isOwner)),
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey('mr_tab_$_selectedStatus'),
+                      child: _buildListState(state, isOwner),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -383,8 +705,274 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
         ],
       ),
     ),
+    ),
+    ],
+    ),
+    ),
     );
   }
+
+  Widget _buildMonitorStrip(List<MaterialRequestEntity> requests) {
+    int count(String st) => requests.where((r) => r.status == st).length;
+    Widget stat(String label, int value, Color color) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Column(
+          children: [
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: [
+          stat('Menunggu', count('pending'), AppColors.warning),
+          stat('Disetujui', count('approved'), const Color(0xFF1D4ED8)),
+          stat('Dikirim', count('delivered'), AppColors.success),
+          stat('Ditolak', count('rejected'), AppColors.danger),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildListState(MaterialRequestsState state, bool isOwner) {
+    if (state.loading && state.requests.isEmpty) {
+      return const AppLoadingSkeleton(itemCount: 4);
+    }
+    if (state.error != null && state.requests.isEmpty) {
+      return AppErrorCard(message: state.error!, onRetry: _load);
+    }
+    if (state.requests.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 36),
+        child: Center(
+          child: Text(
+            'Belum ada pengajuan material.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        ),
+      );
+    }
+    return Column(
+      children: state.requests.map((r) => _buildCard(r, isOwner)).toList(),
+    );
+  }
+
+  void _openDetailSheet(MaterialRequestEntity r, bool isOwner) {
+    final isBusy = _processingIds.contains(r.id);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              Text(
+                r.materialName,
+                style: const TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _detailRow('Proyek', r.projectName),
+              _detailRow('Kuantitas', '${r.quantity.toInt()} ${r.unit}'),
+              _detailRow('Estimasi Biaya', AppFormatters.rupiah(r.estimatedCost)),
+              _detailRow('Pemohon', r.requestedBy),
+              _detailRow(
+                'Status',
+                r.statusLabel.isNotEmpty ? r.statusLabel : r.status,
+              ),
+              if ((r.rejectionReason ?? '').isNotEmpty)
+                _detailRow('Alasan Tolak', r.rejectionReason!),
+              if ((r.status == 'approved' || r.status == 'delivered') &&
+                  !r.hasPurchaseNota) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _uploadNota(r);
+                    },
+                    icon: const Icon(Icons.upload_file_outlined, size: 17),
+                    label: const Text(
+                      'Unggah Foto Nota',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF1D4ED8),
+                      side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (widget.approvalsMode && isOwner && r.status == 'pending') ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: isBusy
+                            ? null
+                            : () {
+                                Navigator.pop(ctx);
+                                _ownerProcessStatus(r, 'rejected');
+                              },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFDC2626),
+                          side: const BorderSide(color: Color(0xFFFECACA)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Tolak',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: isBusy
+                            ? null
+                            : () {
+                                Navigator.pop(ctx);
+                                _ownerProcessStatus(r, 'approved');
+                              },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1D4ED8),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Setujui',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (widget.approvalsMode && isOwner && r.status == 'approved') ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: isBusy
+                        ? null
+                        : () {
+                            Navigator.pop(ctx);
+                            _ownerProcessStatus(r, 'delivered');
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.success,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Realisasi & Catat Kas',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 7),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 104,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+        ),
+        const Text(
+          ': ',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        Expanded(
+          child: Text(
+            value.isEmpty ? '-' : value,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildOutboxBanner() {
     if (!AppServices.isInitialized) return const SizedBox.shrink();
@@ -438,151 +1026,260 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     };
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  r.materialName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ink,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+          color: Colors.white,
+          child: InkWell(
+            onTap: () => _openDetailSheet(r, isOwner),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          r.materialName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        fit: FlexFit.loose,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            r.statusLabel.isNotEmpty
+                                ? r.statusLabel
+                                : r.status.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: color,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                fit: FlexFit.loose,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    r.statusLabel.isNotEmpty
-                        ? r.statusLabel
-                        : r.status.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: color,
+                  const SizedBox(height: 5),
+                  Text(
+                    '${r.projectName} · ${r.quantity.toInt()} ${r.unit}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
                     ),
                   ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${r.projectName} · ${r.quantity.toInt()} ${r.unit}',
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Pemohon: ${r.requestedBy}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppColors.subtle),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                fit: FlexFit.loose,
-                child: Text(
-                  AppFormatters.rupiah(r.estimatedCost),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ink,
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Pemohon: ${r.requestedBy}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.subtle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        fit: FlexFit.loose,
+                        child: Text(
+                          AppFormatters.rupiah(r.estimatedCost),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
+                  if (r.hasPurchaseNota &&
+                      (r.purchaseNotaUrl ?? '').isNotEmpty &&
+                      AppServices.isInitialized) ...[
+                    const SizedBox(height: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _showNotaPreview(
+                        r.purchaseNotaUrl!,
+                        'Nota — ${r.materialName}',
+                      ),
+                      child: Stack(
+                        children: [
+                          AuthenticatedImage(
+                            url: r.purchaseNotaUrl!,
+                            mediaService: AppServices.instance.media,
+                            height: 76,
+                            width: 116,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(
+                                Icons.zoom_in_rounded,
+                                size: 13,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if ((r.rejectionReason ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Alasan ditolak: ${r.rejectionReason}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ],
+                  if (((r.status == 'approved' || r.status == 'delivered') &&
+                          !r.hasPurchaseNota) ||
+                      (widget.approvalsMode &&
+                          isOwner &&
+                          (r.status == 'pending' ||
+                              r.status == 'approved'))) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if ((r.status == 'approved' || r.status == 'delivered') &&
+                            !r.hasPurchaseNota)
+                          OutlinedButton.icon(
+                            onPressed: () => _uploadNota(r),
+                            icon: const Icon(
+                              Icons.upload_file_outlined,
+                              size: 15,
+                            ),
+                            label: const Text(
+                              'Foto Nota',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF1D4ED8),
+                              side: const BorderSide(color: Color(0xFFE2E8F0)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                          ),
+                        if (widget.approvalsMode &&
+                            isOwner &&
+                            r.status == 'pending') ...[
+                          OutlinedButton(
+                            onPressed: isBusy
+                                ? null
+                                : () => _ownerProcessStatus(r, 'rejected'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFDC2626),
+                              side: const BorderSide(color: Color(0xFFFECACA)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                            child: const Text(
+                              'Tolak',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          ElevatedButton(
+                            onPressed: isBusy
+                                ? null
+                                : () => _ownerProcessStatus(r, 'approved'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF1D4ED8),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                            child: const Text(
+                              'Setujui',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (widget.approvalsMode &&
+                            isOwner &&
+                            r.status == 'approved')
+                          ElevatedButton(
+                            onPressed: isBusy
+                                ? null
+                                : () => _ownerProcessStatus(r, 'delivered'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.success,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                            child: const Text(
+                              'Realisasi & Catat Kas',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ),
-          if (r.hasPurchaseNota &&
-              (r.purchaseNotaUrl ?? '').isNotEmpty &&
-              AppServices.isInitialized) ...[
-            const SizedBox(height: 8),
-            AuthenticatedImage(
-              url: r.purchaseNotaUrl!,
-              mediaService: AppServices.instance.media,
-              height: 76,
-              width: 110,
-              borderRadius: BorderRadius.circular(8),
             ),
-          ],
-          if ((r.rejectionReason ?? '').isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Alasan ditolak: ${r.rejectionReason}',
-              style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              if ((r.status == 'approved' || r.status == 'delivered') &&
-                  !r.hasPurchaseNota)
-                OutlinedButton.icon(
-                  onPressed: () => _uploadNota(r),
-                  icon: const Icon(Icons.upload_file_outlined, size: 15),
-                  label: const Text('Foto Nota', style: TextStyle(fontSize: 11.5)),
-                ),
-              if (isOwner && r.status == 'pending') ...[
-                TextButton(
-                  onPressed: isBusy ? null : () => _ownerProcessStatus(r, 'rejected'),
-                  child: const Text(
-                    'Tolak',
-                    style: TextStyle(fontSize: 12, color: AppColors.danger),
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: isBusy ? null : () => _ownerProcessStatus(r, 'approved'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                  ),
-                  child: const Text('ACC', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-              if (isOwner && r.status == 'approved')
-                ElevatedButton(
-                  onPressed: isBusy ? null : () => _ownerProcessStatus(r, 'delivered'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                  ),
-                  child: const Text(
-                    'Realisasi & Catat Kas',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -590,17 +1287,22 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   InputDecoration _deco(String label) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(fontSize: 12.5),
+      labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
       filled: true,
-      fillColor: AppColors.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      fillColor: Colors.white,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
       ),
     );
   }
@@ -735,7 +1437,7 @@ class _MaterialRequestCreateSheetState extends State<_MaterialRequestCreateSheet
         'unit': _unitCtrl.text.trim(),
       },
       'quantity': num.tryParse(_qtyCtrl.text.trim()) ?? 1,
-      'price_per_unit': num.tryParse(_priceCtrl.text.trim()) ?? 0,
+      'price_per_unit': parseFlexibleAmount(_priceCtrl.text),
       'destination_type': _destinationType,
       if (_notesCtrl.text.trim().isNotEmpty) 'notes': _notesCtrl.text.trim(),
     };
@@ -973,6 +1675,10 @@ class _MaterialRequestCreateSheetState extends State<_MaterialRequestCreateSheet
                     child: TextFormField(
                       controller: _priceCtrl,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        RupiahInputFormatter(),
+                      ],
                       decoration: widget.decoBuilder('Estimasi Harga/Satuan'),
                     ),
                   ),
@@ -1050,7 +1756,14 @@ class _RejectReasonDialog extends StatefulWidget {
 }
 
 class _RejectReasonDialogState extends State<_RejectReasonDialog> {
+  static const List<String> _quickReasons = [
+    'Anggaran melebihi batas',
+    'Stok gudang masih mencukupi',
+    'Spesifikasi belum jelas',
+  ];
+
   final _ctrl = TextEditingController();
+  bool _emptyError = false;
 
   @override
   void dispose() {
@@ -1061,19 +1774,112 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Alasan Penolakan'),
-      content: TextField(
-        controller: _ctrl,
-        decoration: const InputDecoration(hintText: 'Tulis alasan...'),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text(
+        'Alasan Penolakan',
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+          color: AppColors.ink,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var i = 0; i < _quickReasons.length; i++)
+                ActionChip(
+                  label: Text(
+                    _quickReasons[i],
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  onPressed: () {
+                    _ctrl.text = _quickReasons[i];
+                    _ctrl.selection = TextSelection.collapsed(
+                      offset: _ctrl.text.length,
+                    );
+                    if (_emptyError) setState(() => _emptyError = false);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _ctrl,
+            maxLines: 2,
+            onChanged: (_) {
+              if (_emptyError && _ctrl.text.trim().isNotEmpty) {
+                setState(() => _emptyError = false);
+              }
+            },
+            decoration: InputDecoration(
+              hintText: 'Tulis alasan penolakan...',
+              errorText: _emptyError ? 'Alasan wajib diisi' : null,
+              filled: true,
+              fillColor: Colors.white,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: Color(0xFF1D4ED8),
+                  width: 1.4,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.pop(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.muted,
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
           child: const Text('Batal'),
         ),
         ElevatedButton(
-          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
-          child: const Text('Tolak'),
+          onPressed: () {
+            final val = _ctrl.text.trim();
+            if (val.isEmpty) {
+              setState(() => _emptyError = true);
+              return;
+            }
+            Navigator.pop(context, val);
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFDC2626),
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
+          child: const Text(
+            'Tolak',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     );
@@ -1123,7 +1929,36 @@ class _OwnerRealizeOptionsDialogState extends State<_OwnerRealizeOptionsDialog> 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Konfirmasi Realisasi Owner'),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.verified_user_outlined,
+              size: 20,
+              color: Color(0xFF1D4ED8),
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Konfirmasi Realisasi Pengadaan',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -1132,79 +1967,207 @@ class _OwnerRealizeOptionsDialogState extends State<_OwnerRealizeOptionsDialog> 
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
                   color: AppColors.warningSoft,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
                 ),
                 child: Text(
                   widget.serverWarning,
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: Color(0xFF92400E),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _priceCtrl,
                 keyboardType: TextInputType.number,
-                decoration: widget.decoBuilder('Harga Realisasi / Satuan (Rp)'),
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  RupiahInputFormatter(),
+                ],
+                decoration: widget.decoBuilder('Harga Realisasi / Satuan (Rp) *'),
                 validator: (v) {
-                  final val = double.tryParse((v ?? '').trim());
-                  if ((val == null || val <= 0) && widget.req.pricePerUnit <= 0) {
+                  final val = parseFlexibleAmount(v ?? '');
+                  if (val <= 0 && widget.req.pricePerUnit <= 0) {
                     return 'Masukkan harga satuan > 0';
                   }
                   return null;
                 },
               ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: _paymentMethod,
-                decoration: widget.decoBuilder('Metode Pembayaran'),
-                items: const [
-                  DropdownMenuItem(value: 'transfer', child: Text('Transfer Bank')),
-                  DropdownMenuItem(value: 'cash', child: Text('Tunai / Kas')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _paymentMethod = v);
-                },
+              const SizedBox(height: 12),
+              const Text(
+                'Metode Pembayaran',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    _methodTab('transfer', 'Transfer Bank'),
+                    const SizedBox(width: 4),
+                    _methodTab('cash', 'Tunai / Kas'),
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               TextFormField(
                 controller: _refCtrl,
-                decoration: widget.decoBuilder('Referensi / No. Bukti (opsional)'),
-              ),
-              const SizedBox(height: 6),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Izinkan realisasi tanpa DP proyek',
-                  style: TextStyle(fontSize: 12.5),
+                decoration: widget.decoBuilder(
+                  'Nomor Bukti / Referensi (opsional)',
                 ),
-                value: _allowWithoutDp,
-                onChanged: (v) => setState(() => _allowWithoutDp = v ?? true),
+              ),
+              const SizedBox(height: 10),
+              Material(
+                color: Colors.white,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                child: CheckboxListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 2,
+                  ),
+                  activeColor: const Color(0xFF1D4ED8),
+                  title: const Text(
+                    'Izinkan realisasi tanpa DP proyek',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Tetap proses pengadaan meski pemasukan/DP proyek belum masuk',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  value: _allowWithoutDp,
+                  onChanged: (v) => setState(() => _allowWithoutDp = v ?? true),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: _allowWithoutDp
+                    ? Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 16,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Informasi Penting: Biaya pembelian material tetap akan disetujui dan langsung dicatat ke kas proyek meskipun proyek belum memiliki DP (saldo kas proyek dapat tercatat minus sementara).',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.4,
+                                  color: Color(0xFF1E3A8A),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.pop(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.muted,
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
           child: const Text('Batal'),
         ),
         ElevatedButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
             Navigator.pop(context, (
-              pricePerUnit: double.tryParse(_priceCtrl.text.trim()),
+              pricePerUnit: parseFlexibleAmount(_priceCtrl.text),
               paymentMethod: _paymentMethod,
               paymentReference: _refCtrl.text.trim(),
               allowWithoutDp: _allowWithoutDp,
             ));
           },
-          child: const Text('Lanjutkan ACC / Realisasi'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF1D4ED8),
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
+          child: const Text(
+            'Konfirmasi & Realisasikan',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _methodTab(String value, String label) {
+    final selected = _paymentMethod == value;
+    return Expanded(
+      child: Material(
+        color: selected ? const Color(0xFF1D4ED8) : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: () => setState(() => _paymentMethod = value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : AppColors.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
