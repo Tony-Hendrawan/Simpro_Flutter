@@ -148,7 +148,7 @@ class _PdfPreviewPageState extends State<PdfPreviewPage> {
 
   Widget _buildViewer() {
     final params = PdfViewerParams(
-      backgroundColor: const Color(0xFFE2E8F0),
+      backgroundColor: AppColors.border,
       onViewerReady: _onViewerReady,
       onPageChanged: _onPageChanged,
       loadingBannerBuilder: (context, bytesDownloaded, totalBytes) {
@@ -213,9 +213,9 @@ class _PdfPreviewPageState extends State<PdfPreviewPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFE2E8F0),
+      backgroundColor: AppColors.border,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         foregroundColor: AppColors.ink,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -273,7 +273,7 @@ class _PdfPreviewPageState extends State<PdfPreviewPage> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: const Color(0xFFF8FAFC),
+              color: AppColors.background,
               child: Row(
                 children: [
                   const Icon(
