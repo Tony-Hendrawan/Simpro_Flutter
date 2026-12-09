@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/users_repository.dart';
 import '../../domain/entities/user_account_entity.dart';
 import '../../domain/entities/user_permission_config.dart';
@@ -86,7 +87,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -120,7 +121,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final savedMsg = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -142,7 +143,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -163,66 +164,65 @@ class _UsersManagementPageState extends State<UsersManagementPage>
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Kelola Pengguna & Akses',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        actions: [
-          if (canCreate)
-            IconButton(
-              icon: const Icon(
-                Icons.person_add_alt_1_outlined,
-                color: AppColors.primary,
-              ),
-              tooltip: 'Tambah Pengguna',
-              onPressed: () => _openUserForm(),
-            ),
-          if (_isOwner)
-            IconButton(
-              icon: const Icon(
-                Icons.add_moderator_outlined,
-                color: AppColors.primary,
-              ),
-              tooltip: 'Tambah Role',
-              onPressed: () => _openRoleForm(),
-            ),
-        ],
-        bottom: _isOwner && _tabCtrl != null
-            ? TabBar(
-                controller: _tabCtrl,
-                labelColor: AppColors.primary,
-                unselectedLabelColor: AppColors.muted,
-                indicatorColor: AppColors.primary,
-                tabs: const [
-                  Tab(text: 'Pengguna'),
-                  Tab(text: 'Role Dinamis'),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Kelola Pengguna & Akses',
+              backButtonKey: const Key('users_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (canCreate)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.person_add_alt_1_outlined,
+                        color: Color(0xFF1D4ED8),
+                      ),
+                      tooltip: 'Tambah Pengguna',
+                      onPressed: () => _openUserForm(),
+                    ),
+                  if (_isOwner)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.add_moderator_outlined,
+                        color: Color(0xFF1D4ED8),
+                      ),
+                      tooltip: 'Tambah Role',
+                      onPressed: () => _openRoleForm(),
+                    ),
                 ],
-              )
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Container(color: AppColors.border, height: 1),
               ),
-      ),
-      body: Column(
-        children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: _isOwner && _tabCtrl != null
-                ? TabBarView(
-                    controller: _tabCtrl,
-                    children: [_buildUsersList(canEdit), _buildRolesList()],
-                  )
-                : _buildUsersList(canEdit),
-          ),
-        ],
+            ),
+            const OfflineSyncBanner(),
+            if (_isOwner && _tabCtrl != null)
+              ColoredBox(
+                color: Colors.white,
+                child: TabBar(
+                  controller: _tabCtrl,
+                  labelColor: const Color(0xFF1D4ED8),
+                  unselectedLabelColor: AppColors.muted,
+                  indicatorColor: const Color(0xFF1D4ED8),
+                  tabs: const [
+                    Tab(text: 'Pengguna'),
+                    Tab(text: 'Role Dinamis'),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: _isOwner && _tabCtrl != null
+                  ? TabBarView(
+                      controller: _tabCtrl,
+                      children: [_buildUsersList(canEdit), _buildRolesList()],
+                    )
+                  : _buildUsersList(canEdit),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -273,7 +273,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.border),
                 ),
@@ -406,7 +406,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.border),
                 ),
