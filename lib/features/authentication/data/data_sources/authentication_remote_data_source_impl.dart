@@ -51,11 +51,15 @@ class AuthenticationRemoteDataSourceImpl
   @override
   Future<AuthenticationModel> updateUsername({
     required String username,
+    String? name,
     required String currentToken,
   }) async {
     final res = await apiClient.put(
       '/auth/profile',
-      body: {'username': username.trim()},
+      body: {
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        'username': username.trim(),
+      },
     );
     return AuthenticationModel.fromJson(
       res.raw,
