@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -13,6 +15,7 @@ import '../db/app_database.dart';
 import '../media/auth_media_service.dart';
 import '../network/api_client.dart';
 import '../network/connectivity_service.dart';
+import '../notifications/local_notification_service.dart';
 import '../storage/session_store.dart';
 import '../storage/token_store.dart';
 import '../sync/outbox_service.dart';
@@ -26,6 +29,7 @@ class AppServices {
     required this.connectivity,
     bool enableWorkmanager = true,
     bool enableDiskMediaCache = true,
+    bool enableSystemNotifications = true,
     http.Client? httpClient,
   }) {
     apiClient = ApiClient(
@@ -48,13 +52,36 @@ class AppServices {
         syncTickNotifier.value = syncTickNotifier.value + 1;
       },
     );
+    localNotifications = LocalNotificationService(
+      db: db,
+      apiClient: apiClient,
+      connectivity: connectivity,
+      enableSystemNotifications: enableSystemNotifications,
+      canCheck: () async => (await tokenStore.read())?.trim().isNotEmpty == true,
+      currentUserKey: () => '${currentUser?.id ?? 'guest'}',
+      onUnreadCountChanged: (count) {
+        unreadNotificationCountNotifier.value = count;
+      },
+      onNotificationTap: (route) {
+        final target = (route ?? '').isEmpty ? '/notifications' : route!;
+        final nav = navigatorKey.currentState;
+        if (nav != null && nav.mounted) {
+          nav.pushNamed(target);
+        }
+      },
+    );
     _authRemoteDataSource = AuthenticationRemoteDataSourceImpl(
       apiClient: apiClient,
     );
     authRepository = AuthenticationRepositoryImpl(
       remoteDataSource: _authRemoteDataSource,
       sessionStore: sessionStore,
-      onUserChanged: (user) => currentUserNotifier.value = user,
+      onUserChanged: (user) {
+        currentUserNotifier.value = user;
+        if (user != null) {
+          unawaited(localNotifications.checkAndNotifyUnread());
+        }
+      },
     );
     loginUseCase = LoginUseCase(authRepository);
   }
@@ -80,6 +107,7 @@ class AppServices {
   late final ApiClient apiClient;
   late final AuthMediaService media;
   late final OutboxService outbox;
+  late final LocalNotificationService localNotifications;
   late final AuthenticationRemoteDataSource _authRemoteDataSource;
   late final AuthenticationRepository authRepository;
   late final LoginUseCase loginUseCase;
@@ -90,6 +118,9 @@ class AppServices {
 
   /// Bertambah setiap kali item Outbox berhasil diunggah ke server agar halaman terbuka ikut menyegarkan data.
   final ValueNotifier<int> syncTickNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> unreadNotificationCountNotifier = ValueNotifier<int>(
+    0,
+  );
 
   bool _handlingUnauthorized = false;
   DateTime? _lastUnauthorizedAt;
@@ -97,6 +128,7 @@ class AppServices {
   Authentication? get currentUser => currentUserNotifier.value;
 
   Future<void> disposeRuntime() async {
+    localNotifications.dispose();
     await outbox.dispose();
     await connectivity.dispose();
     apiClient.close();
@@ -121,6 +153,8 @@ class AppServices {
     await services.connectivity.init();
     await services._hydrateSession();
     await services.outbox.init();
+    await services.localNotifications.init();
+    unawaited(services.localNotifications.checkAndNotifyUnread());
     return services;
   }
 
@@ -146,6 +180,7 @@ class AppServices {
       connectivity: connectivity ?? ConnectivityService(),
       enableWorkmanager: false,
       enableDiskMediaCache: false,
+      enableSystemNotifications: false,
       httpClient: httpClient,
     );
     _instance = services;
