@@ -37,9 +37,12 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
   late final _submitSurveyDraft = SubmitSurveyDraftUseCase(_repo);
   late final _updateSurvey = UpdateSurveyUseCase(_repo);
 
+  final _formKey = GlobalKey<SurveySubmissionFormState>();
+
   List<ProjectModel> _projects = const [];
   bool _photoRequired = false;
   bool _loading = true;
+  bool _submitting = false;
   String? _loadError;
 
   @override
@@ -84,18 +87,77 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
     }
   }
 
-  void _onSaved(SurveyMutationResult outcome) {
+  Future<void> _onSaved(SurveyMutationResult outcome) async {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(outcome.message),
-        backgroundColor:
-            outcome.status == SurveyMutationStatus.syncedImmediately
-            ? AppColors.success
-            : AppColors.warning,
-        behavior: SnackBarBehavior.floating,
+    final synced = outcome.status == SurveyMutationStatus.syncedImmediately;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: synced
+                    ? AppColors.successSoft
+                    : AppColors.warningSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                synced
+                    ? Icons.check_circle_rounded
+                    : Icons.cloud_upload_outlined,
+                color: synced ? AppColors.success : AppColors.warning,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                synced
+                    ? 'Pengajuan Survei Terkirim'
+                    : 'Disimpan di Antrean Offline',
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          outcome.message,
+          style: const TextStyle(
+            fontSize: 13,
+            height: 1.45,
+            color: AppColors.muted,
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1D4ED8),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Selesai',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
+    if (!mounted) return;
     if (Navigator.canPop(context)) {
       Navigator.pop(context, true);
     } else {
@@ -110,103 +172,153 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFEAF2FC),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ProgressRichBackdrop(
-            assetPath: 'assets/images/validation_backdrop.jpg',
-            vivid: true,
-          ),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                ProgressModernHeader(
-                  eyebrow: 'LAPANGAN',
-                  title: 'Pengajuan Survei',
-                  backButtonKey: const Key('survey_submission_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
-                  trailing: canListSurveys
-                      ? Tooltip(
-                          message: 'Daftar Survei',
-                          child: Material(
-                            color: const Color(0xFFF1F5FB),
-                            borderRadius: BorderRadius.circular(13),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(13),
-                              onTap: () => Navigator.pushNamed(
-                                context,
-                                SurveysPage.routeName,
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Pengajuan Survei',
+              backButtonKey: const Key('survey_submission_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canListSurveys
+                  ? Material(
+                      color: const Color(0xFF1D4ED8),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: const Key('survey_submission_list_button'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.pushNamed(
+                          context,
+                          SurveysPage.routeName,
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.list_alt_rounded,
+                                color: Colors.white,
+                                size: 17,
                               ),
-                              child: const SizedBox(
-                                width: 40,
-                                height: 38,
-                                child: Icon(
-                                  Icons.list_alt_rounded,
-                                  color: Color(0xFF1E3A8A),
-                                  size: 20,
+                              SizedBox(width: 6),
+                              Text(
+                                'Daftar',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            const OfflineSyncBanner(),
+            Expanded(
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                children: [
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                  if (_loadError != null) ...[
+                    AppErrorCard(
+                      message: _loadError!,
+                      onRetry: _loadContext,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_loading)
+                    const AppLoadingSkeleton(itemCount: 3)
+                  else
+                    SurveySubmissionForm(
+                      key: _formKey,
+                      createSurvey: _createSurvey,
+                      submitDraft: _submitSurveyDraft,
+                      updateSurvey: _updateSurvey,
+                      projects: _projects,
+                      photoRequired: _photoRequired,
+                      showSheetChrome: false,
+                      showDraftButton: false,
+                      showInlineActions: false,
+                      onSubmittingChanged: (val) =>
+                          setState(() => _submitting = val),
+                      onSaved: _onSaved,
+                    ),
+                ],
+              ),
+            ),
+            Container(
+              color: Colors.white,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          key: const Key('survey_submit_button'),
+                          onPressed: (_loading || _submitting)
+                              ? null
+                              : () => _formKey.currentState?.submitPending(),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1D4ED8),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 15),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                        )
-                      : null,
-                ),
-                const OfflineSyncBanner(),
-                Expanded(
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
-                    children: [
-                      if (_loading)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 12),
-                          child: LinearProgressIndicator(minHeight: 2),
-                        ),
-                      if (_loadError != null) ...[
-                        AppErrorCard(
-                          message: _loadError!,
-                          onRetry: _loadContext,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: const Color(0xFFD6E3F4)),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x121E3A8A),
-                              blurRadius: 18,
-                              offset: Offset(0, 6),
+                          icon: _submitting
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded, size: 17),
+                          label: const Text(
+                            'Ajukan Survei',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
                             ),
-                          ],
+                          ),
                         ),
-                        child: _loading
-                            ? const AppLoadingSkeleton(itemCount: 3)
-                            : SurveySubmissionForm(
-                                createSurvey: _createSurvey,
-                                submitDraft: _submitSurveyDraft,
-                                updateSurvey: _updateSurvey,
-                                projects: _projects,
-                                photoRequired: _photoRequired,
-                                showSheetChrome: false,
-                                onSaved: _onSaved,
-                              ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
