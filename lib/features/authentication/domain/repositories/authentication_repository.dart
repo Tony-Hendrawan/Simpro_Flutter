@@ -10,7 +10,10 @@ abstract interface class AuthenticationRepository {
 
   Future<Either<String, Authentication>> refreshProfile();
 
-  Future<Either<String, Authentication>> updateUsername(String username);
+  Future<Either<String, Authentication>> updateUsername(
+    String username, {
+    String? name,
+  });
 
   Future<Either<String, String>> updatePassword({
     required String currentPassword,
