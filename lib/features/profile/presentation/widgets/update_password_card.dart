@@ -4,20 +4,37 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../authentication/domain/use_cases/update_password_use_case.dart';
 
-class UpdatePasswordCard extends StatefulWidget {
-  const UpdatePasswordCard({super.key});
-
-  @override
-  State<UpdatePasswordCard> createState() => _UpdatePasswordCardState();
+/// Membuka form Ubah Kata Sandi di dalam modal bottom sheet putih yang bersih.
+Future<void> showUpdatePasswordSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: const _UpdatePasswordSheetContent(),
+    ),
+  );
 }
 
-class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
+class _UpdatePasswordSheetContent extends StatefulWidget {
+  const _UpdatePasswordSheetContent();
+
+  @override
+  State<_UpdatePasswordSheetContent> createState() =>
+      _UpdatePasswordSheetContentState();
+}
+
+class _UpdatePasswordSheetContentState
+    extends State<_UpdatePasswordSheetContent> {
   final _formKey = GlobalKey<FormState>();
   final _currentCtrl = TextEditingController();
   final _newCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
   bool _saving = false;
-  bool _expanded = false;
   bool _showPasswords = false;
 
   @override
@@ -57,10 +74,7 @@ class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
           );
       },
       (msg) {
-        _currentCtrl.clear();
-        _newCtrl.clear();
-        _confirmCtrl.clear();
-        setState(() => _expanded = false);
+        Navigator.of(context).pop();
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -76,213 +90,131 @@ class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: const Key('profile_toggle_password_form'),
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoft,
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: const Icon(
-                        Icons.lock_outline_rounded,
-                        size: 19,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Keamanan & Kata Sandi',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          SizedBox(height: 1),
-                          Text(
-                            'Perbarui password login secara berkala',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    AnimatedRotation(
-                      turns: _expanded ? 0.5 : 0.0,
-                      duration: const Duration(milliseconds: 220),
-                      child: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 22,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
-            ),
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: _expanded
-                ? Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Ubah Kata Sandi',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              TextButton.icon(
-                                onPressed: () => setState(
-                                  () => _showPasswords = !_showPasswords,
-                                ),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: AppColors.muted,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                icon: Icon(
-                                  _showPasswords
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  _showPasswords ? 'Sembunyikan' : 'Tampilkan',
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _currentCtrl,
-                            obscureText: !_showPasswords,
-                            style: const TextStyle(fontSize: 13),
-                            decoration: _deco('Password Saat Ini'),
-                            validator: (v) =>
-                                (v == null || v.isEmpty) ? 'Wajib diisi' : null,
-                          ),
-                          const SizedBox(height: 10),
-                          TextFormField(
-                            controller: _newCtrl,
-                            obscureText: !_showPasswords,
-                            style: const TextStyle(fontSize: 13),
-                            decoration: _deco(
-                              'Password Baru (min. 8 karakter)',
-                            ),
-                            validator: (v) {
-                              if (v == null || v.length < 8) {
-                                return 'Minimal 8 karakter';
-                              }
-                              if (v == _currentCtrl.text) {
-                                return 'Harus berbeda dari password saat ini';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 10),
-                          TextFormField(
-                            controller: _confirmCtrl,
-                            obscureText: !_showPasswords,
-                            style: const TextStyle(fontSize: 13),
-                            decoration: _deco('Konfirmasi Password Baru'),
-                            validator: (v) => v != _newCtrl.text
-                                ? 'Konfirmasi password tidak cocok'
-                                : null,
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: _saving ? null : _submit,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                elevation: 0,
-                              ),
-                              child: _saving
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Text(
-                                      'Perbarui Password',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Ubah Kata Sandi',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
                       ),
                     ),
-                  )
-                : const SizedBox.shrink(),
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _showPasswords = !_showPasswords),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.muted,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: Icon(
+                      _showPasswords
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _showPasswords ? 'Sembunyikan' : 'Tampilkan',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _currentCtrl,
+                obscureText: !_showPasswords,
+                style: const TextStyle(fontSize: 13.5),
+                decoration: _deco('Password Saat Ini'),
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _newCtrl,
+                obscureText: !_showPasswords,
+                style: const TextStyle(fontSize: 13.5),
+                decoration: _deco('Password Baru (min. 8 karakter)'),
+                validator: (v) {
+                  if (v == null || v.length < 8) {
+                    return 'Minimal 8 karakter';
+                  }
+                  if (v == _currentCtrl.text) {
+                    return 'Harus berbeda dari password saat ini';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _confirmCtrl,
+                obscureText: !_showPasswords,
+                style: const TextStyle(fontSize: 13.5),
+                decoration: _deco('Konfirmasi Password Baru'),
+                validator: (v) => v != _newCtrl.text
+                    ? 'Konfirmasi password tidak cocok'
+                    : null,
+              ),
+              const SizedBox(height: 18),
+              ElevatedButton(
+                onPressed: _saving ? null : _submit,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1D4ED8),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  elevation: 0,
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'Perbarui Password',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -290,21 +222,21 @@ class _UpdatePasswordCardState extends State<UpdatePasswordCard> {
   InputDecoration _deco(String hint) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(fontSize: 12, color: AppColors.subtle),
+      hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.subtle),
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
       ),
     );
   }
