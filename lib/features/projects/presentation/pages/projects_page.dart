@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
@@ -41,6 +39,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   late final _updateProject = UpdateProjectUseCase(_repo);
   late final ProjectsBloc _bloc;
   String _selectedStatus = '';
+  Timer? _searchDebounce;
 
   static const _statusFilters = [
     ('', 'Semua'),
@@ -59,9 +58,25 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged() {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _load();
+    });
+  }
+
+  void _resetFilters() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() => _selectedStatus = '');
+    _load();
   }
 
   Future<void> _load() => _bloc.load(
@@ -91,6 +106,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   Future<void> _openDetailSheet(ProjectEntity project) async {
     final canEdit = AccessControl.canPermission(AppPermissions.projectsEdit);
+    final canDelete =
+        AccessControl.canPermission(AppPermissions.projectsDelete);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -114,12 +131,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
                     width: 42,
                     height: 42,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(13),
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Icon(
                       Icons.apartment_rounded,
@@ -207,27 +220,58 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   ),
                 ],
               ),
-              footer: canEdit
-                  ? SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        key: const Key('project_detail_edit_button'),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          unawaited(_openFormSheet(project));
-                        },
-                        icon: const Icon(Icons.edit_rounded, size: 18),
-                        label: const Text('Edit Proyek'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+              footer: (canEdit || canDelete)
+                  ? Row(
+                      children: [
+                        if (canDelete) ...[
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              unawaited(_delete(project));
+                            },
+                            icon: const Icon(
+                              Icons.archive_outlined,
+                              size: 17,
+                            ),
+                            label: const Text('Arsipkan'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.danger,
+                              side: const BorderSide(color: Color(0xFFFECDD3)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                          if (canEdit) const SizedBox(width: 10),
+                        ],
+                        if (canEdit)
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              key: const Key('project_detail_edit_button'),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                unawaited(_openFormSheet(project));
+                              },
+                              icon: const Icon(Icons.edit_rounded, size: 18),
+                              label: const Text('Edit Proyek'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF1D4ED8),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 13,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     )
                   : null,
               body: FutureBuilder<Map<String, dynamic>>(
@@ -371,30 +415,39 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   Widget _detailRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Flexible(
-            fit: FlexFit.loose,
+          SizedBox(
+            width: 112,
             child: Text(
               label,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ),
-          const SizedBox(width: 12),
+          const Text(
+            ':',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               value,
-              textAlign: TextAlign.end,
-              maxLines: 2,
+              textAlign: TextAlign.start,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
+                height: 1.3,
               ),
             ),
           ),
@@ -479,123 +532,149 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final canCreate =
         AccessControl.canPermission(AppPermissions.projectsCreate);
-    final canEdit = AccessControl.canPermission(AppPermissions.projectsEdit);
-    final canDelete =
-        AccessControl.canPermission(AppPermissions.projectsDelete);
+    final hasActiveFilter =
+        _searchCtrl.text.trim().isNotEmpty || _selectedStatus.isNotEmpty;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFEAF2FC),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const RepaintBoundary(child: _ProjectsRichBackdrop()),
-          SafeArea(
-            bottom: false,
-            child: BlocBuilder<ProjectsBloc, ProjectsState>(
-              bloc: _bloc,
-              builder: (context, state) => Column(
-                children: [
-                  _ProjectsModernHeader(
-                    projectCount: state.projects.length,
-                    loading: state.loading,
-                    canCreate: canCreate,
-                    onBack: () => Navigator.maybePop(context),
-                    onCreate: () => _openFormSheet(),
-                  ),
-                  const OfflineSyncBanner(),
-                  Expanded(
-                    child: RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                      children: [
-                        _ProjectsFilterPanel(
-                          searchCtrl: _searchCtrl,
-                          selectedStatus: _selectedStatus,
-                          statusFilters: _statusFilters,
-                          onSearchChanged: () => setState(() {}),
-                          onSearchSubmit: _load,
-                          onClearSearch: () {
-                            _searchCtrl.clear();
-                            setState(() {});
-                            _load();
-                          },
-                          onStatusSelected: (val) {
-                            setState(() => _selectedStatus = val);
-                            _load();
-                          },
-                        ),
-                        if (state.fromCache)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text(
-                              'Menampilkan daftar tersimpan (offline)',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.warning,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 14),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: state.loading && state.projects.isEmpty
-                              ? const AppLoadingSkeleton(
-                                  key: ValueKey('projects_skeleton'),
-                                  itemCount: 4,
-                                )
-                              : (state.error != null && state.projects.isEmpty)
-                                  ? AppErrorCard(
-                                      key: const ValueKey('projects_error'),
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: BlocBuilder<ProjectsBloc, ProjectsState>(
+          bloc: _bloc,
+          builder: (context, state) => Column(
+            children: [
+              _ProjectsModernHeader(
+                canCreate: canCreate,
+                onBack: () => Navigator.maybePop(context),
+                onCreate: () => _openFormSheet(),
+              ),
+              const OfflineSyncBanner(),
+              _ProjectsFilterPanel(
+                searchCtrl: _searchCtrl,
+                selectedStatus: _selectedStatus,
+                statusFilters: _statusFilters,
+                onSearchChanged: _onSearchChanged,
+                onSearchSubmit: _load,
+                onClearSearch: () {
+                  _searchDebounce?.cancel();
+                  _searchCtrl.clear();
+                  setState(() {});
+                  _load();
+                },
+                onStatusSelected: (val) {
+                  setState(() => _selectedStatus = val);
+                  _load();
+                },
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  color: const Color(0xFF1D4ED8),
+                  onRefresh: _load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    padding: EdgeInsets.fromLTRB(
+                      0,
+                      4,
+                      0,
+                      MediaQuery.paddingOf(context).bottom + 24,
+                    ),
+                    children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: state.loading && state.projects.isEmpty
+                            ? const Padding(
+                                key: ValueKey('projects_skeleton'),
+                                padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+                                child: AppLoadingSkeleton(itemCount: 4),
+                              )
+                            : (state.error != null && state.projects.isEmpty)
+                                ? Padding(
+                                    key: const ValueKey('projects_error'),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      12,
+                                      20,
+                                      0,
+                                    ),
+                                    child: AppErrorCard(
                                       message: state.error!,
                                       onRetry: _load,
-                                    )
-                                  : state.projects.isEmpty
-                                      ? const Padding(
-                                          key: ValueKey('projects_empty'),
-                                          padding: EdgeInsets.symmetric(
-                                            vertical: 36,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              'Tidak ada proyek ditemukan.',
+                                    ),
+                                  )
+                                : state.projects.isEmpty
+                                    ? Padding(
+                                        key: const ValueKey('projects_empty'),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 24,
+                                          vertical: 64,
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Text(
+                                              'Belum ada proyek ditemukan',
+                                              textAlign: TextAlign.center,
                                               style: TextStyle(
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w600,
                                                 color: AppColors.muted,
-                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
-                                          ),
-                                        )
-                                      : Column(
-                                          key: ValueKey(
-                                            'projects_list_${_selectedStatus}_${state.projects.length}',
-                                          ),
-                                          children: List.generate(
-                                            state.projects.length,
-                                            (index) => _buildAnimatedProjectCard(
-                                              state.projects[index],
-                                              index: index,
-                                              canEdit: canEdit,
-                                              canDelete: canDelete,
-                                            ),
-                                          ),
+                                            if (hasActiveFilter) ...[
+                                              const SizedBox(height: 8),
+                                              TextButton(
+                                                onPressed: _resetFilters,
+                                                style: TextButton.styleFrom(
+                                                  foregroundColor:
+                                                      const Color(0xFF1D4ED8),
+                                                  textStyle: const TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                child: const Text(
+                                                  'Reset Filter',
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                        ),
-                        ],
+                                      )
+                                    : Column(
+                                        key: ValueKey(
+                                          'projects_list_${_selectedStatus}_${state.projects.length}',
+                                        ),
+                                        children: [
+                                          for (var i = 0;
+                                              i < state.projects.length;
+                                              i++) ...[
+                                            _buildAnimatedProjectCard(
+                                              state.projects[i],
+                                              index: i,
+                                            ),
+                                            if (i < state.projects.length - 1)
+                                              const Divider(
+                                                height: 1,
+                                                thickness: 1,
+                                                indent: 78,
+                                                endIndent: 20,
+                                                color: Color(0xFFE2E8F0),
+                                              ),
+                                          ],
+                                        ],
+                                      ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -603,11 +682,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget _buildAnimatedProjectCard(
     ProjectEntity p, {
     required int index,
-    required bool canEdit,
-    required bool canDelete,
   }) {
     final color = _statusColor(p.status);
-    final delayMs = 200 + (index.clamp(0, 6) * 35);
+    final delayMs = 180 + (index.clamp(0, 8) * 26);
+    final statusLabel =
+        p.statusLabel.isNotEmpty ? p.statusLabel : p.status.toUpperCase();
 
     return TweenAnimationBuilder<double>(
       key: ValueKey('proj_card_${p.id}'),
@@ -617,228 +696,120 @@ class _ProjectsPageState extends State<ProjectsPage> {
       builder: (context, animVal, child) => Opacity(
         opacity: animVal,
         child: Transform.translate(
-          offset: Offset(0, 12 * (1 - animVal)),
+          offset: Offset(0, 8 * (1 - animVal)),
           child: child,
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: _TapScaleWrapper(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x0E1E3A8A),
-                  blurRadius: 16,
-                  offset: Offset(0, 5),
-                ),
-              ],
-            ),
-            child: Material(
-              color: Colors.white.withValues(alpha: 0.92),
-              clipBehavior: Clip.antiAlias,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Color(0xFFD6E3F4)),
+      child: _TapScaleWrapper(
+        child: Material(
+          color: Colors.white,
+          child: InkWell(
+            onTap: () => _openDetailSheet(p),
+            splashColor: const Color(0xFF1D4ED8).withValues(alpha: 0.06),
+            highlightColor: const Color(0xFF1D4ED8).withValues(alpha: 0.03),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 14,
               ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(18),
-                onTap: () => _openDetailSheet(p),
-                child: Padding(
-                  padding: const EdgeInsets.all(15),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    p.code,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            fit: FlexFit.loose,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 3.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.apartment_rounded,
+                      color: color,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Expanded(
                               child: Text(
-                                p.statusLabel.isNotEmpty
-                                    ? p.statusLabel
-                                    : p.status.toUpperCase(),
+                                p.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
                                   fontWeight: FontWeight.w700,
-                                  color: color,
+                                  color: AppColors.ink,
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        p.name,
-                        style: const TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${p.location} · ${p.clientName}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                      const SizedBox(height: 11),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(
-                                  begin: 0.0,
-                                  end: (p.progress / 100).clamp(0.0, 1.0),
-                                ),
-                                duration: const Duration(milliseconds: 420),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, progressVal, _) =>
-                                    LinearProgressIndicator(
-                                  value: progressVal,
-                                  minHeight: 7,
-                                  backgroundColor: const Color(0xFFE2E8F0),
-                                  valueColor:
-                                      AlwaysStoppedAnimation<Color>(color),
-                                ),
+                            const SizedBox(width: 8),
+                            Text(
+                              statusLabel,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: color,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            '${p.progress.toInt()}%',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: color,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (p.hasFinanceData) ...[
-                        const SizedBox(height: 9),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
                         Text(
-                          'RAB: ${AppFormatters.rupiahCompact(p.budget)} · Realisasi: ${AppFormatters.rupiahCompact(p.spent)}',
+                          '${p.code} · ${p.clientName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
-                      ],
-                      if (canEdit || canDelete) ...[
-                        const SizedBox(height: 11),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            alignment: WrapAlignment.end,
-                            children: [
-                              if (canEdit)
-                                FilledButton.tonalIcon(
-                                  onPressed: () => _openFormSheet(p),
-                                  icon: const Icon(
-                                    Icons.edit_rounded,
-                                    size: 15,
+                        const SizedBox(height: 9),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween(
+                                    begin: 0.0,
+                                    end: (p.progress / 100).clamp(0.0, 1.0),
                                   ),
-                                  label: const Text(
-                                    'Edit Proyek',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppColors.primarySoft,
-                                    foregroundColor: AppColors.primary,
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
+                                  duration: const Duration(milliseconds: 360),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (context, progressVal, _) =>
+                                      LinearProgressIndicator(
+                                    value: progressVal,
+                                    minHeight: 6,
+                                    backgroundColor: const Color(0xFFE2E8F0),
+                                    valueColor:
+                                        AlwaysStoppedAnimation<Color>(color),
                                   ),
                                 ),
-                              if (canDelete)
-                                OutlinedButton.icon(
-                                  onPressed: () => _delete(p),
-                                  icon: const Icon(
-                                    Icons.archive_outlined,
-                                    size: 15,
-                                  ),
-                                  label: const Text(
-                                    'Arsipkan',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.danger,
-                                    side: const BorderSide(
-                                      color: Color(0xFFFECDD3),
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '${p.progress.toInt()}%',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: color,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -872,25 +843,29 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
     (
       value: 'aktif',
       label: 'Aktif',
-      description: 'Proyek sedang berjalan aktif di lapangan',
-      color: AppColors.primary,
+      description:
+          'Proyek berjalan normal; laporan progres, material, alat & keuangan aktif.',
+      color: Color(0xFF1D4ED8),
     ),
     (
       value: 'perencanaan',
       label: 'Perencanaan',
-      description: 'Tahap survei, desain, atau persiapan RAB',
+      description:
+          'Tahap persiapan & RAB awal; progres lapangan & sewa alat belum aktif.',
       color: AppColors.warning,
     ),
     (
       value: 'tertunda',
       label: 'Tertunda',
-      description: 'Dihentikan sementara & peralatan ditarik',
+      description:
+          'Dijeda sementara; input progres & permintaan material dikunci, alat disarankan ditarik.',
       color: AppColors.danger,
     ),
     (
       value: 'selesai',
       label: 'Selesai',
-      description: 'Pekerjaan rampung 100% & serah terima',
+      description:
+          'Progres terverifikasi 100%, serah terima selesai & menutup permintaan material/sewa alat.',
       color: AppColors.success,
     ),
   ];
@@ -1047,15 +1022,75 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
     });
   }
 
+  Future<bool> _confirmCompletionIfNeeded() async {
+    final existing = widget.existing;
+    if (_status != 'selesai' || existing?.status == 'selesai') {
+      return true;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Selesaikan Proyek?',
+          style: TextStyle(
+            fontSize: 16.5,
+            fontWeight: FontWeight.w800,
+            color: AppColors.ink,
+          ),
+        ),
+        content: const Text(
+          'Mengubah status menjadi Selesai akan menandai progres 100% rampung dan menutup permintaan material serta sewa alat berat yang masih aktif.',
+          style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Batal',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            key: const Key('project_confirm_complete_button'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1D4ED8),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text(
+              'Ya, Selesaikan',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final startDt = AppFormatters.parseIndoDate(_startCtrl.text);
     final endDt = AppFormatters.parseIndoDate(_endCtrl.text);
     if (startDt == null || endDt == null) return;
 
+    final confirmedCompletion = await _confirmCompletionIfNeeded();
+    if (!confirmedCompletion || !mounted) return;
+
     setState(() => _saving = true);
     final existing = widget.existing;
-    final newClientName = _newClientNameCtrl.text.trim();
+    final newClientName =
+        _newClientNameCtrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     final newClientPhone = _newClientPhoneCtrl.text.trim();
     final submission = ProjectSubmission(
       projectCode: existing == null ? _codeCtrl.text.trim() : null,
@@ -1115,26 +1150,26 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
       labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
       hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.subtle),
       filled: true,
-      fillColor: Colors.white.withValues(alpha: 0.85),
+      fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFD5E1F2)),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFD5E1F2)),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.danger),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.danger, width: 1.4),
       ),
     );
@@ -1144,64 +1179,90 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
     final contractVal = AppFormatters.digitsOnlyInt(_contractCtrl.text);
     final budgetVal = AppFormatters.digitsOnlyInt(_budgetCtrl.text);
     final spentVal = widget.existing?.spent?.round();
-    final hasAnyInsight = contractVal > 0 || (spentVal != null && spentVal > 0);
+    final hasAnyInsight =
+        contractVal > 0 || budgetVal > 0 || (spentVal != null && spentVal > 0);
     if (!hasAnyInsight) return const SizedBox.shrink();
 
     final double? ratio = contractVal > 0 ? (budgetVal / contractVal) : null;
-    final overBudget = spentVal != null && budgetVal < spentVal;
+    final budgetExceedsContract = contractVal > 0 && budgetVal > contractVal;
+    final overSpent = spentVal != null && budgetVal < spentVal;
+    final isWarning = budgetExceedsContract || overSpent;
 
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: overBudget
-            ? AppColors.warningSoft.withValues(alpha: 0.9)
-            : AppColors.primarySoft.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: overBudget
-              ? const Color(0xFFFDE68A)
-              : const Color(0xFFBFDBFE),
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: isWarning
+              ? AppColors.warningSoft
+              : const Color(0xFF1D4ED8).withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isWarning
+                ? const Color(0xFFFDE68A)
+                : const Color(0xFFBFDBFE),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (ratio != null)
-            Row(
-              children: [
-                const Icon(
-                  Icons.pie_chart_outline_rounded,
-                  size: 14,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Alokasi RAB terhadap Nilai Kontrak: ${(ratio * 100).toStringAsFixed(0)}%',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (contractVal > 0 || budgetVal > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  'Kontrak: ≈ ${AppFormatters.rupiahCompact(contractVal)} · RAB: ≈ ${AppFormatters.rupiahCompact(budgetVal)}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
                   ),
                 ),
-              ],
-            ),
-          if (spentVal != null && spentVal > 0) ...[
-            if (ratio != null) const SizedBox(height: 4),
-            Text(
-              overBudget
-                  ? 'Perhatian: Realisasi tercatat ${AppFormatters.rupiah(spentVal)} melebihi RAB baru (${AppFormatters.rupiah(budgetVal)}).'
-                  : 'Realisasi tercatat: ${AppFormatters.rupiah(spentVal)} · Proyeksi sisa RAB: ${AppFormatters.rupiah(budgetVal - spentVal)}',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: overBudget ? FontWeight.w700 : FontWeight.w500,
-                color: overBudget ? AppColors.warning : AppColors.muted,
               ),
-            ),
+            if (ratio != null)
+              Row(
+                children: [
+                  Icon(
+                    Icons.pie_chart_outline_rounded,
+                    size: 14,
+                    color: isWarning
+                        ? AppColors.warning
+                        : const Color(0xFF1D4ED8),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      budgetExceedsContract
+                          ? 'Perhatian: Anggaran RAB (${(ratio * 100).toStringAsFixed(0)}%) melebihi Nilai Kontrak.'
+                          : 'Alokasi RAB terhadap Nilai Kontrak: ${(ratio * 100).toStringAsFixed(0)}%',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: budgetExceedsContract
+                            ? AppColors.warning
+                            : AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            if (spentVal != null && spentVal > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                overSpent
+                    ? 'Perhatian: Realisasi tercatat ${AppFormatters.rupiah(spentVal)} melebihi RAB baru (${AppFormatters.rupiah(budgetVal)}).'
+                    : 'Realisasi tercatat: ${AppFormatters.rupiah(spentVal)} · Proyeksi sisa RAB: ${AppFormatters.rupiah(budgetVal - spentVal)}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: overSpent ? FontWeight.w700 : FontWeight.w500,
+                  color: overSpent ? AppColors.warning : AppColors.muted,
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1252,7 +1313,7 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                       color: AppColors.primary,
                     ),
                   ),
-                  backgroundColor: Colors.white.withValues(alpha: 0.85),
+                  backgroundColor: AppColors.surface.withValues(alpha: 0.85),
                   side: const BorderSide(color: Color(0xFFBFDBFE)),
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1268,10 +1329,11 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    final selectedClientId = safeDropdownValue<int?>(
-      _clientId,
-      _clients.map((c) => c.id),
-    );
+    final selectedClientId = _clientId == null
+        ? null
+        : (_clients.any((c) => c.id == _clientId)
+            ? _clientId
+            : (_clients.isNotEmpty ? _clients.first.id : null));
     final showNewClientInputs = selectedClientId == null;
     final clientRequired = existing == null && selectedClientId == null;
     final selectedStatusMeta = _statusCatalog.firstWhere(
@@ -1294,19 +1356,8 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x331D4ED8),
-                      blurRadius: 12,
-                      offset: Offset(0, 4),
-                    ),
-                  ],
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   existing == null
@@ -1562,59 +1613,77 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                           AnimatedSize(
                             duration: const Duration(milliseconds: 220),
                             curve: Curves.easeOutCubic,
-                            child: showNewClientInputs
-                                ? Padding(
-                                    padding: const EdgeInsets.only(top: 10),
-                                    child: Column(
-                                      children: [
-                                        TextFormField(
-                                          controller: _newClientNameCtrl,
-                                          decoration: _glassDeco(
-                                            clientRequired
-                                                ? 'Nama Klien Baru (hanya huruf) *'
-                                                : 'Nama Klien Baru (opsional, hanya huruf)',
-                                            icon: Icons.person_outline_rounded,
+                            alignment: Alignment.topCenter,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: showNewClientInputs
+                                  ? Padding(
+                                      key: const ValueKey('new_client_inputs'),
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: Column(
+                                        children: [
+                                          TextFormField(
+                                            key: const Key(
+                                              'project_new_client_name_input',
+                                            ),
+                                            controller: _newClientNameCtrl,
+                                            inputFormatters: [
+                                              FilteringTextInputFormatter.allow(
+                                                RegExp(r'[A-Za-z\s]'),
+                                              ),
+                                            ],
+                                            textCapitalization:
+                                                TextCapitalization.words,
+                                            decoration: _glassDeco(
+                                              clientRequired
+                                                  ? 'Nama Klien Baru (hanya huruf) *'
+                                                  : 'Nama Klien Baru (opsional, hanya huruf)',
+                                              icon: Icons.person_outline_rounded,
+                                            ),
+                                            validator: (v) {
+                                              final val = (v ?? '').trim();
+                                              if (clientRequired && val.isEmpty) {
+                                                return 'Pilih klien atau isi nama klien baru';
+                                              }
+                                              if (val.isNotEmpty &&
+                                                  !RegExp(r'^[A-Za-z\s]+$')
+                                                      .hasMatch(val)) {
+                                                return 'Hanya boleh huruf dan spasi';
+                                              }
+                                              return null;
+                                            },
                                           ),
-                                          validator: (v) {
-                                            final val = (v ?? '').trim();
-                                            if (clientRequired && val.isEmpty) {
-                                              return 'Pilih klien atau isi nama klien baru';
-                                            }
-                                            if (val.isNotEmpty &&
-                                                !RegExp(r'^[A-Za-z\s]+$')
-                                                    .hasMatch(val)) {
-                                              return 'Hanya boleh huruf dan spasi';
-                                            }
-                                            return null;
-                                          },
-                                        ),
-                                        const SizedBox(height: 10),
-                                        TextFormField(
-                                          controller: _newClientPhoneCtrl,
-                                          keyboardType: TextInputType.phone,
-                                          inputFormatters: [
-                                            FilteringTextInputFormatter
-                                                .digitsOnly,
-                                          ],
-                                          decoration: _glassDeco(
-                                            'Telepon Klien Baru (awalan 62)',
-                                            icon: Icons.phone_outlined,
-                                            hintText: '628123456789',
+                                          const SizedBox(height: 10),
+                                          TextFormField(
+                                            key: const Key(
+                                              'project_new_client_phone_input',
+                                            ),
+                                            controller: _newClientPhoneCtrl,
+                                            keyboardType: TextInputType.phone,
+                                            inputFormatters: [
+                                              FilteringTextInputFormatter
+                                                  .digitsOnly,
+                                            ],
+                                            decoration: _glassDeco(
+                                              'Telepon Klien Baru (awalan 62)',
+                                              icon: Icons.phone_outlined,
+                                              hintText: '628123456789',
+                                            ),
+                                            validator: (v) {
+                                              final val = (v ?? '').trim();
+                                              if (val.isNotEmpty &&
+                                                  !RegExp(r'^62[0-9]{7,18}$')
+                                                      .hasMatch(val)) {
+                                                return 'Harus angka diawali 62 (9-20 digit)';
+                                              }
+                                              return null;
+                                            },
                                           ),
-                                          validator: (v) {
-                                            final val = (v ?? '').trim();
-                                            if (val.isNotEmpty &&
-                                                !RegExp(r'^62[0-9]{7,18}$')
-                                                    .hasMatch(val)) {
-                                              return 'Harus angka diawali 62 (9-20 digit)';
-                                            }
-                                            return null;
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : const SizedBox.shrink(),
+                                        ],
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                           ),
                         ],
                         const SizedBox(height: 10),
@@ -1636,6 +1705,38 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                               )
                               .toList(),
                           onChanged: (v) => setState(() => _status = v),
+                        ),
+                        const SizedBox(height: 8),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: Container(
+                            key: ValueKey('status_info_${selectedStatusMeta.value}'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selectedStatusMeta.color
+                                  .withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selectedStatusMeta.color
+                                    .withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Text(
+                              'Verifikasi ${selectedStatusMeta.label}: ${selectedStatusMeta.description}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: selectedStatusMeta.color,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1660,6 +1761,10 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                                 prefixText: 'Rp ',
                                 hintText: '0',
                               ),
+                              validator: (v) =>
+                                  AppFormatters.digitsOnlyInt(v ?? '') <= 0
+                                      ? 'Nilai kontrak wajib lebih dari Rp 0'
+                                      : null,
                             );
                             final budgetField = TextFormField(
                               key: const Key('project_budget_field'),
@@ -1816,7 +1921,7 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
                   onPressed: _saving ? null : () => Navigator.pop(context),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.muted,
-                    backgroundColor: Colors.white.withValues(alpha: 0.7),
+                    backgroundColor: AppColors.surface.withValues(alpha: 0.7),
                     side: const BorderSide(color: Color(0xFFCBD5E1)),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
@@ -1887,114 +1992,42 @@ class _GlassModalShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color(0xF0FFFFFF),
-                Color(0xE6EFF6FF),
-                Color(0xEEFFFFFF),
-              ],
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      child: ColoredBox(
+        color: Colors.white,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0xFFCBD5E1),
+                borderRadius: BorderRadius.circular(99),
+              ),
             ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.88),
-              width: 1.3,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: header,
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x281D4ED8),
-                blurRadius: 28,
-                offset: Offset(0, -6),
-              ),
-            ],
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                top: -50,
-                right: -40,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 180,
-                    height: 180,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          AppColors.primary.withValues(alpha: 0.14),
-                          AppColors.primary.withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            Flexible(child: body),
+            if (footer != null)
+              Container(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  12,
+                  20,
+                  bottomSafe > 0 ? bottomSafe + 8 : 16,
                 ),
-              ),
-              Positioned(
-                bottom: 40,
-                left: -60,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 160,
-                    height: 160,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          const Color(0xFF38BDF8).withValues(alpha: 0.12),
-                          const Color(0xFF38BDF8).withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
                 ),
+                child: footer,
               ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF94A3B8).withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-                    child: header,
-                  ),
-                  Divider(
-                    height: 1,
-                    color: Colors.white.withValues(alpha: 0.9),
-                  ),
-                  Flexible(child: body),
-                  if (footer != null)
-                    Container(
-                      padding: EdgeInsets.fromLTRB(
-                        18,
-                        12,
-                        18,
-                        bottomSafe > 0 ? bottomSafe + 8 : 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.78),
-                        border: const Border(
-                          top: BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                      ),
-                      child: footer,
-                    ),
-                ],
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -2017,9 +2050,9 @@ class _GlassIconButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.8),
+        color: Colors.white,
         shape: const CircleBorder(
-          side: BorderSide(color: Color(0xFFDCE6F4)),
+          side: BorderSide(color: Color(0xFFE2E8F0)),
         ),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -2050,19 +2083,9 @@ class _GlassSectionCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.68),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.92),
-          width: 1.1,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0B0F172A),
-            blurRadius: 14,
-            offset: Offset(0, 4),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2070,19 +2093,21 @@ class _GlassSectionCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(5),
+                width: 30,
+                height: 30,
                 decoration: BoxDecoration(
-                  color: AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(8),
+                  color: const Color(0xFF1D4ED8).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 14, color: AppColors.primary),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 15, color: const Color(0xFF1D4ED8)),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
               ),
@@ -2145,10 +2170,10 @@ class _ModernSelectField<T> extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Material(
-            color: Colors.white.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(14),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               onTap: () async {
                 final picked = await showModalBottomSheet<({T value})>(
                   context: context,
@@ -2174,11 +2199,11 @@ class _ModernSelectField<T> extends StatelessWidget {
                   vertical: 11,
                 ),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: field.hasError
                         ? AppColors.danger
-                        : const Color(0xFFD5E1F2),
+                        : const Color(0xFFE2E8F0),
                   ),
                 ),
                 child: Row(
@@ -2367,18 +2392,18 @@ class _ModernSelectSheetState<T> extends State<_ModernSelectSheet<T>> {
                               },
                             ),
                       filled: true,
-                      fillColor: Colors.white.withValues(alpha: 0.85),
+                      fillColor: Colors.white,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 14,
                         vertical: 10,
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFFD5E1F2)),
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFFD5E1F2)),
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                       ),
                     ),
                   ),
@@ -2395,8 +2420,8 @@ class _ModernSelectSheetState<T> extends State<_ModernSelectSheet<T>> {
                     final accent = opt.accentColor ?? AppColors.primary;
                     return Material(
                       color: isSelected
-                          ? accent.withValues(alpha: 0.12)
-                          : Colors.white.withValues(alpha: 0.78),
+                          ? accent.withValues(alpha: 0.10)
+                          : Colors.white,
                       borderRadius: BorderRadius.circular(14),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
@@ -2411,7 +2436,7 @@ class _ModernSelectSheetState<T> extends State<_ModernSelectSheet<T>> {
                             border: Border.all(
                               color: isSelected
                                   ? accent.withValues(alpha: 0.6)
-                                  : Colors.white.withValues(alpha: 0.9),
+                                  : const Color(0xFFE2E8F0),
                               width: isSelected ? 1.4 : 1.0,
                             ),
                           ),
@@ -2492,190 +2517,14 @@ class _ModernSelectSheetState<T> extends State<_ModernSelectSheet<T>> {
   }
 }
 
-/// Latar visual bertema proyek dengan aset gambar & ikon arsitektur/konstruksi.
-class _ProjectsRichBackdrop extends StatelessWidget {
-  const _ProjectsRichBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              color: Color(0xFFEAF2FC),
-            ),
-          ),
-          // Foto latar atas bangunan & teknik sipil memudar lembut ke kanvas
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 360,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Opacity(
-                  opacity: 0.24,
-                  child: Image.asset(
-                    'assets/images/dashboard_backdrop.jpg',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x55E2ECFC),
-                        Color(0xB8EAF2FC),
-                        Color(0xFFEAF2FC),
-                      ],
-                      stops: [0.0, 0.65, 1.0],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Aksen latar bawah agar bagian bawah tetap hidup saat gulir
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: 240,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Opacity(
-                  opacity: 0.10,
-                  child: Image.asset(
-                    'assets/images/login_backdrop.jpg',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0xFFEAF2FC),
-                        Color(0x66EAF2FC),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Gelembung cahaya halus bertema biru SIMPRO
-          Positioned(
-            top: 120,
-            right: -70,
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF93C5FD).withValues(alpha: 0.22),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 110,
-            left: -65,
-            child: Container(
-              width: 230,
-              height: 230,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF60A5FA).withValues(alpha: 0.16),
-              ),
-            ),
-          ),
-          // Aset ikon SVG bertema konstruksi & proyek sebagai watermark ringan
-          Positioned(
-            top: 86,
-            right: -12,
-            child: Transform.rotate(
-              angle: -0.18,
-              child: Opacity(
-                opacity: 0.08,
-                child: SvgPicture.asset(
-                  'assets/icons/projects.svg',
-                  width: 128,
-                  height: 128,
-                  colorFilter: const ColorFilter.mode(
-                    Color(0xFF1E3A8A),
-                    BlendMode.srcIn,
-                  ),
-                  placeholderBuilder: (_) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 310,
-            left: -18,
-            child: Transform.rotate(
-              angle: 0.22,
-              child: Opacity(
-                opacity: 0.065,
-                child: SvgPicture.asset(
-                  'assets/icons/progress.svg',
-                  width: 108,
-                  height: 108,
-                  colorFilter: const ColorFilter.mode(
-                    Color(0xFF1E3A8A),
-                    BlendMode.srcIn,
-                  ),
-                  placeholderBuilder: (_) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 36,
-            right: -14,
-            child: Transform.rotate(
-              angle: -0.14,
-              child: Opacity(
-                opacity: 0.075,
-                child: SvgPicture.asset(
-                  'assets/icons/equipments.svg',
-                  width: 124,
-                  height: 124,
-                  colorFilter: const ColorFilter.mode(
-                    Color(0xFF1D4ED8),
-                    BlendMode.srcIn,
-                  ),
-                  placeholderBuilder: (_) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Header modern halaman Daftar Proyek dengan tombol back & tombol + modern.
+/// Latar kanvas bersih solid (#F8FAFC) sesuai DESIGN.md v2 (tanpa gambar/gradient/watermark).
+/// Header putih bersih halaman Daftar Proyek dengan tombol back & tombol + Tambah.
 class _ProjectsModernHeader extends StatelessWidget {
-  final int projectCount;
-  final bool loading;
   final bool canCreate;
   final VoidCallback onBack;
   final VoidCallback onCreate;
 
   const _ProjectsModernHeader({
-    required this.projectCount,
-    required this.loading,
     required this.canCreate,
     required this.onBack,
     required this.onCreate,
@@ -2683,164 +2532,90 @@ class _ProjectsModernHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-        builder: (context, animVal, child) => Opacity(
-          opacity: animVal,
-          child: Transform.translate(
-            offset: Offset(0, -8 * (1 - animVal)),
-            child: child,
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0D0F172A),
+            blurRadius: 8,
+            offset: Offset(0, 3),
           ),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.84),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.95),
-                  width: 1.2,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 12),
+          child: Row(
+            children: [
+              IconButton(
+                key: const Key('projects_back_button'),
+                tooltip: 'Kembali',
+                onPressed: onBack,
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: AppColors.ink,
+                  size: 22,
                 ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x141E3A8A),
-                    blurRadius: 18,
-                    offset: Offset(0, 6),
-                  ),
-                ],
               ),
-              child: Row(
-                children: [
-                  _TapScaleWrapper(
-                    child: Tooltip(
-                      message: 'Kembali',
-                      child: Material(
-                        key: const Key('projects_back_button'),
-                        color: const Color(0xFFEFF6FF),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: Color(0xFFBFDBFE)),
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: onBack,
-                          child: const SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: Icon(
-                              Icons.arrow_back_rounded,
-                              color: Color(0xFF1E3A8A),
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+              const SizedBox(width: 4),
+              const Expanded(
+                child: Text(
+                  'Daftar Proyek',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                    letterSpacing: -0.3,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'Daftar Proyek',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            letterSpacing: -0.35,
+                ),
+              ),
+              if (canCreate)
+                _TapScaleWrapper(
+                  child: Tooltip(
+                    message: 'Tambah Proyek',
+                    child: Material(
+                      key: const Key('projects_create_button'),
+                      color: const Color(0xFF1D4ED8),
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: onCreate,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
                           ),
-                        ),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: loading
-                              ? const SizedBox.shrink()
-                              : Padding(
-                                  key: ValueKey(projectCount),
-                                  padding: const EdgeInsets.only(top: 1),
-                                  child: Text(
-                                    '$projectCount proyek tersedia',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Tambah',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (canCreate) ...[
-                    const SizedBox(width: 8),
-                    _TapScaleWrapper(
-                      child: Tooltip(
-                        message: 'Tambah Proyek',
-                        child: Material(
-                          key: const Key('projects_create_button'),
-                          color: const Color(0xFF1E3A8A),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          elevation: 2,
-                          shadowColor: const Color(0x401E3A8A),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: onCreate,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 22,
-                                    height: 22,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.18),
-                                      borderRadius: BorderRadius.circular(7),
-                                    ),
-                                    child: const Icon(
-                                      Icons.add_rounded,
-                                      color: Colors.white,
-                                      size: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    'Baru',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -2869,129 +2644,130 @@ class _ProjectsFilterPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-      builder: (context, animVal, child) => Opacity(
-        opacity: animVal,
-        child: Transform.translate(
-          offset: Offset(0, 10 * (1 - animVal)),
-          child: child,
-        ),
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.86),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.95)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0B1E3A8A),
-              blurRadius: 14,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            TextField(
-              controller: searchCtrl,
-              onChanged: (_) => onSearchChanged(),
-              onSubmitted: (_) => onSearchSubmit(),
-              decoration: InputDecoration(
-                hintText: 'Cari nama, kode, atau lokasi proyek...',
-                hintStyle:
-                    const TextStyle(fontSize: 12.5, color: AppColors.muted),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  size: 19,
-                  color: Color(0xFF1E3A8A),
-                ),
-                suffixIcon: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 160),
-                  child: searchCtrl.text.isNotEmpty
-                      ? IconButton(
+    return ColoredBox(
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x0A0F172A),
+                    blurRadius: 12,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: TextField(
+                controller: searchCtrl,
+                onChanged: (_) => onSearchChanged(),
+                onSubmitted: (_) => onSearchSubmit(),
+                style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama, kode, atau lokasi proyek...',
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.subtle,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: AppColors.muted,
+                  ),
+                  suffixIcon: searchCtrl.text.isEmpty
+                      ? null
+                      : IconButton(
                           key: const ValueKey('proj_search_clear'),
-                          icon: const Icon(Icons.close_rounded, size: 17),
+                          tooltip: 'Hapus pencarian',
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
                           onPressed: onClearSearch,
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                filled: true,
-                fillColor: const Color(0xFFF4F8FF),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 11,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  borderSide: const BorderSide(color: Color(0xFFD6E3F4)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  borderSide: const BorderSide(color: Color(0xFFD6E3F4)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  borderSide: const BorderSide(
-                    color: Color(0xFF1E3A8A),
-                    width: 1.3,
+                        ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF1D4ED8),
+                      width: 1.4,
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: List.generate(statusFilters.length, (index) {
-                  final f = statusFilters[index];
-                  final selected = selectedStatus == f.$1;
-                  return Padding(
-                    padding: EdgeInsets.only(
-                      right: index == statusFilters.length - 1 ? 0 : 7,
-                    ),
-                    child: _TapScaleWrapper(
-                      child: GestureDetector(
-                        onTap: () => onStatusSelected(f.$1),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? const Color(0xFF1E3A8A)
-                                : const Color(0xFFF4F8FF),
-                            borderRadius: BorderRadius.circular(11),
-                            border: Border.all(
-                              color: selected
-                                  ? const Color(0xFF1E3A8A)
-                                  : const Color(0xFFD6E3F4),
-                            ),
-                          ),
-                          child: Text(
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: List.generate(statusFilters.length, (index) {
+                final f = statusFilters[index];
+                final selected = selectedStatus == f.$1;
+                return Padding(
+                  padding: EdgeInsets.only(
+                    right: index == statusFilters.length - 1 ? 0 : 20,
+                  ),
+                  child: InkWell(
+                    onTap: () => onStatusSelected(f.$1),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
                             f.$2,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 13.5,
                               fontWeight:
-                                  selected ? FontWeight.w700 : FontWeight.w600,
-                              color: selected ? Colors.white : AppColors.muted,
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                              color: selected
+                                  ? const Color(0xFF1D4ED8)
+                                  : AppColors.muted,
                             ),
                           ),
-                        ),
+                          const SizedBox(height: 8),
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            height: 2.5,
+                            width: selected ? 26 : 0,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1D4ED8),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  );
-                }),
-              ),
+                  ),
+                );
+              }),
             ),
-          ],
-        ),
+          ),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+        ],
       ),
     );
   }
@@ -3005,28 +2781,21 @@ class _ModernArchiveProjectDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.95),
-              width: 1.2,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x280F172A),
-                blurRadius: 28,
-                offset: Offset(0, 12),
-              ),
-            ],
+    return Container(
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border, width: 1),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x140F172A),
+            blurRadius: 16,
+            offset: Offset(0, 6),
           ),
-          child: Column(
+        ],
+      ),
+      child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
@@ -3063,7 +2832,7 @@ class _ModernArchiveProjectDialog extends StatelessWidget {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
+                  color: AppColors.tileNeutral,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
@@ -3132,8 +2901,6 @@ class _ModernArchiveProjectDialog extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }
