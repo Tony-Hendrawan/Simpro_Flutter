@@ -1,7 +1,4 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
@@ -9,12 +6,9 @@ import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../domain/entities/progress_report_entity.dart';
 
-/// Latar belakang visual arsitektur & blueprint progres lapangan dengan GPU caching (`RepaintBoundary`).
+/// Latar belakang kanvas putih bersih solid (#FFFFFF) konsisten Beranda, Modul, Notifikasi, Profil & Proyek.
 class ProgressRichBackdrop extends StatelessWidget {
-  /// Aset gambar latar; dapat diganti agar halaman lain (mis. Survei Lokasi) memakai visual tematik sendiri.
   final String assetPath;
-
-  /// Bila true, gambar tampil lebih tegas (selubung putih tipis) agar latar tidak terlihat polos.
   final bool vivid;
 
   const ProgressRichBackdrop({
@@ -25,134 +19,19 @@ class ProgressRichBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: IgnorePointer(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: vivid ? Colors.white : const Color(0xFFEAF2FC),
-              ),
-            ),
-            if (vivid) ...[
-              Positioned.fill(
-                child: Image.asset(
-                  assetPath,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  key: const Key('backdrop_white_overlay'),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.9),
-                  ),
-                ),
-              ),
-            ] else ...[
-              Positioned.fill(
-                child: Opacity(
-                  opacity: 0.62,
-                  child: Image.asset(
-                    assetPath,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x52EAF2FC),
-                      Color(0xA6F2F7FF),
-                      Color(0xCCEDF4FD),
-                    ],
-                    stops: [0.0, 0.52, 1.0],
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 76,
-                right: -18,
-                child: Transform.rotate(
-                  angle: -0.15,
-                  child: Opacity(
-                    opacity: 0.08,
-                    child: SvgPicture.asset(
-                      'assets/icons/progress.svg',
-                      width: 132,
-                      height: 132,
-                      colorFilter: const ColorFilter.mode(
-                        Color(0xFF1E3A8A),
-                        BlendMode.srcIn,
-                      ),
-                      placeholderBuilder: (_) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 320,
-                left: -20,
-                child: Transform.rotate(
-                  angle: 0.2,
-                  child: Opacity(
-                    opacity: 0.07,
-                    child: SvgPicture.asset(
-                      'assets/icons/projects.svg',
-                      width: 112,
-                      height: 112,
-                      colorFilter: const ColorFilter.mode(
-                        Color(0xFF1D4ED8),
-                        BlendMode.srcIn,
-                      ),
-                      placeholderBuilder: (_) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: 36,
-                right: -12,
-                child: Transform.rotate(
-                  angle: -0.12,
-                  child: Opacity(
-                    opacity: 0.075,
-                    child: SvgPicture.asset(
-                      'assets/icons/approvals.svg',
-                      width: 118,
-                      height: 118,
-                      colorFilter: const ColorFilter.mode(
-                        Color(0xFF1E3A8A),
-                        BlendMode.srcIn,
-                      ),
-                      placeholderBuilder: (_) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    return const IgnorePointer(
+      child: ColoredBox(color: Colors.white),
     );
   }
 }
 
-/// Header minimalis dan modern untuk halaman Progres & Riwayat Progres.
+/// Header putih bersih (#FFFFFF) untuk halaman Progres & Riwayat Progres.
 class ProgressModernHeader extends StatelessWidget {
   final String eyebrow;
   final String title;
   final Key backButtonKey;
   final VoidCallback onBack;
   final Widget? trailing;
-
-  /// Bila true, wadah header memakai latar putih solid (100% opak) alih-alih kaca transparan.
   final bool solidCard;
 
   const ProgressModernHeader({
@@ -167,109 +46,77 @@ class ProgressModernHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final container = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    return Container(
       decoration: BoxDecoration(
-        color: solidCard ? Colors.white : Colors.white.withValues(alpha: 0.86),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: solidCard
-              ? const Color(0xFFD6E3F4)
-              : Colors.white.withValues(alpha: 0.95),
-          width: 1.1,
-        ),
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x121E3A8A),
-            blurRadius: 16,
-            offset: Offset(0, 5),
+            color: Color(0x0D0F172A),
+            blurRadius: 8,
+            offset: Offset(0, 3),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          ProgressTapScale(
-            child: Tooltip(
-              message: 'Kembali',
-              child: Material(
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 12),
+          child: Row(
+            children: [
+              IconButton(
                 key: backButtonKey,
-                color: const Color(0xFFF1F5FB),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  side: const BorderSide(color: Color(0xFFD6E3F4)),
+                tooltip: 'Kembali',
+                onPressed: onBack,
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: AppColors.ink,
+                  size: 22,
                 ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(13),
-                  onTap: onBack,
-                  child: const SizedBox(
-                    width: 38,
-                    height: 38,
-                    child: Icon(
-                      Icons.chevron_left_rounded,
-                      color: Color(0xFF1E3A8A),
-                      size: 24,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (eyebrow.isNotEmpty)
+                      Text(
+                        eyebrow,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                        letterSpacing: -0.3,
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF1E3A8A),
-                    letterSpacing: 0.7,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                    letterSpacing: -0.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-        ],
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      child: ProgressRevealItem(
-        index: 0,
-        child: solidCard
-            ? container
-            : ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: container,
-                ),
-              ),
+        ),
       ),
     );
   }
 }
 
-/// Kartu riwayat laporan progres bergaya minimalis & modern.
+/// Baris riwayat laporan progres bersih dengan ikon pastel konsisten Beranda & Modul.
 class ProgressReportCardTile extends StatelessWidget {
   final ProgressReportEntity report;
   final int index;
@@ -287,146 +134,153 @@ class ProgressReportCardTile extends StatelessWidget {
     return ProgressRevealItem(
       index: index,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFD6E3F4)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A1E3A8A),
-              blurRadius: 14,
-              offset: Offset(0, 4),
-            ),
-          ],
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    report.projectName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
-                  ),
+        child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D4ED8).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(15),
                 ),
-                if (showProgressDelta && report.currentProgress > 0) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3.5,
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.trending_up_rounded,
+                  size: 22,
+                  color: Color(0xFF1D4ED8),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            report.projectName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        if (showProgressDelta && report.currentProgress > 0) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '${report.currentProgress.toInt()}% (+${report.addedProgress.toInt()}%)',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySoft,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Text(
-                      '${report.currentProgress.toInt()}% (+${report.addedProgress.toInt()}%)',
+                    const SizedBox(height: 4),
+                    Text(
+                      report.description,
                       style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1E3A8A),
+                        fontSize: 12.5,
+                        color: AppColors.ink,
+                        height: 1.4,
                       ),
                     ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              report.description,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.ink,
-                height: 1.45,
-              ),
-            ),
-            if (report.photos.isNotEmpty && AppServices.isInitialized) ...[
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 76,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: report.photos.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (ctx, i) => ProgressTapScale(
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        key: Key('progress_photo_${report.id}_$i'),
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => _ProgressPhotoPreviewDialog.show(
-                          ctx,
-                          photos: report.photos,
-                          initialIndex: i,
-                          projectName: report.projectName,
-                        ),
-                        child: Stack(
-                          children: [
-                            AuthenticatedImage(
-                              url: report.photos[i],
-                              mediaService: AppServices.instance.media,
-                              width: 96,
-                              height: 76,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            Positioned(
-                              right: 4,
-                              bottom: 4,
-                              child: Container(
-                                padding: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xAA0F172A),
-                                  borderRadius: BorderRadius.circular(6),
+                    if (report.photos.isNotEmpty && AppServices.isInitialized) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 76,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: report.photos.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (ctx, i) => ProgressTapScale(
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                key: Key('progress_photo_${report.id}_$i'),
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => _ProgressPhotoPreviewDialog.show(
+                                  ctx,
+                                  photos: report.photos,
+                                  initialIndex: i,
+                                  projectName: report.projectName,
                                 ),
-                                child: const Icon(
-                                  Icons.zoom_in_rounded,
-                                  size: 13,
-                                  color: Colors.white,
+                                child: Stack(
+                                  children: [
+                                    AuthenticatedImage(
+                                      url: report.photos[i],
+                                      mediaService: AppServices.instance.media,
+                                      width: 96,
+                                      height: 76,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    Positioned(
+                                      right: 4,
+                                      bottom: 4,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xAA0F172A),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: const Icon(
+                                          Icons.zoom_in_rounded,
+                                          size: 13,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
+                    ],
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.person_outline_rounded,
+                          size: 13,
+                          color: AppColors.subtle,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            '${report.reporter} · ${report.reportDate}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.subtle,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                  ],
                 ),
               ),
             ],
-            const SizedBox(height: 9),
-            Row(
-              children: [
-                const Icon(
-                  Icons.person_outline_rounded,
-                  size: 13,
-                  color: AppColors.subtle,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    '${report.reporter} · ${report.reportDate}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.subtle,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
       ),
     );
   }
@@ -597,27 +451,22 @@ class _ProgressPhotoPreviewDialogState
 
     return ClipRRect(
       key: const Key('photo_preview_card'),
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.96),
-              width: 1.2,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.border, width: 1),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x140F172A),
+              blurRadius: 16,
+              offset: Offset(0, 6),
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x300F172A),
-                blurRadius: 28,
-                offset: Offset(0, 12),
-              ),
-            ],
-          ),
-          child: Column(
+          ],
+        ),
+        child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
@@ -625,13 +474,13 @@ class _ProgressPhotoPreviewDialogState
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
+                      color: AppColors.primarySoft,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(
                       Icons.photo_outlined,
                       size: 16,
-                      color: Color(0xFF1E3A8A),
+                      color: AppColors.primary,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -772,7 +621,7 @@ class _ProgressPhotoPreviewDialogState
                     decoration: BoxDecoration(
                       color: const Color(0xFFF4F8FF),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFD6E3F4)),
+                      border: Border.all(color: AppColors.border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -796,7 +645,7 @@ class _ProgressPhotoPreviewDialogState
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF1E3A8A),
+                                color: AppColors.primary,
                               ),
                             ),
                           ),
@@ -817,7 +666,6 @@ class _ProgressPhotoPreviewDialogState
               ),
             ],
           ),
-        ),
       ),
     );
   }
