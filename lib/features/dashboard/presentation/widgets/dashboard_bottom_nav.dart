@@ -21,8 +21,8 @@ class DashboardBottomNavBar extends StatelessWidget {
     return MediaQuery.paddingOf(context).bottom + 78.0;
   }
 
-  static const Color _inactiveColor = Color(0xFF64748B);
-  static const Color _borderColor = Color(0xFFE2E8F0);
+  static const Color _inactiveColor = AppColors.iconDefault;
+  static const Color _borderColor = AppColors.border;
   static const double _topCornerRadius = 22.0;
 
   @override
@@ -62,7 +62,7 @@ class DashboardBottomNavBar extends StatelessWidget {
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(_topCornerRadius),
           ),
@@ -88,41 +88,26 @@ class DashboardBottomNavBar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Stack(
                 children: [
-                  // Indikator garis atas + kapsul latar aktif yang meluncur mulus antar tab
+                  // Kapsul latar aktif (#EFF6FF) yang meluncur halus di belakang ikon & label (flat, tanpa garis atas)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: AnimatedAlign(
-                        duration: const Duration(milliseconds: 300),
+                        duration: const Duration(milliseconds: 280),
                         curve: Curves.easeOutCubic,
                         alignment: Alignment(indicatorAlignX, 0),
                         child: FractionallySizedBox(
                           widthFactor: 1 / items.length,
                           heightFactor: 1.0,
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 30,
-                                height: 3,
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                              decoration: BoxDecoration(
+                                color: AppColors.primarySoft,
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              const SizedBox(height: 5),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 2),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 280),
-                                    curve: Curves.easeOutCubic,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primarySoft,
-                                      borderRadius: BorderRadius.circular(16),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -283,7 +268,7 @@ class _ModernNavTabItemState extends State<_ModernNavTabItem> {
                                 color: AppColors.danger,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: Colors.white,
+                                  color: AppColors.surface,
                                   width: 1.4,
                                 ),
                               ),
