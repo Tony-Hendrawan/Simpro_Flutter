@@ -12,14 +12,17 @@ class ProfileInfoCard extends StatefulWidget {
 
 class _ProfileInfoCardState extends State<ProfileInfoCard> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _usernameController = TextEditingController();
   bool _isSaving = false;
   bool _editingUsername = false;
   int? _syncedUserId;
+  String? _syncedName;
   String? _syncedUsername;
 
   @override
   void dispose() {
+    _nameController.dispose();
     _usernameController.dispose();
     super.dispose();
   }
@@ -31,6 +34,7 @@ class _ProfileInfoCardState extends State<ProfileInfoCard> {
     setState(() => _isSaving = true);
     final res = await AppServices.instance.authRepository.updateUsername(
       _usernameController.text.trim(),
+      name: _nameController.text.trim(),
     );
     if (!mounted) return;
     setState(() => _isSaving = false);
@@ -49,14 +53,16 @@ class _ProfileInfoCardState extends State<ProfileInfoCard> {
       },
       (updated) {
         _syncedUserId = updated.id;
+        _syncedName = updated.name;
         _syncedUsername = updated.username;
+        _nameController.text = updated.name;
         _usernameController.text = updated.username;
         setState(() => _editingUsername = false);
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             const SnackBar(
-              content: Text('Username akun berhasil diperbarui.'),
+              content: Text('Nama display dan username berhasil diperbarui.'),
               backgroundColor: AppColors.success,
               behavior: SnackBarBehavior.floating,
             ),
@@ -73,194 +79,231 @@ class _ProfileInfoCardState extends State<ProfileInfoCard> {
 
     if (user != null &&
         (_syncedUserId != user.id ||
-            (!_editingUsername && _syncedUsername != user.username))) {
+            (!_editingUsername &&
+                (_syncedName != user.name ||
+                    _syncedUsername != user.username)))) {
       _syncedUserId = user.id;
+      _syncedName = user.name;
       _syncedUsername = user.username;
+      _nameController.text = user.name;
       _usernameController.text = user.username;
     }
 
     final initial = (user?.name.isNotEmpty ?? false)
         ? user!.name[0].toUpperCase()
         : 'S';
-    final usernameText = (user?.username.trim().isNotEmpty ?? false)
-        ? '@${user!.username}'
-        : '@pengguna';
+    final contactOrUsername = (user != null && user.email.trim().isNotEmpty)
+        ? user.email.trim()
+        : ((user?.username.trim().isNotEmpty ?? false)
+              ? '@${user!.username}'
+              : '@pengguna');
+    final roleText = user?.displayRole ?? '-';
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E3A8A),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 20,
-                    color: Colors.white,
+    return ColoredBox(
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF1E3A8A),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 22,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      user?.name ?? 'Pengguna SIMPRO',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user?.name ?? 'Pengguna SIMPRO',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primarySoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            user?.displayRole ?? '-',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
-                            ),
-                          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        contactOrUsername,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.muted,
                         ),
-                        Text(
-                          usernameText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.muted,
-                          ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        roleText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1D4ED8),
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  key: const Key('profile_edit_username_toggle'),
+                  onPressed: () =>
+                      setState(() => _editingUsername = !_editingUsername),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF1D4ED8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                key: const Key('profile_edit_username_toggle'),
-                onPressed: () =>
-                    setState(() => _editingUsername = !_editingUsername),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  backgroundColor: _editingUsername
-                      ? AppColors.primarySoft
-                      : const Color(0xFFF8FAFC),
-                  side: const BorderSide(color: Color(0xFFDCE6F4)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                  icon: Icon(
+                    _editingUsername ? Icons.close_rounded : Icons.edit_rounded,
+                    size: 15,
+                  ),
+                  label: Text(
+                    _editingUsername ? 'Tutup' : 'Edit',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                icon: Icon(
-                  _editingUsername ? Icons.close_rounded : Icons.edit_rounded,
-                  size: 14,
-                ),
-                label: Text(
-                  _editingUsername ? 'Tutup' : 'Edit',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: _editingUsername
-                ? Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'Username Akun',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF334155),
+              ],
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: _editingUsername
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Divider(
+                              height: 1,
+                              color: Color(0xFFE2E8F0),
                             ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            controller: _usernameController,
-                            autocorrect: false,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.ink,
-                              fontWeight: FontWeight.w500,
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Nama Display',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF334155),
+                              ),
                             ),
-                            decoration: InputDecoration(
-                              filled: true,
-                              fillColor: const Color(0xFFF8FAFC),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: const Key('profile_display_name_input'),
+                              controller: _nameController,
+                              textCapitalization: TextCapitalization.words,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w500,
                               ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide:
-                                    const BorderSide(color: AppColors.border),
+                              decoration: InputDecoration(
+                                filled: true,
+                                fillColor: Colors.white,
+                                hintText: 'Masukkan nama display',
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.primary,
+                                    width: 1.5,
+                                  ),
+                                ),
                               ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide:
-                                    const BorderSide(color: AppColors.border),
+                              validator: (value) {
+                                final trimmed = (value ?? '').trim();
+                                if (trimmed.isEmpty) {
+                                  return 'Nama display tidak boleh kosong';
+                                }
+                                if (trimmed.length > 255) {
+                                  return 'Nama display maksimal 255 karakter';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Username Akun',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF334155),
                               ),
+                            ),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: const Key('profile_username_input'),
+                              controller: _usernameController,
+                              autocorrect: false,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              decoration: InputDecoration(
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0),
+                                  ),
+                                ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(12),
                                 borderSide: const BorderSide(
@@ -284,16 +327,8 @@ class _ProfileInfoCardState extends State<ProfileInfoCard> {
                               return null;
                             },
                           ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Nama lengkap dikelola Admin/Owner untuk menjaga integritas audit.',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          SizedBox(
+                            const SizedBox(height: 12),
+                            SizedBox(
                             width: double.infinity,
                             child: ElevatedButton(
                               onPressed: _isSaving ? null : _handleSave,
@@ -317,7 +352,7 @@ class _ProfileInfoCardState extends State<ProfileInfoCard> {
                                       ),
                                     )
                                   : const Text(
-                                      'Simpan Username',
+                                      'Simpan Profil',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w700,
@@ -333,6 +368,7 @@ class _ProfileInfoCardState extends State<ProfileInfoCard> {
           ),
         ],
       ),
+    ),
     );
   }
 }
