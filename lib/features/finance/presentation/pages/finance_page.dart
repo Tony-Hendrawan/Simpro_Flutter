@@ -1,17 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/access_control.dart';
-import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
-import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
-import '../../../invoices/presentation/pages/invoices_page.dart';
 import '../../data/repositories/finance_repository.dart';
 import '../../domain/entities/finance_dashboard_entity.dart';
+import '../../domain/entities/finance_transaction_entity.dart';
 import '../../domain/use_cases/get_finance_categories_use_case.dart';
 import '../../domain/use_cases/get_finance_dashboard_use_case.dart';
 import '../../domain/use_cases/store_finance_transaction_use_case.dart';
@@ -27,9 +27,7 @@ class FinancePage extends StatefulWidget {
   State<FinancePage> createState() => _FinancePageState();
 }
 
-class _FinancePageState extends State<FinancePage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabCtrl;
+class _FinancePageState extends State<FinancePage> {
   final _repo = FinanceRepository();
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
@@ -39,16 +37,13 @@ class _FinancePageState extends State<FinancePage>
   late final GetFinanceCategoriesUseCase _getCategoriesUseCase;
 
   FinanceDashboardEntity _data = const FinanceDashboardEntity();
-  List<Map<String, dynamic>> _invoices = const [];
   String _typeFilter = '';
   bool _loading = true;
   String? _error;
-  String? _invoicesError;
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
     _bloc = FinanceBloc(getDashboardUseCase: GetFinanceDashboardUseCase(_repo));
     _storeTransactionUseCase = StoreFinanceTransactionUseCase(_repo);
     _voidTransactionUseCase = VoidFinanceTransactionUseCase(_repo);
@@ -58,7 +53,6 @@ class _FinancePageState extends State<FinancePage>
 
   @override
   void dispose() {
-    _tabCtrl.dispose();
     _searchCtrl.dispose();
     unawaited(_bloc.close());
     super.dispose();
@@ -68,7 +62,6 @@ class _FinancePageState extends State<FinancePage>
     setState(() {
       _loading = true;
       _error = null;
-      _invoicesError = null;
     });
     final state = await _bloc.load(type: _typeFilter, search: _searchCtrl.text);
     if (!mounted) return;
@@ -76,8 +69,6 @@ class _FinancePageState extends State<FinancePage>
       final result = state.result;
       if (result?.finance != null) _data = result!.finance!;
       _error = result?.financeError;
-      if (result?.invoices != null) _invoices = result!.invoices!;
-      _invoicesError = result?.invoicesError;
       _loading = state.loading;
     });
   }
@@ -88,6 +79,7 @@ class _FinancePageState extends State<FinancePage>
       SnackBar(
         content: Text(message),
         backgroundColor: isError ? AppColors.danger : AppColors.success,
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
@@ -99,9 +91,8 @@ class _FinancePageState extends State<FinancePage>
 
     try {
       projects = (await _projectsRepo.fetchProjects()).projects;
-    } catch (e) {
-      _showSnack('Gagal memuat daftar proyek: $e', isError: true);
-      return;
+    } catch (_) {
+      projects = (await _projectsRepo.readCached())?.projects ?? const [];
     }
     if (!mounted) return;
     if (projects.isEmpty) {
@@ -124,7 +115,7 @@ class _FinancePageState extends State<FinancePage>
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => _FinanceTransactionSheet(
         storeTransactionUseCase: _storeTransactionUseCase,
@@ -154,339 +145,491 @@ class _FinancePageState extends State<FinancePage>
     }
   }
 
-  Future<void> _downloadInvoicePdf(Map<String, dynamic> inv) async {
-    final id = (inv['id'] as num?)?.toInt();
-    if (id == null || !AppServices.isInitialized) return;
-    try {
-      final filename = sanitizeDownloadFilename(
-        '${inv['document_number'] ?? 'invoice_$id'}',
-        defaultBase: 'invoice_$id',
-        fallbackExtension: 'pdf',
-      );
-      final savedLocation = await AppServices.instance.media.downloadToFile(
-        '/invoices/$id/pdf',
-        filename: filename,
-      );
-      if (!mounted) return;
-      await PdfPreviewPage.openFile(
-        context,
-        filePath: savedLocation,
-        title: '${inv['document_number'] ?? 'Dokumen #$id'}',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      _showSnack(e.toString(), isError: true);
-    }
+  void _openTransactionDetail(
+    FinanceTransactionEntity t, {
+    required bool canVoid,
+  }) {
+    final isIncome = t.type == 'income';
+    final accent = isIncome ? AppColors.success : AppColors.danger;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      isIncome ? 'PEMASUKAN' : 'PENGELUARAN',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${isIncome ? '+' : '-'}${AppFormatters.rupiah(t.amount)}',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                t.category,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _detailRow('Proyek', t.projectName),
+              _detailRow('Tanggal', t.date),
+              _detailRow('Keterangan', t.description),
+              _detailRow(
+                'Sumber',
+                t.source == 'system' ? 'Otomatis Sistem' : 'Input Manual',
+              ),
+              if (canVoid && t.source != 'system') ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: Key('finance_detail_void_${t.id}'),
+                    onPressed: () {
+                      Navigator.pop(sheetCtx);
+                      _voidTx(t.id);
+                    },
+                    icon: const Icon(Icons.block_rounded, size: 17),
+                    label: const Text(
+                      'Void Transaksi',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFDC2626),
+                      side: const BorderSide(color: Color(0xFFFECACA)),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
+
+  Widget _detailRow(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 92,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+        ),
+        const Text(
+          ': ',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        Expanded(
+          child: Text(
+            value.isEmpty ? '-' : value,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final canCreate = AccessControl.canPermission(AppPermissions.financeCreate);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Keuangan & Invoice',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        actions: [
-          if (canCreate)
-            IconButton(
-              icon: const Icon(Icons.add_rounded, color: AppColors.primary),
-              tooltip: 'Catat Transaksi',
-              onPressed: _openCreateTransaction,
-            ),
-        ],
-        bottom: TabBar(
-          controller: _tabCtrl,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.muted,
-          indicatorColor: AppColors.primary,
-          labelStyle: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
-          tabs: const [
-            Tab(text: 'Ringkasan & Mutasi'),
-            Tab(text: 'Invoice & Dokumen'),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: TabBarView(
-              controller: _tabCtrl,
-              children: [_buildLedgerTab(canCreate), _buildInvoicesTab()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLedgerTab(bool canCreate) {
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.75,
-            children: [
-              _summaryBox(
-                'Total RAB',
-                AppFormatters.rupiahCompact(_data.totalBudget),
-                AppColors.ink,
-              ),
-              _summaryBox(
-                'Realisasi',
-                AppFormatters.rupiahCompact(_data.totalSpent),
-                AppColors.warning,
-              ),
-              _summaryBox(
-                'Pemasukan',
-                AppFormatters.rupiahCompact(_data.totalIncome),
-                AppColors.success,
-              ),
-              _summaryBox(
-                'Pengeluaran',
-                AppFormatters.rupiahCompact(_data.totalExpense),
-                AppColors.danger,
-              ),
-            ],
-          ),
-          if (_data.fromCache)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'Menampilkan ringkasan tersimpan (offline)',
-                style: TextStyle(fontSize: 11, color: AppColors.warning),
-              ),
-            ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _searchCtrl,
-            textInputAction: TextInputAction.search,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _load(),
-            decoration: _deco('Cari transaksi atau proyek...').copyWith(
-              prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              suffixIcon: _searchCtrl.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        setState(() {});
-                        _load();
-                      },
-                    ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children:
-                  [
-                    ('', 'Semua'),
-                    ('income', 'Pemasukan'),
-                    ('expense', 'Pengeluaran'),
-                  ].map((f) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(
-                          f.$2,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        selected: _typeFilter == f.$1,
-                        onSelected: (_) {
-                          setState(() => _typeFilter = f.$1);
-                          _load();
-                        },
-                      ),
-                    );
-                  }).toList(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_loading && _data.transactions.isEmpty)
-            const AppLoadingSkeleton(itemCount: 4)
-          else if (_error != null && _data.transactions.isEmpty)
-            AppErrorCard(message: _error!, onRetry: _load)
-          else if (_data.transactions.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Belum ada riwayat transaksi kas.',
-                  style: TextStyle(color: AppColors.muted),
-                ),
-              ),
-            )
-          else
-            ..._data.transactions.map((t) {
-              final isIncome = t.type == 'income';
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            t.category,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.ink,
-                            ),
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Keuangan',
+              backButtonKey: const Key('finance_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canCreate
+                  ? Material(
+                      color: const Color(0xFF1D4ED8),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: const Key('finance_create_button'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _openCreateTransaction,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${isIncome ? '+' : '-'}${AppFormatters.rupiah(t.amount)}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: isIncome
-                                ? AppColors.success
-                                : AppColors.danger,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      t.description,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${t.projectName} · ${t.date}',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.subtle,
-                            ),
-                          ),
-                        ),
-                        if (canCreate && t.source != 'system')
-                          InkWell(
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: () => _voidTx(t.id),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                color: Colors.white,
+                                size: 17,
                               ),
-                              child: Text(
-                                'Void',
+                              SizedBox(width: 4),
+                              Text(
+                                'Transaksi',
                                 style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.danger,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
                                 ),
                               ),
-                            ),
+                            ],
                           ),
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            const OfflineSyncBanner(),
+            Expanded(
+              child: RefreshIndicator(
+                color: const Color(0xFF1D4ED8),
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    12,
+                    20,
+                    MediaQuery.paddingOf(context).bottom + 28,
+                  ),
+                  children: [
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.85,
+                      children: [
+                        _summaryBox(
+                          'Total RAB',
+                          _data.totalBudget,
+                          AppColors.ink,
+                        ),
+                        _summaryBox(
+                          'Realisasi',
+                          _data.totalSpent,
+                          AppColors.warning,
+                        ),
+                        _summaryBox(
+                          'Pemasukan',
+                          _data.totalIncome,
+                          AppColors.success,
+                        ),
+                        _summaryBox(
+                          'Pengeluaran',
+                          _data.totalExpense,
+                          AppColors.danger,
+                        ),
                       ],
+                    ),
+                    if (_data.fromCache)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Menampilkan ringkasan tersimpan (offline)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _searchCtrl,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _load(),
+                      decoration:
+                          _deco('Cari transaksi, kategori, atau proyek...')
+                              .copyWith(
+                                prefixIcon: const Icon(
+                                  Icons.search_rounded,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                ),
+                                suffixIcon: _searchCtrl.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() {});
+                                          _load();
+                                        },
+                                      ),
+                              ),
+                    ),
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ('', 'Semua'),
+                          ('income', 'Pemasukan'),
+                          ('expense', 'Pengeluaran'),
+                        ].map((f) {
+                          final selected = _typeFilter == f.$1;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(
+                                f.$2,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected
+                                      ? Colors.white
+                                      : AppColors.ink,
+                                ),
+                              ),
+                              selected: selected,
+                              selectedColor: const Color(0xFF1D4ED8),
+                              backgroundColor: Colors.white,
+                              side: BorderSide(
+                                color: selected
+                                    ? const Color(0xFF1D4ED8)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              showCheckmark: false,
+                              onSelected: (_) {
+                                setState(() => _typeFilter = f.$1);
+                                _load();
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _buildTransactionList(canCreate),
                     ),
                   ],
                 ),
-              );
-            }),
-        ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildInvoicesTab() {
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFBFDBFE)),
-            ),
+  Widget _buildTransactionList(bool canCreate) {
+    if (_loading && _data.transactions.isEmpty) {
+      return const AppLoadingSkeleton(
+        key: ValueKey('finance_skeleton'),
+        itemCount: 4,
+      );
+    }
+    if (_error != null && _data.transactions.isEmpty) {
+      return AppErrorCard(
+        key: const ValueKey('finance_error'),
+        message: _error!,
+        onRetry: _load,
+      );
+    }
+    if (_data.transactions.isEmpty) {
+      return const Padding(
+        key: ValueKey('finance_empty'),
+        padding: EdgeInsets.symmetric(vertical: 36),
+        child: Center(
+          child: Text(
+            'Belum ada riwayat transaksi kas.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      key: ValueKey('finance_list_${_data.transactions.length}_$_typeFilter'),
+      children: _data.transactions.map((t) {
+        final isIncome = t.type == 'income';
+        final accent = isIncome ? AppColors.success : AppColors.danger;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
             child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white,
               child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () =>
-                    Navigator.pushNamed(context, InvoicesPage.routeName),
-                child: const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Row(
+                key: Key('finance_tx_${t.id}'),
+                onTap: () => _openTransactionDetail(t, canVoid: canCreate),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.receipt_long_rounded,
-                        color: AppColors.primary,
-                      ),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Buka Halaman Invoice Lengkap',
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Text(
+                              isIncome ? 'MASUK' : 'KELUAR',
                               style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              t.category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
                                 fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
                               ),
                             ),
-                            Text(
-                              'Buat invoice baru, tandai lunas, cabut, atau arsipkan PDF',
-                              style: TextStyle(
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${isIncome ? '+' : '-'}${AppFormatters.rupiah(t.amount)}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        t.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${t.projectName} · ${t.date}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 color: AppColors.muted,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: AppColors.primary,
+                          ),
+                          if (canCreate && t.source != 'system')
+                            InkWell(
+                              key: Key('finance_void_${t.id}'),
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _voidTx(t.id),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  'Void',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.danger,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -494,165 +637,52 @@ class _FinancePageState extends State<FinancePage>
               ),
             ),
           ),
-          if (_invoicesError != null && _invoices.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.dangerSoft,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                'Gagal menyegarkan invoice: $_invoicesError',
-                style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
-              ),
-            ),
-          if (_loading && _invoices.isEmpty)
-            const AppLoadingSkeleton(itemCount: 3)
-          else if (_invoicesError != null && _invoices.isEmpty)
-            AppErrorCard(message: _invoicesError!, onRetry: _load)
-          else if (_invoices.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Belum ada invoice atau dokumen perusahaan.',
-                  style: TextStyle(color: AppColors.muted),
-                ),
-              ),
-            )
-          else
-            ..._invoices.map((inv) {
-              final docType = '${inv['document_type'] ?? 'invoice'}';
-              final isBilling = docType == 'invoice' || docType == 'receipt';
-              final isRevoked = inv['is_revoked'] == true;
-              final status = '${inv['status'] ?? 'unpaid'}';
-              final isPaid = status == 'paid';
-              final badgeBg = isRevoked
-                  ? AppColors.dangerSoft
-                  : (!isBilling
-                        ? AppColors.primarySoft
-                        : (isPaid
-                              ? AppColors.successSoft
-                              : AppColors.warningSoft));
-              final badgeFg = isRevoked
-                  ? AppColors.danger
-                  : (!isBilling
-                        ? AppColors.primary
-                        : (isPaid ? AppColors.success : AppColors.warning));
-              final badgeText = isRevoked
-                  ? 'DICABUT'
-                  : (!isBilling
-                        ? '${inv['status_label'] ?? inv['type_label'] ?? 'TERBIT'}'
-                              .toUpperCase()
-                        : (isPaid ? 'LUNAS' : 'BELUM LUNAS'));
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${inv['document_number'] ?? '-'}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badgeBg,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              badgeText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: badgeFg,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isBilling
-                          ? '${inv['recipient_name'] ?? '-'} · ${AppFormatters.rupiah((inv['total_amount'] as num?)?.toDouble())}'
-                          : '${inv['recipient_name'] ?? '-'}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: ViewDocumentButton(
-                        onPressed: () => _downloadInvoicePdf(inv),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
+        );
+      }).toList(),
     );
   }
 
-  Widget _summaryBox(String title, String val, Color accent) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+  Widget _summaryBox(String label, double rawAmount, Color color) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _showSnack('$label: ${AppFormatters.rupiah(rawAmount)}'),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              val,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: accent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
               ),
-            ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  AppFormatters.rupiahCompact(rawAmount),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -660,17 +690,22 @@ class _FinancePageState extends State<FinancePage>
   InputDecoration _deco(String label) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(fontSize: 12.5),
+      labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
       filled: true,
-      fillColor: AppColors.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      fillColor: Colors.white,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
       ),
     );
   }
@@ -748,11 +783,73 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
       initialDate: initial,
       firstDate: DateTime(now.year - 5),
       lastDate: DateTime(now.year + 2),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+          colorScheme: const ColorScheme.light(
+            primary: Color(0xFF1D4ED8),
+            onPrimary: Colors.white,
+            surface: Colors.white,
+            onSurface: AppColors.ink,
+          ),
+        ),
+        child: child!,
+      ),
     );
     if (picked == null || !mounted) return;
     setState(() {
       _dateCtrl.text = toIsoDateOnly(picked.toIso8601String());
     });
+  }
+
+  Future<void> _pickProject() async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _FinanceSearchSheet<int>(
+        title: 'Pilih Proyek',
+        hint: 'Cari kode atau nama proyek...',
+        items: widget.projects
+            .map((p) => (id: p.id, title: p.name, subtitle: p.code))
+            .toList(),
+        selectedId: _projectId,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _projectId = picked);
+    }
+  }
+
+  Future<void> _pickCategory(List<Map<String, dynamic>> cats) async {
+    final items = <({int? id, String title, String subtitle})>[
+      for (final c in cats)
+        (
+          id: (c['id'] as num?)?.toInt(),
+          title: '${c['name'] ?? '-'}',
+          subtitle: '',
+        ),
+      (id: null, title: '+ Kategori Custom Baru', subtitle: 'Ketik manual'),
+    ];
+    final picked = await showModalBottomSheet<({bool selected, int? value})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _FinanceNullableSearchSheet(
+        title: 'Pilih Kategori',
+        hint: 'Cari kategori transaksi...',
+        items: items,
+        selectedId: _categoryId,
+      ),
+    );
+    if (picked != null && picked.selected && mounted) {
+      setState(() => _categoryId = picked.value);
+    }
   }
 
   Future<void> _submit() async {
@@ -782,6 +879,7 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
         SnackBar(
           content: Text(e.toString()),
           backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
         ),
       );
     }
@@ -789,25 +887,19 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final filteredCats = _categoriesFor(_type);
-    final validProjectIds = widget.projects.map((p) => p.id).toList();
-    final selectedProject =
-        safeDropdownValue<int>(_projectId, validProjectIds) ??
-        widget.projects.first.id;
-    final validCategoryIds = [
-      ...filteredCats.map((c) => (c['id'] as num?)?.toInt()).whereType<int>(),
-      null,
-    ];
-    final selectedCategory = safeDropdownValue<int?>(
-      _categoryId,
-      validCategoryIds,
-    );
+    final cats = _categoriesFor(_type);
+    final selectedProject = widget.projects
+        .where((p) => p.id == _projectId)
+        .firstOrNull;
+    final selectedCat = cats
+        .where((c) => (c['id'] as num?)?.toInt() == _categoryId)
+        .firstOrNull;
 
     return Padding(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 16,
+        top: 12,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -817,145 +909,168 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
               const Text(
                 'Catat Transaksi Keuangan',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
               ),
               const SizedBox(height: 12),
-              if (widget.categoriesError != null) ...[
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.warningSoft,
-                    borderRadius: BorderRadius.circular(10),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    _typeTab(
+                      'expense',
+                      'Pengeluaran (-)',
+                      AppColors.danger,
+                    ),
+                    const SizedBox(width: 4),
+                    _typeTab(
+                      'income',
+                      'Pemasukan (+)',
+                      AppColors.success,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _saving ? null : _pickProject,
+                child: InputDecorator(
+                  decoration: widget.decorationBuilder('Proyek *'),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          selectedProject != null
+                              ? '${selectedProject.code} — ${selectedProject.name}'
+                              : 'Pilih proyek...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: AppColors.muted,
+                      ),
+                    ],
                   ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (widget.categoriesError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    'Kategori server gagal dimuat (${widget.categoriesError}). Anda tetap dapat memakai kategori kustom.',
+                    'Kategori gagal dimuat (${widget.categoriesError}); gunakan kategori custom.',
                     style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 11,
                       color: AppColors.warning,
                     ),
                   ),
                 ),
-              ],
-              DropdownButtonFormField<int>(
-                initialValue: selectedProject,
-                isExpanded: true,
-                decoration: widget.decorationBuilder('Proyek'),
-                items: widget.projects
-                    .map(
-                      (p) => DropdownMenuItem<int>(
-                        value: p.id,
-                        child: Text(
-                          '${p.code} — ${p.name}',
-                          overflow: TextOverflow.ellipsis,
+              if (cats.isNotEmpty) ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _saving ? null : () => _pickCategory(cats),
+                  child: InputDecorator(
+                    decoration: widget.decorationBuilder('Kategori *'),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            selectedCat != null
+                                ? '${selectedCat['name']}'
+                                : '+ Kategori Custom Baru',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                            ),
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _projectId = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                isExpanded: true,
-                decoration: widget.decorationBuilder('Jenis Kas'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'expense',
-                    child: Text('Pengeluaran'),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: AppColors.muted,
+                        ),
+                      ],
+                    ),
                   ),
-                  DropdownMenuItem(value: 'income', child: Text('Pemasukan')),
-                ],
-                onChanged: (v) {
-                  if (v == null) return;
-                  final nextCats = _categoriesFor(v);
-                  setState(() {
-                    _type = v;
-                    _categoryId = nextCats.isNotEmpty
-                        ? (nextCats.first['id'] as num?)?.toInt()
-                        : null;
-                  });
-                },
-              ),
-              const SizedBox(height: 10),
-              if (filteredCats.isNotEmpty) ...[
-                DropdownButtonFormField<int?>(
-                  key: ValueKey('cat_$_type'),
-                  initialValue: selectedCategory,
-                  isExpanded: true,
-                  decoration: widget.decorationBuilder('Kategori Keuangan'),
-                  items: [
-                    ...filteredCats.map(
-                      (c) => DropdownMenuItem<int?>(
-                        value: (c['id'] as num?)?.toInt(),
-                        child: Text(
-                          '${c['name'] ?? '-'}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('+ Kategori Kustom'),
-                    ),
-                  ],
-                  onChanged: (v) => setState(() => _categoryId = v),
                 ),
                 const SizedBox(height: 10),
               ],
-              if (selectedCategory == null) ...[
+              if (_categoryId == null) ...[
                 TextFormField(
                   controller: _customCatCtrl,
-                  decoration: widget.decorationBuilder('Nama Kategori Kustom'),
-                  validator: (v) {
-                    if (selectedCategory == null && (v ?? '').trim().isEmpty) {
-                      return 'Nama kategori kustom wajib diisi';
-                    }
-                    return null;
-                  },
+                  decoration: widget.decorationBuilder(
+                    'Nama Kategori Baru *',
+                  ),
+                  validator: (v) => (_categoryId == null && (v ?? '').trim().isEmpty)
+                      ? 'Kategori wajib diisi'
+                      : null,
                 ),
                 const SizedBox(height: 10),
               ],
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: TextFormField(
                       controller: _amountCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: widget.decorationBuilder('Nominal (Rp)'),
-                      validator: (v) {
-                        if (parseFlexibleAmount(v ?? '') <= 0) {
-                          return 'Nominal harus > 0';
-                        }
-                        return null;
-                      },
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        RupiahInputFormatter(),
+                      ],
+                      decoration: widget.decorationBuilder('Nominal (Rp) *'),
+                      validator: (v) => parseFlexibleAmount(v ?? '') <= 0
+                          ? 'Nominal harus > 0'
+                          : null,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextFormField(
                       controller: _dateCtrl,
-                      decoration: widget
-                          .decorationBuilder('Tanggal (YYYY-MM-DD)')
-                          .copyWith(
-                            suffixIcon: IconButton(
-                              icon: const Icon(
-                                Icons.calendar_today_outlined,
-                                size: 18,
-                              ),
-                              onPressed: _pickDate,
-                            ),
-                          ),
+                      readOnly: true,
+                      onTap: _pickDate,
+                      decoration: widget.decorationBuilder('Tanggal *').copyWith(
+                        suffixIcon: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 17,
+                          color: AppColors.muted,
+                        ),
+                      ),
                       validator: (v) {
-                        final iso = toIsoDateOnly(v);
+                        final iso = toIsoDateOnly(v ?? '');
                         if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(iso)) {
                           return 'Format YYYY-MM-DD';
                         }
@@ -969,21 +1084,376 @@ class _FinanceTransactionSheetState extends State<_FinanceTransactionSheet> {
               TextFormField(
                 controller: _descCtrl,
                 maxLines: 2,
-                decoration: widget.decorationBuilder('Uraian / Keterangan'),
+                decoration: widget.decorationBuilder('Uraian / Keterangan *'),
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Uraian wajib diisi' : null,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: _saving ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: const Color(0xFF1D4ED8),
                     foregroundColor: Colors.white,
                     elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
                   ),
-                  child: Text(_saving ? 'Menyimpan...' : 'Simpan Transaksi'),
+                  child: Text(
+                    _saving ? 'Menyimpan...' : 'Simpan Transaksi',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _typeTab(String value, String label, Color activeColor) {
+    final selected = _type == value;
+    return Expanded(
+      child: Material(
+        color: selected ? activeColor : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: _saving
+              ? null
+              : () {
+                  setState(() {
+                    _type = value;
+                    final cats = _categoriesFor(_type);
+                    _categoryId = cats.isNotEmpty
+                        ? (cats.first['id'] as num?)?.toInt()
+                        : null;
+                  });
+                },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : AppColors.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FinanceSearchSheet<T> extends StatefulWidget {
+  final String title;
+  final String hint;
+  final List<({T id, String title, String subtitle})> items;
+  final T? selectedId;
+
+  const _FinanceSearchSheet({
+    required this.title,
+    required this.hint,
+    required this.items,
+    required this.selectedId,
+  });
+
+  @override
+  State<_FinanceSearchSheet<T>> createState() => _FinanceSearchSheetState<T>();
+}
+
+class _FinanceSearchSheetState<T> extends State<_FinanceSearchSheet<T>> {
+  final _searchCtrl = TextEditingController();
+  String _q = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final filtered = widget.items.where((item) {
+      if (q.isEmpty) return true;
+      return item.title.toLowerCase().contains(q) ||
+          item.subtitle.toLowerCase().contains(q);
+    }).toList();
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.70,
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            12,
+            18,
+            MediaQuery.viewInsetsOf(context).bottom + 14,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                widget.title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _q = v),
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: AppColors.muted,
+                  ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF1D4ED8),
+                      width: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    final selected = item.id == widget.selectedId;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      title: Text(
+                        item.title,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w800 : FontWeight.w600,
+                          color: selected
+                              ? const Color(0xFF1D4ED8)
+                              : AppColors.ink,
+                        ),
+                      ),
+                      subtitle: item.subtitle.isNotEmpty
+                          ? Text(
+                              item.subtitle,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.muted,
+                              ),
+                            )
+                          : null,
+                      trailing: selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              size: 20,
+                              color: Color(0xFF1D4ED8),
+                            )
+                          : null,
+                      onTap: () => Navigator.pop(context, item.id),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FinanceNullableSearchSheet extends StatefulWidget {
+  final String title;
+  final String hint;
+  final List<({int? id, String title, String subtitle})> items;
+  final int? selectedId;
+
+  const _FinanceNullableSearchSheet({
+    required this.title,
+    required this.hint,
+    required this.items,
+    required this.selectedId,
+  });
+
+  @override
+  State<_FinanceNullableSearchSheet> createState() =>
+      _FinanceNullableSearchSheetState();
+}
+
+class _FinanceNullableSearchSheetState
+    extends State<_FinanceNullableSearchSheet> {
+  final _searchCtrl = TextEditingController();
+  String _q = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final filtered = widget.items.where((item) {
+      if (q.isEmpty) return true;
+      return item.title.toLowerCase().contains(q) ||
+          item.subtitle.toLowerCase().contains(q);
+    }).toList();
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.70,
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            12,
+            18,
+            MediaQuery.viewInsetsOf(context).bottom + 14,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                widget.title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _q = v),
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: AppColors.muted,
+                  ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF1D4ED8),
+                      width: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    final selected = item.id == widget.selectedId;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      title: Text(
+                        item.title,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w800 : FontWeight.w600,
+                          color: selected
+                              ? const Color(0xFF1D4ED8)
+                              : AppColors.ink,
+                        ),
+                      ),
+                      subtitle: item.subtitle.isNotEmpty
+                          ? Text(
+                              item.subtitle,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.muted,
+                              ),
+                            )
+                          : null,
+                      trailing: selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              size: 20,
+                              color: Color(0xFF1D4ED8),
+                            )
+                          : null,
+                      onTap: () => Navigator.pop(
+                        context,
+                        (selected: true, value: item.id),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -1002,6 +1472,12 @@ class _VoidTransactionDialog extends StatefulWidget {
 }
 
 class _VoidTransactionDialogState extends State<_VoidTransactionDialog> {
+  static const List<String> _quickReasons = [
+    'Salah input nominal',
+    'Transaksi ganda',
+    'Salah kategori / proyek',
+  ];
+
   final _formKey = GlobalKey<FormState>();
   final _reasonCtrl = TextEditingController();
 
@@ -1014,23 +1490,94 @@ class _VoidTransactionDialogState extends State<_VoidTransactionDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Batalkan (Void) Transaksi?'),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text(
+        'Batalkan (Void) Transaksi?',
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+          color: AppColors.ink,
+        ),
+      ),
       content: Form(
         key: _formKey,
-        child: TextFormField(
-          controller: _reasonCtrl,
-          decoration: const InputDecoration(hintText: 'Alasan pembatalan...'),
-          validator: (v) => (v ?? '').trim().length < 3
-              ? 'Alasan pembatalan minimal 3 karakter'
-              : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < _quickReasons.length; i++)
+                  ActionChip(
+                    key: Key('finance_void_reason_$i'),
+                    label: Text(
+                      _quickReasons[i],
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    onPressed: () {
+                      _reasonCtrl.text = _quickReasons[i];
+                      _reasonCtrl.selection = TextSelection.collapsed(
+                        offset: _reasonCtrl.text.length,
+                      );
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              key: const Key('finance_void_reason_field'),
+              controller: _reasonCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Alasan pembatalan...',
+                filled: true,
+                fillColor: Colors.white,
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF1D4ED8),
+                    width: 1.4,
+                  ),
+                ),
+              ),
+              validator: (v) => (v ?? '').trim().length < 3
+                  ? 'Alasan pembatalan minimal 3 karakter'
+                  : null,
+            ),
+          ],
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.pop(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.muted,
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
           child: const Text('Tutup'),
         ),
         ElevatedButton(
+          key: const Key('finance_void_confirm_button'),
           onPressed: () {
             if (_formKey.currentState?.validate() ?? false) {
               Navigator.pop(context, _reasonCtrl.text.trim());
@@ -1039,8 +1586,15 @@ class _VoidTransactionDialogState extends State<_VoidTransactionDialog> {
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.danger,
             foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
           ),
-          child: const Text('Void Transaksi'),
+          child: const Text(
+            'Void Transaksi',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     );
