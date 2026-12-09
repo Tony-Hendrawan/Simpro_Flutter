@@ -10,6 +10,7 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/documents_repository.dart';
@@ -122,7 +123,7 @@ class _DocumentsPageState extends State<DocumentsPage>
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -245,7 +246,7 @@ class _DocumentsPageState extends State<DocumentsPage>
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
@@ -350,77 +351,59 @@ class _DocumentsPageState extends State<DocumentsPage>
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          key: const Key('documents_back_button'),
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: AppColors.ink,
-            size: 19,
-          ),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: const Text(
-          'Dokumen Proyek',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
-        actions: [
-          if (canCreate)
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: TextButton.icon(
-                key: const Key('documents_upload_button'),
-                onPressed: _openUploadSheet,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  backgroundColor: AppColors.primarySoft,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Dokumen Proyek',
+              backButtonKey: const Key('documents_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canCreate
+                  ? TextButton.icon(
+                      key: const Key('documents_upload_button'),
+                      onPressed: _openUploadSheet,
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFF1D4ED8),
+                        backgroundColor: AppColors.primarySoft,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      icon: const Icon(Icons.upload_file_rounded, size: 17),
+                      label: const Text(
+                        'Unggah',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            const OfflineSyncBanner(),
+            ColoredBox(
+              color: Colors.white,
+              child: TabBar(
+                controller: _tabCtrl,
+                labelColor: const Color(0xFF1D4ED8),
+                unselectedLabelColor: AppColors.muted,
+                indicatorColor: const Color(0xFF1D4ED8),
+                labelStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
                 ),
-                icon: const Icon(Icons.upload_file_rounded, size: 17),
-                label: const Text(
-                  'Unggah',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
+                tabs: const [
+                  Tab(text: 'Dokumen Aktif'),
+                  Tab(text: 'Arsip'),
+                ],
               ),
             ),
-        ],
-        bottom: TabBar(
-          controller: _tabCtrl,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.muted,
-          indicatorColor: AppColors.primary,
-          labelStyle: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-          ),
-          tabs: const [
-            Tab(text: 'Dokumen Aktif'),
-            Tab(text: 'Arsip'),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFFEEF4FD), AppColors.background],
-                  stops: [0.0, 0.35],
-                ),
-              ),
+            Expanded(
+              child: ColoredBox(
+              color: AppColors.background,
               child: RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
@@ -432,9 +415,9 @@ class _DocumentsPageState extends State<DocumentsPage>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppColors.surface,
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFDCE6F4)),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,9 +497,9 @@ class _DocumentsPageState extends State<DocumentsPage>
                           vertical: 34,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppColors.surface,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFDCE6F4)),
+                          border: Border.all(color: AppColors.border),
                         ),
                         child: const Column(
                           children: [
@@ -544,9 +527,9 @@ class _DocumentsPageState extends State<DocumentsPage>
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: AppColors.surface,
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: const Color(0xFFDCE6F4)),
+                            border: Border.all(color: AppColors.border),
                             boxShadow: const [
                               BoxShadow(
                                 color: Color(0x080F172A),
@@ -640,7 +623,7 @@ class _DocumentsPageState extends State<DocumentsPage>
                               const SizedBox(height: 10),
                               const Divider(
                                 height: 1,
-                                color: Color(0xFFF1F5F9),
+                                color: AppColors.tileNeutral,
                               ),
                               const SizedBox(height: 8),
                               Wrap(
@@ -743,6 +726,7 @@ class _DocumentsPageState extends State<DocumentsPage>
             ),
           ),
         ],
+      ),
       ),
     );
   }
