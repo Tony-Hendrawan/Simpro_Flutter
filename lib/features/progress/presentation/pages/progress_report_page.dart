@@ -134,6 +134,93 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     setState(() => _pickedPhotos.addAll(accepted));
   }
 
+  Future<void> _openProjectPickerSheet() async {
+    if (_projects.isEmpty) return;
+    final picked = await showModalBottomSheet<ProjectModel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => _ProgressProjectPickerSheet(
+        projects: _projects,
+        selectedId: _selectedProject?.id,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedProject = picked;
+        _targetProgress = (picked.progress + 1).clamp(0, 100);
+      });
+    }
+  }
+
+  Future<void> _showLocalPhotoPreview(XFile file, int index) async {
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xCC0F172A),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      file.name.isNotEmpty
+                          ? file.name
+                          : 'Foto ${index + 1}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.62,
+              ),
+              child: InteractiveViewer(
+                minScale: 1.0,
+                maxScale: 4.0,
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatFileSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024).ceil()} KB';
+  }
+
   Future<void> _pickPhotos(ImageSource source) async {
     if (_pickedPhotos.length >= 5) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -282,170 +369,162 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFEAF2FC),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ProgressRichBackdrop(),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                ProgressModernHeader(
-                  eyebrow: 'PROGRES LAPANGAN',
-                  title: 'Laporan Progres',
-                  backButtonKey: const Key('progress_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  trailing: ProgressTapScale(
-                    child: Tooltip(
-                      message: 'Riwayat Lengkap',
-                      child: Material(
-                        key: const Key('progress_history_button'),
-                        color: const Color(0xFFEFF6FF),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                          side: const BorderSide(color: Color(0xFFBFDBFE)),
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(13),
-                          onTap: () => Navigator.pushNamed(
-                            context,
-                            ProgressHistoryPage.routeName,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.history_rounded,
-                                  color: Color(0xFF1E3A8A),
-                                  size: 17,
-                                ),
-                                SizedBox(width: 5),
-                                Text(
-                                  'Riwayat',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF1E3A8A),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Laporan Progres',
+              backButtonKey: const Key('progress_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              trailing: TextButton.icon(
+                key: const Key('progress_history_button'),
+                onPressed: () => Navigator.pushNamed(
+                  context,
+                  ProgressHistoryPage.routeName,
                 ),
-                const OfflineSyncBanner(),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF1D4ED8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.history_rounded, size: 17),
+                label: const Text(
+                  'Riwayat',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const OfflineSyncBanner(),
+            Expanded(
+              child: RefreshIndicator(
+                color: const Color(0xFF1D4ED8),
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    12,
+                    0,
+                    MediaQuery.paddingOf(context).bottom + 28,
+                  ),
+                  children: [
+                    if (canCreate)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: _buildFormCard(),
                       ),
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                      children: [
-                        if (canCreate) _buildFormCard(),
-                        const SizedBox(height: 16),
-                        _buildPendingOutboxSection(),
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
+                    const SizedBox(height: 18),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: _buildPendingOutboxSection(),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Riwayat Laporan Progres',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Riwayat Laporan Progres',
+                          if (_fromCache)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningSoft,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'Cache Offline',
                                 style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.warning,
                                 ),
                               ),
-                              if (_fromCache)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.warningSoft,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text(
-                                    'Cache Offline',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.warning,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: _loading && _reports.isEmpty
-                              ? const AppLoadingSkeleton(
-                                  key: ValueKey('prog_skeleton'),
-                                  itemCount: 3,
-                                )
-                              : (_error != null && _reports.isEmpty)
-                              ? AppErrorCard(
-                                  key: const ValueKey('prog_error'),
-                                  message: _error!,
-                                  onRetry: _load,
-                                )
-                              : _reports.isEmpty
-                              ? Container(
-                                  key: const ValueKey('prog_empty'),
-                                  padding: const EdgeInsets.all(24),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: const Color(0xFFD6E3F4),
-                                    ),
-                                  ),
-                                  child: const Center(
-                                    child: Text(
-                                      'Belum ada riwayat progres tercatat.',
-                                      style: TextStyle(color: AppColors.muted),
-                                    ),
-                                  ),
-                                )
-                              : Column(
-                                  key: ValueKey('prog_list_${_reports.length}'),
-                                  children: List.generate(
-                                    _reports.length,
-                                    (i) => ProgressReportCardTile(
-                                      report: _reports[i],
-                                      index: i,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ],
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Color(0xFFE2E8F0),
+                    ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _loading && _reports.isEmpty
+                          ? const Padding(
+                              key: ValueKey('prog_skeleton'),
+                              padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              child: AppLoadingSkeleton(itemCount: 3),
+                            )
+                          : (_error != null && _reports.isEmpty)
+                          ? Padding(
+                              key: const ValueKey('prog_error'),
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                14,
+                                20,
+                                0,
+                              ),
+                              child: AppErrorCard(
+                                message: _error!,
+                                onRetry: _load,
+                              ),
+                            )
+                          : _reports.isEmpty
+                          ? const Padding(
+                              key: ValueKey('prog_empty'),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 24,
+                                vertical: 40,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'Belum ada riwayat progres tercatat.',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Column(
+                              key: ValueKey('prog_list_${_reports.length}'),
+                              children: [
+                                for (var i = 0; i < _reports.length; i++)
+                                  ProgressReportCardTile(
+                                    report: _reports[i],
+                                    index: i,
+                                  ),
+                              ],
+                            ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -460,16 +539,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.96)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x101E3A8A),
-              blurRadius: 18,
-              offset: Offset(0, 6),
-            ),
-          ],
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -477,16 +549,17 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
             Row(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1E3A8A).withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(10),
+                    color: const Color(0xFF1D4ED8).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  alignment: Alignment.center,
                   child: const Icon(
                     Icons.trending_up_rounded,
-                    size: 18,
-                    color: Color(0xFF1E3A8A),
+                    size: 19,
+                    color: Color(0xFF1D4ED8),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -508,9 +581,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF4F8FF),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFD6E3F4)),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: const Text(
                   'Belum ada proyek aktif yang dapat dilaporkan.',
@@ -518,125 +591,126 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 ),
               )
             else
-              DropdownButtonFormField<int>(
-                key: ValueKey(
-                  'progress_proj_${_selectedProject?.id}_${_projects.map((p) => p.id).join(',')}',
-                ),
-                initialValue: safeDropdownValue<int>(
-                  _selectedProject?.id,
-                  _projects.map((p) => p.id),
-                ),
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Pilih Proyek Aktif',
-                  labelStyle: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.muted,
-                  ),
-                  filled: true,
-                  fillColor: const Color(0xFFF4F8FF),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: Color(0xFFD6E3F4)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: Color(0xFFD6E3F4)),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(
-                      color: Color(0xFF1E3A8A),
-                      width: 1.4,
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  key: const Key('progress_project_selector'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _openProjectPickerSheet,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Pilih Proyek Aktif',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectedProject != null
+                                    ? '${_selectedProject!.code} — ${_selectedProject!.name} (${_selectedProject!.progress.toInt()}%)'
+                                    : 'Pilih Proyek',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: AppColors.muted,
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                items: _projects
-                    .map(
-                      (p) => DropdownMenuItem<int>(
-                        value: p.id,
-                        child: Text(
-                          '${p.code} — ${p.name} (${p.progress.toInt()}%)',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (id) {
-                  final found = _projects.where((p) => p.id == id).firstOrNull;
-                  if (found != null) {
-                    setState(() {
-                      _selectedProject = found;
-                      _targetProgress = (found.progress + 1).clamp(0, 100);
-                    });
-                  }
-                },
               ),
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF4F8FF),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFD6E3F4)),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Saat ini: ${currentPct.toInt()}%',
+                        '${currentPct.toInt()}% → $targetInt%',
                         style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
                         ),
                       ),
-                      if (delta > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.successSoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '+$delta%',
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (delta > 0)
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.successSoft,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '+$delta%',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            ),
+                          Text(
+                            'Target: $targetInt%',
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.success,
+                              color: Color(0xFF1D4ED8),
                             ),
                           ),
-                        ),
-                      Text(
-                        'Target: $targetInt%',
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF1E3A8A),
-                        ),
+                        ],
                       ),
                     ],
                   ),
                   SliderTheme(
                     data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: const Color(0xFF1E3A8A),
-                      inactiveTrackColor: const Color(0xFFD6E3F4),
-                      thumbColor: const Color(0xFF1E3A8A),
-                      overlayColor: const Color(0x221E3A8A),
+                      activeTrackColor: const Color(0xFF1D4ED8),
+                      inactiveTrackColor: const Color(0xFFE2E8F0),
+                      thumbColor: const Color(0xFF1D4ED8),
+                      overlayColor: const Color(0x221D4ED8),
                       trackHeight: 5,
                     ),
                     child: Slider(
@@ -651,6 +725,44 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                           : (v) => setState(() => _targetProgress = v),
                     ),
                   ),
+                  if (currentPct < 100)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final step in const [5, 10])
+                          ActionChip(
+                            label: Text('+$step%'),
+                            labelStyle: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: Color(0xFFBFDBFE)),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              setState(() {
+                                _targetProgress = (_targetProgress + step)
+                                    .clamp(currentPct, 100);
+                              });
+                            },
+                          ),
+                        ActionChip(
+                          label: const Text('Selesai (100%)'),
+                          labelStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                          backgroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              setState(() => _targetProgress = 100),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -659,28 +771,29 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
               key: const Key('progress_notes_field'),
               controller: _notesCtrl,
               maxLines: 3,
-              style: const TextStyle(fontSize: 12.5),
+              maxLength: 1000,
+              style: const TextStyle(fontSize: 13),
               decoration: InputDecoration(
                 hintText: 'Jelaskan pekerjaan yang diselesaikan di lapangan...',
                 hintStyle: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   color: AppColors.subtle,
                 ),
                 filled: true,
-                fillColor: const Color(0xFFF4F8FF),
+                fillColor: Colors.white,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFFD6E3F4)),
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFFD6E3F4)),
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                   borderSide: const BorderSide(
-                    color: Color(0xFF1E3A8A),
-                    width: 1.4,
+                    color: Color(0xFF1D4ED8),
+                    width: 1.5,
                   ),
                 ),
               ),
@@ -691,21 +804,21 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => _pickPhotos(ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                    icon: const Icon(Icons.camera_alt_outlined, size: 17),
                     label: const Text(
                       'Kamera',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF1E3A8A),
-                      backgroundColor: const Color(0xFFF4F8FF),
-                      side: const BorderSide(color: Color(0xFFD6E3F4)),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      foregroundColor: const Color(0xFF1D4ED8),
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -716,21 +829,21 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => _pickPhotos(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined, size: 16),
+                    icon: const Icon(Icons.photo_library_outlined, size: 17),
                     label: Text(
                       'Galeri (${_pickedPhotos.length}/5)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF1E3A8A),
-                      backgroundColor: const Color(0xFFF4F8FF),
-                      side: const BorderSide(color: Color(0xFFD6E3F4)),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      foregroundColor: const Color(0xFF1D4ED8),
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -741,67 +854,127 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Opsional • maks. 5 foto, ukuran maksimal 20 MB per file (JPG, PNG, WEBP).',
-              style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+              'Opsional • maks. 5 foto, maksimal 20 MB per file (JPG, JPEG, PNG, WEBP, HEIC, GIF, BMP).',
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
             ),
             AnimatedSize(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
               child: _pickedPhotos.isEmpty
                   ? const SizedBox.shrink()
                   : Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: SizedBox(
-                        height: 68,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _pickedPhotos.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (ctx, i) => Stack(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: FutureBuilder<Uint8List>(
-                                  future: _pickedPhotos[i].readAsBytes(),
-                                  builder: (context, snap) {
-                                    if (!snap.hasData) {
-                                      return Container(
-                                        width: 68,
-                                        height: 68,
-                                        color: AppColors.background,
-                                      );
-                                    }
-                                    return Image.memory(
-                                      snap.data!,
-                                      width: 68,
-                                      height: 68,
-                                      fit: BoxFit.cover,
-                                    );
-                                  },
-                                ),
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Overview Foto (${_pickedPhotos.length}/5)',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
                               ),
-                              Positioned(
-                                right: 2,
-                                top: 2,
-                                child: GestureDetector(
-                                  onTap: () =>
-                                      setState(() => _pickedPhotos.removeAt(i)),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(2),
-                                    decoration: const BoxDecoration(
-                                      color: Colors.black54,
-                                      shape: BoxShape.circle,
+                            ),
+                            const SizedBox(height: 8),
+                            for (var i = 0; i < _pickedPhotos.length; i++) ...[
+                              Row(
+                                children: [
+                                  GestureDetector(
+                                    onTap: () => _showLocalPhotoPreview(
+                                      _pickedPhotos[i],
+                                      i,
                                     ),
-                                    child: const Icon(
-                                      Icons.close,
-                                      size: 14,
-                                      color: Colors.white,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: FutureBuilder<Uint8List>(
+                                        future: _pickedPhotos[i].readAsBytes(),
+                                        builder: (context, snap) {
+                                          if (!snap.hasData) {
+                                            return Container(
+                                              width: 52,
+                                              height: 52,
+                                              color: const Color(0xFFF1F5F9),
+                                            );
+                                          }
+                                          return Image.memory(
+                                            snap.data!,
+                                            width: 52,
+                                            height: 52,
+                                            fit: BoxFit.cover,
+                                          );
+                                        },
+                                      ),
                                     ),
                                   ),
-                                ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: () => _showLocalPhotoPreview(
+                                        _pickedPhotos[i],
+                                        i,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _pickedPhotos[i].name.isNotEmpty
+                                                ? _pickedPhotos[i].name
+                                                : 'Foto ${i + 1}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          FutureBuilder<int>(
+                                            future: _pickedPhotos[i].length(),
+                                            builder: (_, sizeSnap) => Text(
+                                              sizeSnap.hasData
+                                                  ? '${_formatFileSize(sizeSnap.data!)} · Ketuk untuk zoom'
+                                                  : 'Ketuk untuk zoom',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: AppColors.muted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Hapus foto',
+                                    onPressed: () => setState(
+                                      () => _pickedPhotos.removeAt(i),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 18,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ],
                               ),
+                              if (i < _pickedPhotos.length - 1)
+                                const Divider(
+                                  height: 12,
+                                  thickness: 1,
+                                  color: Color(0xFFE2E8F0),
+                                ),
                             ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -828,7 +1001,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1E3A8A),
+                    backgroundColor: const Color(0xFF1D4ED8),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -889,6 +1062,176 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ProgressProjectPickerSheet extends StatefulWidget {
+  final List<ProjectModel> projects;
+  final int? selectedId;
+
+  const _ProgressProjectPickerSheet({
+    required this.projects,
+    required this.selectedId,
+  });
+
+  @override
+  State<_ProgressProjectPickerSheet> createState() =>
+      _ProgressProjectPickerSheetState();
+}
+
+class _ProgressProjectPickerSheetState
+    extends State<_ProgressProjectPickerSheet> {
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? widget.projects
+        : widget.projects
+              .where(
+                (p) =>
+                    p.name.toLowerCase().contains(query) ||
+                    p.code.toLowerCase().contains(query),
+              )
+              .toList();
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0xFFCBD5E1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Pilih Proyek Aktif',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            if (widget.projects.length > 4)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: 'Cari kode atau nama proyek...',
+                    hintStyle: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.subtle,
+                    ),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    filled: true,
+                    fillColor: Colors.white,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                  ),
+                ),
+              ),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.only(top: 4, bottom: 16),
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const Divider(
+                  height: 1,
+                  indent: 20,
+                  endIndent: 20,
+                  color: Color(0xFFE2E8F0),
+                ),
+                itemBuilder: (ctx, i) {
+                  final p = filtered[i];
+                  final selected = p.id == widget.selectedId;
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 2,
+                    ),
+                    title: Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: selected
+                            ? const Color(0xFF1D4ED8)
+                            : AppColors.ink,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${p.code} · Progres saat ini ${p.progress.toInt()}%',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    trailing: selected
+                        ? const Icon(
+                            Icons.check_circle_rounded,
+                            size: 20,
+                            color: Color(0xFF1D4ED8),
+                          )
+                        : null,
+                    onTap: () => Navigator.pop(ctx, p),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
