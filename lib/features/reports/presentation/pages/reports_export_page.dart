@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/platform/platform_io.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../../core/ui/pdf_preview_page.dart';
 import '../../data/repositories/reports_repository.dart';
 import '../../domain/entities/report_export_result.dart';
@@ -173,28 +174,20 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
 
         return Scaffold(
           backgroundColor: AppColors.background,
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            title: const Text(
-              'Generate Laporan',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.ink,
-              ),
-            ),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Container(color: AppColors.border, height: 1),
-            ),
-          ),
-          body: Column(
-            children: [
-              const OfflineSyncBanner(),
-              Expanded(
-                child: ListView(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                ProgressModernHeader(
+                  eyebrow: '',
+                  title: 'Generate Laporan',
+                  backButtonKey: const Key('reports_back_button'),
+                  onBack: () => Navigator.maybePop(context),
+                  solidCard: true,
+                ),
+                const OfflineSyncBanner(),
+                Expanded(
+                  child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
                     if (state.loadingMetadata)
@@ -227,7 +220,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppColors.surface,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: AppColors.border),
                       ),
@@ -398,6 +391,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -412,7 +406,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
       ),
