@@ -41,6 +41,7 @@ class EquipmentModel extends EquipmentEntity {
     required super.id,
     required super.code,
     required super.name,
+    super.brand,
     required super.status,
     required super.condition,
     required super.dailyCost,
@@ -53,10 +54,12 @@ class EquipmentModel extends EquipmentEntity {
     final project = json['project'] is Map
         ? Map<String, dynamic>.from(json['project'] as Map)
         : null;
+    final rawBrand = json['brand']?.toString().trim();
     return EquipmentModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
       code: json['code']?.toString() ?? '-',
       name: json['name']?.toString() ?? '-',
+      brand: (rawBrand != null && rawBrand.isNotEmpty) ? rawBrand : null,
       status: json['status']?.toString() ?? 'tersedia',
       condition: json['condition']?.toString() ?? 'Baik',
       dailyCost: (json['daily_cost'] as num?)?.toDouble() ?? 0.0,
