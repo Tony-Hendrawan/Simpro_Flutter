@@ -7,6 +7,7 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/invoices_repository.dart';
@@ -123,7 +124,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
         child: FractionallySizedBox(
           heightFactor: 0.72,
           child: Material(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
             clipBehavior: Clip.antiAlias,
             child: child,
@@ -201,7 +202,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
@@ -312,83 +313,48 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          key: const Key('invoices_back_button'),
-          tooltip: 'Kembali',
-          onPressed: () => Navigator.maybePop(context),
-          icon: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(10),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Invoice & Dokumen',
+              backButtonKey: const Key('invoices_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canManage
+                  ? FilledButton.icon(
+                      key: const Key('invoices_create_button'),
+                      onPressed: _openCreateSheet,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF1D4ED8),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        minimumSize: Size.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        elevation: 0,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text(
+                        'Buat',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  : null,
             ),
-            child: const Icon(
-              Icons.arrow_back_ios_new_rounded,
-              color: AppColors.ink,
-              size: 16,
-            ),
-          ),
-        ),
-        titleSpacing: 4,
-        title: const Text(
-          'Invoice & Dokumen',
-          style: TextStyle(
-            fontSize: 17.5,
-            fontWeight: FontWeight.w800,
-            color: AppColors.ink,
-            letterSpacing: -0.3,
-          ),
-        ),
-        actions: [
-          if (canManage)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton.icon(
-                key: const Key('invoices_create_button'),
-                onPressed: _openCreateSheet,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  minimumSize: Size.zero,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  elevation: 0,
-                ),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text(
-                  'Buat',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: const Color(0xFFE2E8F0), height: 1),
-        ),
-      ),
-      body: Column(
-        children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFFEEF4FD), AppColors.background],
-                  stops: [0.0, 0.36],
-                ),
-              ),
+            const OfflineSyncBanner(),
+            Expanded(
+              child: ColoredBox(
+              color: AppColors.background,
               child: RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
@@ -440,6 +406,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -451,9 +418,9 @@ class _InvoicesPageState extends State<InvoicesPage> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
+        border: Border.all(color: AppColors.border),
         boxShadow: const [
           BoxShadow(
             color: Color(0x080F172A),
@@ -559,7 +526,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                   ),
                   decoration: BoxDecoration(
                     color: _selectedType.isEmpty
-                        ? const Color(0xFFF1F5F9)
+                        ? AppColors.tileNeutral
                         : AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(18),
                   ),
@@ -615,7 +582,7 @@ class _StatusFilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.primary : const Color(0xFFF1F5F9),
+      color: selected ? AppColors.primary : AppColors.tileNeutral,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -646,9 +613,9 @@ class _InvoicesSummaryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
+        border: Border.all(color: AppColors.border),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0A0F172A),
@@ -700,7 +667,7 @@ class _InvoicesSummaryCard extends StatelessWidget {
             const VerticalDivider(
               width: 24,
               thickness: 1,
-              color: Color(0xFFF1F5F9),
+              color: AppColors.tileNeutral,
             ),
             Expanded(
               child: Column(
@@ -724,7 +691,7 @@ class _InvoicesSummaryCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
-                        color: Color(0xFF1E3A8A),
+                        color: AppColors.primary,
                       ),
                     ),
                   ),
@@ -757,9 +724,9 @@ class _EmptyInvoicesCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         children: [
@@ -831,11 +798,11 @@ class _MinimalInvoiceCard extends StatelessWidget {
           ],
         ),
         child: Material(
-          color: Colors.white,
+          color: AppColors.surface,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Color(0xFFDCE6F4)),
+            side: const BorderSide(color: AppColors.border),
           ),
           child: InkWell(
             onTap: onTap,
@@ -913,7 +880,7 @@ class _MinimalInvoiceCard extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  const Divider(height: 1, color: AppColors.tileNeutral),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -926,7 +893,7 @@ class _MinimalInvoiceCard extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF1E3A8A),
+                              color: AppColors.primary,
                             ),
                           ),
                         ),
@@ -1124,7 +1091,7 @@ class _InvoiceDetailSheet extends StatelessWidget {
             ],
           ),
         ),
-        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+        const Divider(height: 1, color: AppColors.tileNeutral),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
@@ -1179,9 +1146,9 @@ class _InvoiceDetailSheet extends StatelessWidget {
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
+                      color: AppColors.background,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      border: Border.all(color: AppColors.border),
                     ),
                     child: Row(
                       children: [
@@ -1295,7 +1262,7 @@ InputDecoration _invoiceFieldDeco(String label) {
     labelText: label,
     labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
     filled: true,
-    fillColor: const Color(0xFFF8FAFC),
+    fillColor: AppColors.background,
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     border: OutlineInputBorder(
@@ -1334,7 +1301,7 @@ class _RevokeDocumentDialogState extends State<_RevokeDocumentDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Text(
@@ -1585,7 +1552,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                     icon: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
+                        color: AppColors.tileNeutral,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(Icons.close_rounded, size: 18),
@@ -1596,7 +1563,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
             ],
           ),
         ),
-        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+        const Divider(height: 1, color: AppColors.tileNeutral),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
@@ -1735,9 +1702,9 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                    color: AppColors.background,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Column(
                     children: [
@@ -1941,7 +1908,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
           ),
           decoration: const BoxDecoration(
             color: Color(0xFFFAFBFD),
-            border: Border(top: BorderSide(color: Color(0xFFF1F5F9))),
+            border: Border(top: BorderSide(color: AppColors.tileNeutral)),
           ),
           child: Row(
             children: [
@@ -1960,7 +1927,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                       style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w800,
-                        color: Color(0xFF1E3A8A),
+                        color: AppColors.primary,
                       ),
                     ),
                   ],
