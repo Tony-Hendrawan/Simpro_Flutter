@@ -81,13 +81,6 @@ class _NotificationsBodyState extends State<NotificationsBody> {
     await _bloc.load(silent: silent);
   }
 
-  Future<void> _markSingleAsRead(
-    AppNotificationEntity item, {
-    bool showFeedback = false,
-  }) {
-    return _bloc.markAsRead(item.id, showFeedback: showFeedback);
-  }
-
   Future<void> _markAllRead() {
     return _bloc.markAllAsRead();
   }
@@ -206,96 +199,71 @@ class _NotificationsBodyState extends State<NotificationsBody> {
         final hasAnyUnread =
             state.unreadCount > 0 || state.items.any((item) => !item.isRead);
 
-        return DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFEEF4FD), AppColors.background],
-              stops: [0.0, 0.38],
-            ),
-          ),
+        return ColoredBox(
+          color: Colors.white,
           child: RefreshIndicator(
+            color: const Color(0xFF1D4ED8),
             onRefresh: _load,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
               padding: EdgeInsets.fromLTRB(
-                16,
-                16,
-                16,
+                0,
+                14,
+                0,
                 DashboardBottomNavBar.reservedScrollBottomPadding(context),
               ),
               children: [
-                _NotificationToolbarCard(
+                _NotificationHeaderSection(
                   unreadOnly: state.unreadOnly,
                   unreadCount: state.unreadCount,
                   hasAnyUnread: hasAnyUnread,
                   markingAll: state.markingAll,
-                  fromCache: state.fromCache,
                   onSelectFilter: (unreadOnly) {
                     if (state.unreadOnly == unreadOnly) return;
                     unawaited(_bloc.load(unreadOnly: unreadOnly));
                   },
                   onMarkAllRead: _markAllRead,
                 ),
-                const SizedBox(height: 14),
                 if (state.loading && state.items.isEmpty)
-                  const AppLoadingSkeleton(itemCount: 4)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: AppLoadingSkeleton(itemCount: 4),
+                  )
                 else if (state.error != null && state.items.isEmpty)
-                  AppErrorCard(message: state.error!, onRetry: _load)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: AppErrorCard(message: state.error!, onRetry: _load),
+                  )
                 else if (state.items.isEmpty)
-                  Container(
+                  Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,
-                      vertical: 34,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFDCE6F4)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x0A0F172A),
-                          blurRadius: 14,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
+                      vertical: 64,
                     ),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: const BoxDecoration(
-                            color: AppColors.primarySoft,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.notifications_none_rounded,
-                            size: 32,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
                         Text(
                           state.unreadOnly
                               ? 'Semua notifikasi sudah dibaca'
                               : 'Belum ada notifikasi',
+                          textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Text(
                           state.unreadOnly
                               ? 'Tidak ada pemberitahuan baru yang menunggu dibaca.'
                               : 'Aktivitas proyek dan persetujuan akan tampil di sini.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             color: AppColors.muted,
                           ),
                         ),
@@ -303,20 +271,22 @@ class _NotificationsBodyState extends State<NotificationsBody> {
                     ),
                   )
                 else
-                  for (var i = 0; i < state.items.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _ModernNotificationCard(
-                        item: state.items[i],
-                        visual: _visualFor(state.items[i].targetType),
-                        isMarking: state.markingIds.contains(state.items[i].id),
-                        onTap: () => _handleTap(state.items[i]),
-                        onMarkRead: () => _markSingleAsRead(
-                          state.items[i],
-                          showFeedback: true,
-                        ),
-                      ),
+                  for (var i = 0; i < state.items.length; i++) ...[
+                    _CleanNotificationRow(
+                      item: state.items[i],
+                      index: i,
+                      visual: _visualFor(state.items[i].targetType),
+                      onTap: () => _handleTap(state.items[i]),
                     ),
+                    if (i < state.items.length - 1)
+                      const Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 78,
+                        endIndent: 20,
+                        color: Color(0xFFE2E8F0),
+                      ),
+                  ],
               ],
             ),
           ),
@@ -326,162 +296,112 @@ class _NotificationsBodyState extends State<NotificationsBody> {
   }
 }
 
-class _NotificationToolbarCard extends StatelessWidget {
+class _NotificationHeaderSection extends StatelessWidget {
   final bool unreadOnly;
   final int unreadCount;
   final bool hasAnyUnread;
   final bool markingAll;
-  final bool fromCache;
   final ValueChanged<bool> onSelectFilter;
   final VoidCallback onMarkAllRead;
 
-  const _NotificationToolbarCard({
+  const _NotificationHeaderSection({
     required this.unreadOnly,
     required this.unreadCount,
     required this.hasAnyUnread,
     required this.markingAll,
-    required this.fromCache,
     required this.onSelectFilter,
     required this.onMarkAllRead,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
+    final unreadTabLabel = unreadCount > 0
+        ? 'Belum Dibaca ($unreadCount)'
+        : 'Belum Dibaca';
+
+    return ColoredBox(
+      color: Colors.white,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    _FilterSegmentChip(
-                      label: 'Semua',
-                      selected: !unreadOnly,
-                      onTap: () => onSelectFilter(false),
-                    ),
-                    _FilterSegmentChip(
-                      label: unreadCount > 0
-                          ? 'Belum Dibaca ($unreadCount)'
-                          : 'Belum Dibaca',
-                      selected: unreadOnly,
-                      onTap: () => onSelectFilter(true),
-                    ),
-                  ],
-                ),
-              ),
-              if (fromCache) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.warningSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'Offline',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.warning,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
             child: Row(
               children: [
-                Icon(
-                  hasAnyUnread
-                      ? Icons.mark_chat_unread_outlined
-                      : Icons.mark_email_read_outlined,
-                  size: 16,
-                  color: hasAnyUnread ? AppColors.primary : AppColors.success,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
+                const Expanded(
                   child: Text(
-                    hasAnyUnread
-                        ? '$unreadCount notifikasi belum dibaca'
-                        : 'Seluruh notifikasi sudah terbaca',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
+                    'Notifikasi',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                      letterSpacing: -0.3,
                     ),
                   ),
                 ),
-                TextButton.icon(
+                TextButton(
                   key: const Key('notifications_mark_all_read_button'),
                   onPressed: (hasAnyUnread && !markingAll)
                       ? onMarkAllRead
                       : null,
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primary,
+                    foregroundColor: const Color(0xFF1D4ED8),
+                    disabledForegroundColor: AppColors.subtle,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 4,
+                      vertical: 6,
                     ),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  icon: markingAll
+                  child: markingAll
                       ? const SizedBox(
-                          width: 13,
-                          height: 13,
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.done_all_rounded, size: 15),
-                  label: const Text(
-                    'Tandai Semua',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                      : const Text(
+                          'Tandai semua dibaca',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                _NotificationUnderlineTab(
+                  label: 'Semua',
+                  selected: !unreadOnly,
+                  onTap: () => onSelectFilter(false),
+                ),
+                const SizedBox(width: 22),
+                _NotificationUnderlineTab(
+                  label: unreadTabLabel,
+                  selected: unreadOnly,
+                  onTap: () => onSelectFilter(true),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
         ],
       ),
     );
   }
 }
 
-class _FilterSegmentChip extends StatelessWidget {
+class _NotificationUnderlineTab extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
-  const _FilterSegmentChip({
+  const _NotificationUnderlineTab({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -489,204 +409,183 @@ class _FilterSegmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.primary : const Color(0xFFF1F5F9),
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: selected ? Colors.white : AppColors.muted,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? const Color(0xFF1D4ED8) : AppColors.muted,
+              ),
             ),
-          ),
+            const SizedBox(height: 8),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              height: 2.5,
+              width: selected ? 28 : 0,
+              decoration: BoxDecoration(
+                color: const Color(0xFF1D4ED8),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _ModernNotificationCard extends StatelessWidget {
+class _CleanNotificationRow extends StatefulWidget {
   final AppNotificationEntity item;
+  final int index;
   final ({IconData icon, Color color, String label}) visual;
-  final bool isMarking;
   final VoidCallback onTap;
-  final VoidCallback onMarkRead;
 
-  const _ModernNotificationCard({
+  const _CleanNotificationRow({
     required this.item,
+    required this.index,
     required this.visual,
-    required this.isMarking,
     required this.onTap,
-    required this.onMarkRead,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final unread = !item.isRead;
+  State<_CleanNotificationRow> createState() => _CleanNotificationRowState();
+}
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
+class _CleanNotificationRowState extends State<_CleanNotificationRow> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = !widget.item.isRead;
+    final revealMs = 180 + (widget.index.clamp(0, 8) * 26);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: revealMs),
       curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: unread ? const Color(0xFFF5F9FF) : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: unread ? const Color(0xFFBFDBFE) : const Color(0xFFE2E8F0),
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 10,
-            offset: Offset(0, 3),
+      builder: (context, t, child) {
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 8 * (1 - t)),
+            child: child,
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
+        );
+      },
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          scale: _pressed ? 0.97 : 1.0,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOutCubic,
+          child: Material(
+            color: unread ? const Color(0xFFF1F5F9) : Colors.white,
+            child: InkWell(
+              onTap: widget.onTap,
+              splashColor: const Color(0xFF1D4ED8).withValues(alpha: 0.06),
+              highlightColor: const Color(0xFF1D4ED8).withValues(alpha: 0.03),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 13,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      width: 40,
-                      height: 40,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: visual.color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
+                        color: widget.visual.color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(15),
                       ),
-                      child: Icon(visual.icon, size: 20, color: visual.color),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        widget.visual.icon,
+                        size: 22,
+                        color: widget.visual.color,
+                      ),
                     ),
-                    if (unread)
-                      Positioned(
-                        right: -2,
-                        top: -2,
-                        child: Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 1.5),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: visual.color.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              visual.label,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: visual.color,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        widget.item.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: unread
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    if (unread) ...[
+                                      const SizedBox(width: 4),
+                                      const Text(
+                                        '*',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                widget.item.timeAgo,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.subtle,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (widget.item.message.trim().isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.item.message,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.muted,
+                                height: 1.35,
                               ),
                             ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            item.timeAgo,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              color: AppColors.subtle,
-                            ),
-                          ),
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        item.title,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: unread
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      if (item.message.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          item.message,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                      if (unread) ...[
-                        const SizedBox(height: 10),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: OutlinedButton.icon(
-                            key: Key('mark_read_item_${item.id}'),
-                            onPressed: isMarking ? null : onMarkRead,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primary,
-                              backgroundColor: Colors.white,
-                              side: const BorderSide(color: Color(0xFFBFDBFE)),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                            ),
-                            icon: isMarking
-                                ? const SizedBox(
-                                    width: 12,
-                                    height: 12,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.8,
-                                    ),
-                                  )
-                                : const Icon(Icons.check_rounded, size: 14),
-                            label: const Text(
-                              'Tandai dibaca',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
