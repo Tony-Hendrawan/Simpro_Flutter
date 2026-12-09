@@ -265,35 +265,131 @@ class PermissionGuard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!AppServices.isInitialized) {
-      return _buildDeniedScaffold();
+      return _buildDeniedScaffold(context);
     }
 
     return ValueListenableBuilder<Authentication?>(
       valueListenable: AppServices.instance.currentUserNotifier,
       builder: (context, liveUser, _) {
         if (liveUser != null) {
-          return _isAllowed(liveUser) ? child : _buildDeniedScaffold();
+          return _isAllowed(liveUser) ? child : _buildDeniedScaffold(context);
         }
         return _AsyncPermissionGate(
           permission: permission,
           ownerOnly: ownerOnly,
           settingsAccess: settingsAccess,
-          deniedBuilder: _buildDeniedScaffold,
+          deniedBuilder: () => _buildDeniedScaffold(context),
           child: child,
         );
       },
     );
   }
 
-  Scaffold _buildDeniedScaffold() {
+  Scaffold _buildDeniedScaffold(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Akses Ditolak')),
-      body: const Center(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        title: const Text('Akses Ditolak'),
+      ),
+      body: Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Anda tidak memiliki izin untuk mengakses fitur ini.',
-            textAlign: TextAlign.center,
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x0A0F172A),
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 60,
+                    height: 60,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFFF1F2),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 30,
+                      color: Color(0xFFE11D48),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'ERROR 403',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFE11D48),
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '403 Restricted',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Anda tidak memiliki izin untuk mengakses halaman ini. Hubungi Owner atau Admin Sistem jika memerlukan akses.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF64748B),
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text(
+                        'Kembali',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1D4ED8),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
