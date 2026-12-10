@@ -18,10 +18,29 @@ class FinanceBloc extends Cubit<FinanceState> {
   Future<FinanceState> load({
     required String type,
     required String search,
+    int? projectId,
+    String periodMode = 'monthly',
+    int? month,
+    int? year,
+    String? dateFrom,
+    String? dateTo,
+    String? category,
+    bool includeVoided = true,
   }) async {
     emit(FinanceState(result: state.result, loading: true));
     try {
-      final result = await getDashboardUseCase(type: type, search: search);
+      final result = await getDashboardUseCase(
+        type: type,
+        search: search,
+        projectId: projectId,
+        periodMode: periodMode,
+        month: month,
+        year: year,
+        dateFrom: dateFrom,
+        dateTo: dateTo,
+        category: category,
+        includeVoided: includeVoided,
+      );
       emit(FinanceState(result: result, loading: false));
     } catch (error) {
       emit(
