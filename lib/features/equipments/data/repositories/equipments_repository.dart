@@ -122,6 +122,7 @@ class EquipmentsRepository implements EquipmentsRepositoryContract {
       '/equipments',
       body: payload,
     );
+    await AppServices.instance.db.writeCache('materials.catalog_options', {});
     return res.message;
   }
 
@@ -131,6 +132,7 @@ class EquipmentsRepository implements EquipmentsRepositoryContract {
     required String status,
     int? currentProjectId,
     String? condition,
+    double? dailyCost,
     String? notes,
     bool allowWithoutDp = false,
   }) async {
@@ -143,10 +145,28 @@ class EquipmentsRepository implements EquipmentsRepositoryContract {
         'status': status,
         'current_project_id': ?currentProjectId,
         'condition': ?condition,
+        'daily_cost': ?dailyCost,
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         if (allowWithoutDp) 'allow_without_dp': true,
       },
     );
+    await AppServices.instance.db.writeCache('materials.catalog_options', {});
+    return res.message;
+  }
+
+  @override
+  Future<String> updateDetails({
+    required int id,
+    required Map<String, dynamic> payload,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.put(
+      '/equipments/$id/details',
+      body: payload,
+    );
+    await AppServices.instance.db.writeCache('materials.catalog_options', {});
     return res.message;
   }
 }
