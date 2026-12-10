@@ -16,7 +16,7 @@ class _LogoutCardState extends State<LogoutCard> {
 
   Future<void> _showLogoutDialog() async {
     final pendingCount = AppServices.isInitialized
-        ? (await AppServices.instance.db.allOutbox()).length
+        ? (await AppServices.instance.db.pendingOutbox()).length
         : 0;
     if (!mounted) return;
 
@@ -44,7 +44,7 @@ class _LogoutCardState extends State<LogoutCard> {
         ),
         content: Text(
           pendingCount > 0
-              ? 'Masih ada $pendingCount laporan/pengajuan offline di antrean. Antrean tetap disimpan di perangkat dan akan diunggah setelah login kembali. Yakin ingin keluar?'
+              ? 'Masih ada $pendingCount item offline di antrean. Antrean tetap tersimpan di perangkat dan akan diunggah saat online & login kembali. Yakin ingin keluar?'
               : 'Apakah Anda yakin ingin keluar dari akun Anda?',
           style: const TextStyle(fontSize: 13, color: AppColors.muted),
         ),
@@ -94,37 +94,32 @@ class _LogoutCardState extends State<LogoutCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: _loggingOut ? null : _showLogoutDialog,
-          icon: _loggingOut
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.logout_rounded, size: 18),
-          label: Text(
-            _loggingOut ? 'Mengeluarkan...' : 'Keluar dari Akun',
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.danger,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        key: const Key('profile_logout_button'),
+        onPressed: _loggingOut ? null : _showLogoutDialog,
+        icon: _loggingOut
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFFDC2626),
+                ),
+              )
+            : const Icon(Icons.logout_rounded, size: 18),
+        label: Text(
+          _loggingOut ? 'Mengeluarkan...' : 'Keluar dari Akun',
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xFFDC2626),
+          backgroundColor: const Color(0xFFFEF2F2),
+          side: const BorderSide(color: Color(0xFFFECACA)),
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
       ),
