@@ -17,6 +17,7 @@ import '../../../materials/presentation/pages/materials_page.dart';
 import '../../../progress/presentation/pages/progress_report_page.dart';
 import '../../../projects/presentation/pages/projects_page.dart';
 import '../../../reports/presentation/pages/reports_export_page.dart';
+import '../../../settings/presentation/pages/database_backup_page.dart';
 import '../../../settings/presentation/pages/system_settings_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
 import '../../../surveys/presentation/pages/survey_submission_page.dart';
@@ -924,15 +925,25 @@ const List<AppModuleSection> appModuleCatalog = [
         route: UsersManagementPage.routeName,
       ),
       AppModuleDestination(
-        label: 'Pengaturan Sistem',
+        label: 'Info Perusahaan & Web',
         shortLabel: 'Pengaturan',
-        subtitle: 'Profil perusahaan & kebijakan survei',
+        subtitle: 'Nama web, logo & kop dokumen',
         icon: Icons.settings_rounded,
         svgAsset: 'assets/icons/settings.svg',
         accentColor: Color(0xFF475569),
         permission: AppPermissions.settingsView,
         settingsAccess: true,
         route: SystemSettingsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Backup Database',
+        shortLabel: 'Backup DB',
+        subtitle: 'Jadwal & unggah ke Google Drive',
+        icon: Icons.backup_rounded,
+        svgAsset: 'assets/icons/settings.svg',
+        accentColor: Color(0xFFB45309),
+        settingsAccess: true,
+        route: DatabaseBackupPage.routeName,
       ),
     ],
   ),
