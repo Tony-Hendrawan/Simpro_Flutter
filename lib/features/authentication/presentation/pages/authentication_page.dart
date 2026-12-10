@@ -318,16 +318,37 @@ class _WelcomeIntroStage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'SIMPRO',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 6,
-                          height: 1.1,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          if (!AppServices.isInitialized) {
+                            return const Text(
+                              'SIMPRO',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 38,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 6,
+                                height: 1.1,
+                              ),
+                            );
+                          }
+                          return ValueListenableBuilder<AppBranding>(
+                            valueListenable:
+                                AppServices.instance.brandingNotifier,
+                            builder: (_, branding, _) => Text(
+                              branding.appName.toUpperCase(),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 38,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 6,
+                                height: 1.1,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 10),
                       const Text(
@@ -567,16 +588,36 @@ class _CenteredBrandIdentity extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'SIMPRO',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 32,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 5,
-            height: 1.1,
-          ),
+        Builder(
+          builder: (context) {
+            if (!AppServices.isInitialized) {
+              return const Text(
+                'SIMPRO',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 5,
+                  height: 1.1,
+                ),
+              );
+            }
+            return ValueListenableBuilder<AppBranding>(
+              valueListenable: AppServices.instance.brandingNotifier,
+              builder: (_, branding, _) => Text(
+                branding.appName.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 5,
+                  height: 1.1,
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 6),
         const Text(
