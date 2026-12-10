@@ -50,6 +50,8 @@ import 'package:simpro/features/progress/presentation/pages/progress_history_pag
 import 'package:simpro/features/progress/presentation/pages/progress_report_page.dart';
 import 'package:simpro/features/projects/presentation/pages/projects_page.dart';
 import 'package:simpro/features/reports/presentation/pages/reports_export_page.dart';
+import 'package:simpro/features/documents/presentation/pages/documents_page.dart';
+import 'package:simpro/features/settings/presentation/pages/database_backup_page.dart';
 import 'package:simpro/features/settings/presentation/pages/system_settings_page.dart';
 import 'package:simpro/features/surveys/presentation/pages/survey_approvals_page.dart';
 import 'package:simpro/features/surveys/presentation/pages/survey_submission_page.dart';
@@ -90,9 +92,11 @@ class _FakeDashboardRepo implements DashboardRepository {
 
 class _FakeInvoicesRepo extends InvoicesRepository {
   final List<CompanyDocumentEntity> docs;
+  final Map<String, String>? catalogOverride;
   final List<int> togglePaidCalls = [];
+  final List<Map<String, dynamic>> createdPayloads = [];
 
-  _FakeInvoicesRepo(this.docs);
+  _FakeInvoicesRepo(this.docs, {this.catalogOverride});
 
   @override
   Future<InvoicesFetchResult> fetchInvoices({
@@ -126,11 +130,133 @@ class _FakeInvoicesRepo extends InvoicesRepository {
         unpaidCount: docs.where((d) => !d.isPaid).length,
         totalAmount: docs.fold<double>(0, (s, e) => s + e.totalAmount),
       ),
-      catalogLabels: const {
-        'invoice': 'Invoice',
-        'receipt': 'Kwitansi',
-        'spk': 'Surat Perintah Kerja',
-      },
+      catalogLabels:
+          catalogOverride ??
+          const {
+            'invoice': 'Invoice',
+            'receipt': 'Kwitansi',
+            'spk': 'Surat Perintah Kerja',
+          },
+    );
+  }
+
+  @override
+  Future<CompanyDocumentEntity> createDocument({
+    required String documentType,
+    int? projectId,
+    int? referenceInvoiceId,
+    String? documentNumber,
+    String? subject,
+    required String issuedDate,
+    String? dueDate,
+    required String recipientName,
+    String? recipientAddress,
+    required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
+    double taxAmount = 0,
+    String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
+    String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
+  }) async {
+    final subtotal = (documentType == 'receipt' && items.isEmpty)
+        ? (receiptAmount ?? 0)
+        : items.fold<double>(0, (s, e) => s + e.lineTotal);
+    final discAmt = subtotal * (discountPercent / 100);
+    final total = (subtotal - discAmt) + taxAmount;
+    createdPayloads.add({
+      'document_type': documentType,
+      'document_number': documentNumber,
+      'subject': subject,
+      'recipient_name': recipientName,
+      'items': items,
+      'discount_percent': discountPercent,
+      'tax_percent': taxPercent,
+      'tax_amount': taxAmount,
+      'total': total,
+      'payment_method': paymentMethod,
+      'billing_category': billingCategory,
+      'custom_fields': customFields,
+      'notes': notes,
+    });
+    final doc = CompanyDocumentEntity(
+      id: 900 + docs.length,
+      documentType: documentType,
+      typeLabel: catalogOverride?[documentType] ?? documentType,
+      documentNumber: documentNumber ?? 'INV-000001',
+      subject: subject ?? '',
+      issuedDate: issuedDate,
+      recipientName: recipientName,
+      subtotal: subtotal,
+      discountPercent: discountPercent,
+      discountAmount: discAmt,
+      taxPercent: taxPercent,
+      taxAmount: taxAmount,
+      totalAmount: total,
+      status: status,
+      statusLabel: status == 'paid' ? 'Lunas' : 'Belum Lunas',
+      paymentMethod: paymentMethod,
+      billingCategory: billingCategory,
+      items: items,
+      customFields: customFields,
+      notes: notes ?? '',
+    );
+    docs.add(doc);
+    return doc;
+  }
+
+  @override
+  Future<CompanyDocumentEntity> updateDocument(
+    int id, {
+    required String documentType,
+    int? projectId,
+    int? referenceInvoiceId,
+    String? documentNumber,
+    String? subject,
+    required String issuedDate,
+    String? dueDate,
+    required String recipientName,
+    String? recipientAddress,
+    required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
+    double taxAmount = 0,
+    String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
+    String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
+  }) async {
+    return createDocument(
+      documentType: documentType,
+      projectId: projectId,
+      referenceInvoiceId: referenceInvoiceId,
+      documentNumber: documentNumber,
+      subject: subject,
+      issuedDate: issuedDate,
+      dueDate: dueDate,
+      recipientName: recipientName,
+      recipientAddress: recipientAddress,
+      items: items,
+      receiptAmount: receiptAmount,
+      discountPercent: discountPercent,
+      taxPercent: taxPercent,
+      taxAmount: taxAmount,
+      status: status,
+      paymentMethod: paymentMethod,
+      billingCategory: billingCategory,
+      notes: notes,
+      customFields: customFields,
+      signatureFilePath: signatureFilePath,
+      legalisirFilePath: legalisirFilePath,
     );
   }
 
@@ -202,7 +328,7 @@ void main() {
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    expect(AppConfig.baseUrl, 'https://simpro.arthamasgraha.tech/api/v1');
+    expect(AppConfig.baseUrl, 'http://127.0.0.1:8080/api/v1');
 
     await tester.pumpWidget(const SimproApp());
     await tester.pump(const Duration(milliseconds: 500));
@@ -1324,7 +1450,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Invoice & Dokumen'), findsOneWidget);
+        expect(find.text('Invoice & Kwitansi'), findsOneWidget);
         expect(find.textContaining('INV/001/XI/2026'), findsOneWidget);
         expect(find.textContaining('KWT/002/XI/2026'), findsOneWidget);
         expect(find.text('1 Dokumen'), findsOneWidget);
@@ -1350,6 +1476,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Semua Jenis').last);
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('invoice_card_save_pdf_101')),
+          findsOneWidget,
+        );
         await tester.tap(find.text('PT Maju Bersama'));
         await tester.pumpAndSettle();
         final detailBox = tester.widget<FractionallySizedBox>(
@@ -1357,7 +1487,23 @@ void main() {
         );
         expect(detailBox.heightFactor, closeTo(0.72, 0.05));
         expect(find.text('Pekerjaan Pondasi'), findsOneWidget);
+        final detailScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('Arsip ke Proyek'),
+          120,
+          scrollable: detailScrollable,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('Arsip ke Proyek'), findsOneWidget);
+        expect(
+          find.byKey(const Key('invoice_detail_save_pdf_button')),
+          findsOneWidget,
+        );
 
         // Tutup Detail Sheet lalu buka & tutup Sheet Buat Dokumen (~72% layar, aman dispose controller)
         Navigator.of(tester.element(find.text('Arsip ke Proyek'))).pop();
@@ -1486,15 +1632,18 @@ void main() {
         await tester.pumpAndSettle();
 
         final fields = find.byType(TextFormField);
-        await tester.enterText(fields.at(2), '   ');
-        await tester.enterText(fields.at(3), 'bukan-email');
+        await tester.enterText(fields.at(3), '   ');
+        await tester.enterText(fields.at(4), 'bukan-email');
 
-        await tester.ensureVisible(find.text('Simpan Pengaturan'));
-        await tester.tap(find.text('Simpan Pengaturan'));
+        await tester.drag(find.byType(ListView), const Offset(0, -350));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Simpan Info Perusahaan & Website'));
+        await tester.tap(find.text('Simpan Info Perusahaan & Website'));
         await tester.pumpAndSettle();
 
         expect(find.text('Telepon wajib diisi'), findsOneWidget);
         expect(find.text('Format email tidak valid'), findsOneWidget);
+        expect(find.byKey(const Key('settings_letterhead_preview_card')), findsOneWidget);
 
         await _disposeTestServices(tester);
       },
@@ -2677,18 +2826,20 @@ void main() {
 
         final ownerRoutes =
             collectAccessiblePages(owner).map((e) => e.route).toSet();
-        expect(ownerRoutes.length, 17);
+        expect(ownerRoutes.length, 18);
         expect(ownerRoutes, contains(SurveySubmissionPage.routeName));
         expect(ownerRoutes, contains(MaterialRequestsPage.approvalsRouteName));
         expect(ownerRoutes, contains(MaterialsPage.projectItemsRouteName));
         expect(ownerRoutes, contains(MaterialsPage.routeName));
         expect(ownerRoutes, contains(SystemSettingsPage.routeName));
+        expect(ownerRoutes, contains(DatabaseBackupPage.routeName));
         expect(ownerRoutes, contains(ReportsExportPage.routeName));
 
         final adminRoutes =
             collectAccessiblePages(admin).map((e) => e.route).toSet();
         expect(adminRoutes, contains(SurveySubmissionPage.routeName));
         expect(adminRoutes, contains(SystemSettingsPage.routeName));
+        expect(adminRoutes, contains(DatabaseBackupPage.routeName));
         expect(adminRoutes, contains(UsersManagementPage.routeName));
         expect(
           adminRoutes,
@@ -3530,11 +3681,26 @@ void main() {
                     'name': 'Excavator Mini',
                     'status': 'tersedia',
                     'condition': 'Baik',
-                    'daily_cost': 1500000,
+                    'daily_cost': 0,
                     'current_project_id': null,
                   },
                 ],
                 'meta': {'stats': {}},
+              }),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/projects')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 10,
+                    'project_code': 'PRJ-10',
+                    'name': 'Proyek Aktif Baru',
+                  },
+                ],
               }),
               200,
             );
@@ -3571,12 +3737,39 @@ void main() {
         expect(find.text('Inventaris Alat'), findsOneWidget);
         expect(find.text('Riwayat Sewa'), findsOneWidget);
         expect(find.text('Excavator Mini'), findsOneWidget);
+        expect(find.text('Aset Internal'), findsOneWidget);
 
-        // Open Equipment detail sheet
+        // Open Equipment detail sheet and verify Edit Info Alat button
         await tester.tap(find.text('Excavator Mini'));
         await tester.pumpAndSettle();
         expect(find.text('Ubah Status / Lokasi Proyek'), findsOneWidget);
+        expect(
+          find.byKey(const Key('equipment_detail_edit_info_button')),
+          findsOneWidget,
+        );
         Navigator.of(tester.element(find.text('Ubah Status / Lokasi Proyek'))).pop();
+        await tester.pumpAndSettle();
+
+        // Open Ubah Status / Lokasi and select Dipinjam Proyek -> reveals rate toggle
+        await tester.tap(find.text('Ubah Status / Lokasi'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('equipment_status_rate_toggle')),
+          findsNothing,
+        );
+        await tester.tap(find.text('Dipinjam Proyek'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('equipment_status_rate_toggle')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('equipment_status_rate_toggle')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('equipment_status_rate_field')),
+          findsOneWidget,
+        );
+        Navigator.of(tester.element(find.text('Perbarui Status'))).pop();
         await tester.pumpAndSettle();
 
         // Switch to Riwayat Sewa tab and open Rental detail sheet
@@ -3589,10 +3782,15 @@ void main() {
         Navigator.of(tester.element(find.text('Penggalian pondasi utama'))).pop();
         await tester.pumpAndSettle();
 
-        // Open Create Equipment sheet and verify brand, quantity & Rupiah formatting
+        // Open Create Equipment sheet and verify disabled EQ-0010 code & no daily_cost
         await tester.tap(find.text('Tambah'));
         await tester.pumpAndSettle();
         expect(find.text('Daftarkan Alat Berat Baru'), findsOneWidget);
+        final codeField = tester.widget<TextFormField>(
+          find.byKey(const Key('equipment_create_code_field')),
+        );
+        expect(codeField.enabled, isFalse);
+        expect(codeField.initialValue, 'EQ-0010');
         expect(
           find.byKey(const Key('equipment_create_brand_field')),
           findsOneWidget,
@@ -3601,14 +3799,741 @@ void main() {
           find.byKey(const Key('equipment_create_qty_field')),
           findsOneWidget,
         );
-        await tester.enterText(
+        expect(
           find.byKey(const Key('equipment_create_cost_field')),
-          '1500000',
+          findsNothing,
         );
-        await tester.pump();
-        expect(find.text('1.500.000'), findsOneWidget);
         Navigator.of(tester.element(find.text('Simpan Alat'))).pop();
         await tester.pumpAndSettle();
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'MaterialRequestsPage separates Pengajuan vs Validasi actions and handles server 500 gracefully',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        var simulateServerError = false;
+        String? lastModeParam;
+
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/materials/catalog-options')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'projects': [
+                    {
+                      'id': 10,
+                      'project_code': 'PRJ-10',
+                      'name': 'Proyek Gedung A',
+                    },
+                  ],
+                  'warehouse_materials': [
+                    {
+                      'id': 1,
+                      'name': 'Semen Tiga Roda',
+                      'unit': 'Sak',
+                      'stock': 20,
+                      'effective_price': 65000,
+                    },
+                  ],
+                  'available_equipments': [
+                    {
+                      'id': 9,
+                      'code': 'ALT-0009',
+                      'name': 'Excavator Mini',
+                      'daily_cost': 1500000,
+                    },
+                  ],
+                  'known_units': ['Sak', 'Kg', 'Batang', 'Pcs', 'Roll', 'Unit'],
+                },
+              }),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('/material-requests')) {
+            lastModeParam = req.url.queryParameters['mode'];
+            if (simulateServerError) {
+              return http.Response(
+                jsonEncode({'message': 'Server Error'}),
+                500,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 51,
+                    'project_id': 10,
+                    'project': {
+                      'id': 10,
+                      'project_code': 'PRJ-10',
+                      'name': 'Proyek Gedung A',
+                    },
+                    'material_name': 'Semen Tiga Roda',
+                    'material_unit': 'Sak',
+                    'quantity': 50,
+                    'price_per_unit': 65000,
+                    'total_cost': 3250000,
+                    'status': 'pending',
+                    'status_label': 'Menunggu Persetujuan',
+                    'destination_type': 'project',
+                    'destination_label': 'Langsung Habis di Proyek',
+                    'requester': {'id': 2, 'name': 'Pengawas'},
+                    'created_at': '2026-12-09T10:00:00Z',
+                  },
+                ],
+                'meta': {'stats': {}},
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-mr'),
+          connectivity: _WidgetTestConnectivity(),
+          httpClient: mockHttp,
+        );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner',
+          username: 'owner',
+          role: 'owner',
+          roleLabel: 'Owner',
+          isOwner: true,
+          token: 'tok-mr',
+          permissions: [
+            AppPermissions.materialRequestsView,
+            AppPermissions.materialRequestsCreate,
+          ],
+        );
+
+        // 1. Pengajuan Material (approvalsMode = false): no Tolak / Setujui buttons
+        await tester.pumpWidget(const MaterialApp(home: MaterialRequestsPage()));
+        await tester.pumpAndSettle();
+        expect(lastModeParam, isNull);
+        expect(find.text('Pengajuan Material'), findsOneWidget);
+        expect(find.text('Semen Tiga Roda'), findsOneWidget);
+        expect(find.text('Tolak'), findsNothing);
+        expect(find.text('Setujui'), findsNothing);
+
+        // Open Create Material Request sheet and verify simplified UX:
+        // accordion multi-row, Satuan dropdown + Lainnya, and footer actions
+        await tester.tap(find.byKey(const Key('material_requests_create_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Buat Pengajuan Material'), findsOneWidget);
+        expect(find.text('Rincian Material (1 item)'), findsOneWidget);
+        expect(find.text('Bahan / Material'), findsOneWidget);
+        expect(find.text('Pinjam Alat'), findsOneWidget);
+        expect(find.byKey(const Key('mr_item0_unit_dropdown')), findsOneWidget);
+        expect(find.text('Masuk Stok Gudang'), findsOneWidget);
+        expect(find.text('Langsung di Proyek'), findsOneWidget);
+        expect(find.text('Total Estimasi'), findsOneWidget);
+        expect(find.text('Kirim Pengajuan'), findsOneWidget);
+        expect(find.text('Kirim & Buat Baru'), findsOneWidget);
+
+        // Select "Lainnya (Ketik)" in Satuan dropdown -> reveals custom unit field
+        await tester.tap(find.byKey(const Key('mr_item0_unit_dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lainnya (Ketik)').last);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('mr_item0_custom_unit_field')), findsOneWidget);
+
+        // Add row -> Item #1 collapses into summary card & Item #2 opens
+        await tester.tap(find.byKey(const Key('mr_add_row_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Rincian Material (2 item)'), findsOneWidget);
+        expect(find.byKey(const Key('mr_collapsed_item_0')), findsOneWidget);
+
+        Navigator.of(tester.element(find.text('Kirim Pengajuan'))).pop();
+        await tester.pumpAndSettle();
+
+        // 2. Validasi Material (approvalsMode = true): passes mode=approvals & shows Tolak / Setujui
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: MaterialRequestsPage(
+              key: ValueKey('mr_approvals'),
+              approvalsMode: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(lastModeParam, 'approvals');
+        expect(find.text('Validasi Material'), findsOneWidget);
+        expect(find.text('Tolak'), findsOneWidget);
+        expect(find.text('Setujui'), findsOneWidget);
+
+        // 3. Server 500 fallback uses cache when available without throwing
+        simulateServerError = true;
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: MaterialRequestsPage(key: ValueKey('mr_server_err')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Semen Tiga Roda'), findsOneWidget);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'DatabaseBackupPage loads status, saves schedule, and runs Google Drive backup after confirmation',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        String savedSchedule = 'weekly';
+        bool backupTriggered = false;
+
+        final mockHttp = MockClient((req) async {
+          final path = req.url.path;
+          if (path.endsWith('/backup/status')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'schedule': savedSchedule,
+                  'folder_name': 'Database-Backup',
+                  'last_run_at': '',
+                  'last_status': '',
+                  'last_file_name': '',
+                  'last_file_url': '',
+                  'last_size_bytes': 0,
+                  'last_error': '',
+                  'last_trigger': '',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (path.endsWith('/backup/schedule')) {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            savedSchedule = body['schedule'].toString();
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'message': 'Jadwal backup disimpan.',
+                'data': {
+                  'schedule': savedSchedule,
+                  'folder_name': 'Database-Backup',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (path.endsWith('/backup/drive-now')) {
+            backupTriggered = true;
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'message': 'Backup database berhasil diunggah ke Google Drive/Database-Backup.',
+                'data': {
+                  'schedule': savedSchedule,
+                  'folder_name': 'Database-Backup',
+                  'last_run_at': '2026-12-09T21:40:00Z',
+                  'last_status': 'success',
+                  'last_file_name': 'simpro-db-2026-12-09.zip',
+                  'last_file_url': 'https://drive.google.com/file/d/abc/view',
+                  'last_size_bytes': 1024,
+                  'last_error': '',
+                  'last_trigger': 'manual',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-backup'),
+          httpClient: mockHttp,
+        );
+
+        await tester.pumpWidget(
+          const MaterialApp(home: DatabaseBackupPage()),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Backup MariaDB ke Google Drive'), findsOneWidget);
+        expect(find.byKey(const Key('backup_schedule_dropdown')), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('backup_drive_now_button')));
+        await tester.tap(find.byKey(const Key('backup_drive_now_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Backup Database Sekarang?'), findsOneWidget);
+        await tester.tap(find.text('Ya, Backup Sekarang'));
+        await tester.pumpAndSettle();
+
+        expect(backupTriggered, isTrue);
+        expect(find.text('Berkas: simpro-db-2026-12-09.zip'), findsOneWidget);
+        expect(find.text('Salin Tautan Google Drive'), findsOneWidget);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'DocumentsPage renders monitor strip, segmented Aktif/Diarsipkan tabs with slide transition, and opens detail sheet',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        String lastTab = 'active';
+
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/documents')) {
+            lastTab = req.url.queryParameters['tab'] ?? 'active';
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 1,
+                    'project_id': 10,
+                    'project': {'id': 10, 'name': 'Proyek MBG'},
+                    'name': lastTab == 'archived'
+                        ? 'Arsip SPK Lama'
+                        : 'Kontrak SPK Utama',
+                    'category': 'kontrak',
+                    'size': '1.2 MB',
+                    'uploaded_by': 'Budi',
+                    'is_archived': lastTab == 'archived',
+                    'has_system_file': true,
+                    'created_at': '2026-12-09T10:00:00Z',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-docs'),
+          httpClient: mockHttp,
+        );
+
+        await tester.pumpWidget(const MaterialApp(home: DocumentsPage()));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Dokumen Proyek'), findsOneWidget);
+        expect(find.byKey(const Key('documents_monitor_strip')), findsOneWidget);
+        expect(find.byKey(const Key('documents_tab_0')), findsOneWidget);
+        expect(find.byKey(const Key('documents_tab_1')), findsOneWidget);
+        expect(find.text('Kontrak SPK Utama'), findsOneWidget);
+
+        await tester.tap(find.text('Kontrak SPK Utama'));
+        await tester.pumpAndSettle();
+        expect(find.text('Buka / Pratinjau Berkas'), findsOneWidget);
+
+        Navigator.of(tester.element(find.text('Buka / Pratinjau Berkas'))).pop();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('documents_tab_1')));
+        await tester.pumpAndSettle();
+        expect(lastTab, 'archived');
+        expect(find.text('Arsip SPK Lama'), findsOneWidget);
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'InvoicesPage focuses on Invoice Tagihan & Kwitansi Pembayaran with INV/KWT numbering, Jasa vs Material toggle, Terbilang, Custom Fields, and % discount/tax',
+      (WidgetTester tester) async {
+        final fakeRepo = _FakeInvoicesRepo(
+          [],
+          catalogOverride: const {
+            'invoice': 'Invoice Tagihan',
+            'receipt': 'Kwitansi Pembayaran',
+          },
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: InvoicesPage(
+              repository: fakeRepo,
+              canCreateOverride: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Filter kategori teks panjang "Invoice Tagihan" lewat Bottom Sheet + reset cepat
+        await tester.tap(find.byKey(const Key('invoice_type_filter_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Pilih Jenis Dokumen'), findsOneWidget);
+        await tester.tap(find.text('Invoice Tagihan').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Invoice Tagihan'), findsOneWidget);
+        expect(
+          find.byKey(const Key('invoice_type_reset_button')),
+          findsOneWidget,
+        );
+        expect(find.text('Belum Lunas'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('invoice_type_reset_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Semua Jenis'), findsOneWidget);
+
+        // Buka pop-up buat dokumen: cek INV-000001 & hanya 2 kartu tipe
+        await tester.tap(find.byKey(const Key('invoices_create_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('INV-000001'), findsOneWidget);
+        expect(find.byKey(const Key('create_invoice_auto_badge')), findsOneWidget);
+        expect(
+          find.byKey(const Key('create_invoice_type_card_spk')),
+          findsNothing,
+        );
+
+        final sheetScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+
+        // Pindah ke Kwitansi Pembayaran -> cek KWT-000001 & mode ringkas
+        await tester.tap(
+          find.byKey(const Key('create_invoice_type_card_receipt')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('KWT-000001'), findsOneWidget);
+        expect(
+          find.byKey(const Key('create_invoice_payment_method_dropdown')),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('receipt_suggest_dp50')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('receipt_suggest_dp50')));
+        await tester.pumpAndSettle();
+        expect(find.text('Pembayaran DP 50%'), findsOneWidget);
+
+        // Kembali ke Invoice Tagihan -> cek suggestion DP 50% + toggle Jasa vs Material
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('create_invoice_type_card_invoice')),
+          -120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('create_invoice_type_card_invoice')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('INV-000001'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('invoice_suggest_dp50')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('invoice_suggest_dp50')));
+        await tester.pumpAndSettle();
+        expect(find.text('Tagihan DP 50%'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('create_invoice_recipient_input')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('create_invoice_recipient_input')),
+          'PT Karya Nusantara',
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('create_invoice_subject_input')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('create_invoice_subject_input')),
+          'Tagihan Termin 1',
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('item_type_service_0')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        // Default Jasa: dropdown satuan tidak muncul
+        expect(find.byKey(const Key('item_unit_dropdown_0')), findsNothing);
+
+        // Toggle ke Material -> dropdown satuan muncul, lalu kembali ke Jasa
+        await tester.tap(find.byKey(const Key('item_type_material_0')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('item_unit_dropdown_0')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('item_type_service_0')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('item_unit_dropdown_0')), findsNothing);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('item_desc_0')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('item_desc_0')),
+          'Pekerjaan Struktur',
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('item_price_0')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('item_price_0')),
+          '1000000',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('create_invoice_terbilang_box')),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('create_invoice_advanced_toggle')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('create_invoice_advanced_toggle')));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('create_invoice_discount_info')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('create_invoice_discount_info')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(
+          find.byKey(const Key('create_invoice_discount_percent_input')),
+          '10',
+        );
+        await tester.enterText(
+          find.byKey(const Key('create_invoice_tax_percent_input')),
+          '11',
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('create_invoice_add_custom_field_button')),
+          120,
+          scrollable: sheetScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('create_invoice_pick_signature_button')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('create_invoice_pick_legalisir_button')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('create_invoice_add_custom_field_button')),
+        );
+        await tester.pumpAndSettle();
+
+        // Subtotal 1.000.000 - 10% (100.000) = 900.000; + PPN 11% (99.000) = 999.000
+        expect(find.text('Rp 999.000'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('create_invoice_submit_button')));
+        await tester.pumpAndSettle();
+
+        expect(fakeRepo.createdPayloads.length, 1);
+        expect(fakeRepo.createdPayloads.first['document_number'], 'INV-000001');
+        expect(fakeRepo.createdPayloads.first['discount_percent'], 10.0);
+        expect(fakeRepo.createdPayloads.first['tax_percent'], 11.0);
+        expect(fakeRepo.createdPayloads.first['tax_amount'], 99000.0);
+        expect(fakeRepo.createdPayloads.first['total'], 999000.0);
+      },
+    );
+
+    testWidgets(
+      'DocumentsPage supports 3-column monitor strip, project filter sheet, dynamic category metadata, custom fields, edit, download, and offline WiFi badge',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.enqueueOutbox(
+          kind: 'document',
+          label: 'Upload Dokumen: Dokumen Offline Lapangan',
+          method: 'POST',
+          path: '/documents',
+          payload: {
+            'name': 'Dokumen Offline Lapangan',
+            'category': 'laporan',
+            'project_id': '10',
+          },
+        );
+
+        String? lastUpdatedName;
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/documents') && req.method == 'GET') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 1,
+                    'project_id': 10,
+                    'project': {'id': 10, 'name': 'Proyek MBG'},
+                    'name': 'Kontrak SPK Utama',
+                    'category': 'kontrak',
+                    'size': '1.2 MB',
+                    'uploaded_by': 'Budi',
+                    'is_archived': false,
+                    'has_system_file': true,
+                    'external_url': 'https://portal.example.com/spk-1',
+                    'metadata': {'nomor_kontrak': 'SPK/AG/2026/001'},
+                    'custom_fields': [
+                      {'label': 'PIC', 'value': 'Andi'},
+                    ],
+                    'created_at': '2026-12-09T10:00:00Z',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (req.url.path.endsWith('/documents/1') && req.method == 'POST') {
+            lastUpdatedName = 'Updated via multipart';
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'id': 1,
+                  'project_id': 10,
+                  'project': {'id': 10, 'name': 'Proyek MBG'},
+                  'name': 'Kontrak SPK Utama',
+                  'category': 'kontrak',
+                  'size': '1.2 MB',
+                  'uploaded_by': 'Budi',
+                  'is_archived': false,
+                  'has_system_file': true,
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (req.url.path.endsWith('/projects')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 10,
+                    'project_code': 'PRJ-010',
+                    'name': 'Proyek MBG',
+                    'status': 'aktif',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-docs-2'),
+          httpClient: mockHttp,
+        );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner',
+          username: 'owner',
+          role: 'owner',
+          roleLabel: 'Owner',
+          isOwner: true,
+          token: 'tok-docs-2',
+          permissions: ['documents.view', 'documents.create'],
+        );
+
+        await tester.pumpWidget(const MaterialApp(home: DocumentsPage()));
+        await tester.pumpAndSettle();
+
+        // 3-column monitor strip
+        expect(find.text('Dokumen Aktif'), findsOneWidget);
+        expect(find.text('Diarsipkan'), findsWidgets);
+        expect(find.text('Total Berkas'), findsOneWidget);
+
+        // Offline pending WiFi badge for queued document
+        expect(find.text('Dokumen Offline Lapangan'), findsOneWidget);
+        expect(find.byIcon(Icons.wifi_off_rounded), findsOneWidget);
+
+        // Project filter bottom sheet
+        await tester.tap(find.byKey(const Key('documents_project_filter_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Filter Proyek'), findsOneWidget);
+        await tester.tap(find.text('PRJ-010 — Proyek MBG').last);
+        await tester.pumpAndSettle();
+
+        // Open detail sheet -> shows Unduh, Edit Dokumen, metadata, custom fields, URL Hasil Pekerjaan
+        await tester.tap(find.text('Kontrak SPK Utama'));
+        await tester.pumpAndSettle();
+        expect(find.text('Unduh'), findsOneWidget);
+        expect(find.text('Edit Dokumen'), findsOneWidget);
+        expect(find.text('Salin URL Hasil Pekerjaan'), findsOneWidget);
+        expect(find.text('PIC: Andi'), findsOneWidget);
+
+        // Tap Edit Dokumen -> opens Edit Dokumen Proyek with dynamic fields, suggestion chips & custom fields
+        await tester.tap(find.text('Edit Dokumen'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Dokumen Proyek'), findsOneWidget);
+        expect(find.text('Isi Cepat (Suggestion)'), findsOneWidget);
+        expect(find.text('Tambah Kolom Custom'), findsOneWidget);
+        expect(find.text('Nomor Kontrak / SPK'), findsOneWidget);
+
+        // Submit edit and verify upload completes
+        await tester.scrollUntilVisible(
+          find.text('Simpan Perubahan'),
+          120,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text('Simpan Perubahan'));
+        await tester.pumpAndSettle();
+        expect(lastUpdatedName, 'Updated via multipart');
 
         await _disposeTestServices(tester);
       },
