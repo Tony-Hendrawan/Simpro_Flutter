@@ -9,7 +9,12 @@ class GetMaterialRequestsUseCase {
   Future<MaterialRequestsFetchResult> call({
     String status = '',
     String search = '',
+    bool approvalsMode = false,
   }) {
-    return _repository.getRequests(status: status, search: search);
+    return _repository.getRequests(
+      status: status,
+      search: search,
+      approvalsMode: approvalsMode,
+    );
   }
 }
