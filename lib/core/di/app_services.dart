@@ -20,6 +20,39 @@ import '../storage/session_store.dart';
 import '../storage/token_store.dart';
 import '../sync/outbox_service.dart';
 
+class AppBranding {
+  final String appName;
+  final String? appLogoUrl;
+  final bool hasCustomLogo;
+  final String companyName;
+
+  const AppBranding({
+    this.appName = 'SIMPRO',
+    this.appLogoUrl,
+    this.hasCustomLogo = false,
+    this.companyName = 'CV Arthamas Graha',
+  });
+
+  factory AppBranding.fromMap(Map<String, dynamic> map) {
+    final name = map['app_name']?.toString().trim() ?? '';
+    final company = map['company_name']?.toString().trim() ?? '';
+    final logoUrl = map['app_logo_url']?.toString().trim() ?? '';
+    return AppBranding(
+      appName: name.isEmpty ? 'SIMPRO' : name,
+      appLogoUrl: logoUrl.isEmpty ? null : logoUrl,
+      hasCustomLogo: map['has_custom_logo'] == true,
+      companyName: company.isEmpty ? 'CV Arthamas Graha' : company,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'app_name': appName,
+    'app_logo_url': appLogoUrl,
+    'has_custom_logo': hasCustomLogo,
+    'company_name': companyName,
+  };
+}
+
 /// Kontainer layanan inti aplikasi (Database Drift, HTTP ApiClient, Outbox Sync, Session).
 class AppServices {
   AppServices._({
@@ -121,6 +154,8 @@ class AppServices {
   final ValueNotifier<int> unreadNotificationCountNotifier = ValueNotifier<int>(
     0,
   );
+  final ValueNotifier<AppBranding> brandingNotifier =
+      ValueNotifier<AppBranding>(const AppBranding());
 
   bool _handlingUnauthorized = false;
   DateTime? _lastUnauthorizedAt;
@@ -152,9 +187,11 @@ class AppServices {
 
     await services.connectivity.init();
     await services._hydrateSession();
+    await services._hydrateBranding();
     await services.outbox.init();
     await services.localNotifications.init();
     unawaited(services.localNotifications.checkAndNotifyUnread());
+    unawaited(services.refreshBranding());
     return services;
   }
 
@@ -201,6 +238,31 @@ class AppServices {
     final cached = await sessionStore.readSession();
     currentUserNotifier.value = cached;
     return cached;
+  }
+
+  Future<void> _hydrateBranding() async {
+    try {
+      final cached = await db.readCacheMap('app.branding');
+      if (cached != null) {
+        brandingNotifier.value = AppBranding.fromMap(cached);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> refreshBranding() async {
+    try {
+      final res = await apiClient.get('/branding');
+      final branding = AppBranding.fromMap(res.dataMap);
+      brandingNotifier.value = branding;
+      await db.writeCache('app.branding', branding.toMap());
+    } catch (_) {}
+  }
+
+  Future<void> updateBranding(AppBranding branding) async {
+    brandingNotifier.value = branding;
+    try {
+      await db.writeCache('app.branding', branding.toMap());
+    } catch (_) {}
   }
 
   Future<void> clearForServerSwitch() async {
