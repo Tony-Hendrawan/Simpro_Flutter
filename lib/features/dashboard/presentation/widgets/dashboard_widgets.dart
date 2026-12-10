@@ -942,7 +942,7 @@ const List<AppModuleSection> appModuleCatalog = [
         icon: Icons.backup_rounded,
         svgAsset: 'assets/icons/settings.svg',
         accentColor: Color(0xFFB45309),
-        settingsAccess: true,
+        permission: AppPermissions.settingsBackupDatabase,
         route: DatabaseBackupPage.routeName,
       ),
     ],
