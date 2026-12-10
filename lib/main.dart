@@ -151,7 +151,7 @@ class SimproApp extends StatelessWidget {
             child: SystemSettingsPage(),
           ),
       DatabaseBackupPage.routeName: (_) => const PermissionGuard(
-            settingsAccess: true,
+            permission: AppPermissions.settingsBackupDatabase,
             child: DatabaseBackupPage(),
           ),
       ClientsPage.routeName: (_) => const PermissionGuard(
