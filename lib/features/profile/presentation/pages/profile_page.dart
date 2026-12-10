@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../dashboard/presentation/widgets/dashboard_bottom_nav.dart';
+import '../../../settings/presentation/pages/database_backup_page.dart';
+import '../../../settings/presentation/pages/system_settings_page.dart';
 import '../widgets/logout_card.dart';
 import '../widgets/profile_info_card.dart';
 import '../widgets/update_password_card.dart';
@@ -141,6 +144,51 @@ class _ProfileBodyState extends State<ProfileBody> {
                 title: 'Ubah Kata Sandi',
                 onTap: () => showUpdatePasswordSheet(context),
               ),
+              if (AccessControl.canAccessModule(
+                services?.currentUser,
+                AppPermissions.settingsView,
+                settingsAccess: true,
+              )) ...[
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 78,
+                  endIndent: 20,
+                  color: Color(0xFFE2E8F0),
+                ),
+                _CleanProfileMenuRow(
+                  rowKey: const Key('profile_open_company_settings'),
+                  index: 2,
+                  icon: Icons.business_outlined,
+                  accentColor: const Color(0xFF0F766E),
+                  title: 'Info Perusahaan & Website',
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    SystemSettingsPage.routeName,
+                  ),
+                ),
+              ],
+              if (AccessControl.isUserOwner(services?.currentUser) ||
+                  AccessControl.isUserAdminSystem(services?.currentUser)) ...[
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 78,
+                  endIndent: 20,
+                  color: Color(0xFFE2E8F0),
+                ),
+                _CleanProfileMenuRow(
+                  rowKey: const Key('profile_open_database_backup'),
+                  index: 3,
+                  icon: Icons.backup_outlined,
+                  accentColor: const Color(0xFFB45309),
+                  title: 'Backup Database Google Drive',
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    DatabaseBackupPage.routeName,
+                  ),
+                ),
+              ],
               const Divider(
                 height: 1,
                 thickness: 1,
