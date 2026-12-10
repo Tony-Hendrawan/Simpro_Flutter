@@ -13,6 +13,7 @@ class StoreFinanceTransactionUseCase {
     required double amount,
     required String date,
     required String description,
+    Map<String, dynamic> extraData = const {},
   }) {
     return _repository.storeTransaction(
       projectId: projectId,
@@ -22,6 +23,7 @@ class StoreFinanceTransactionUseCase {
       amount: amount,
       date: date,
       description: description,
+      extraData: extraData,
     );
   }
 }
