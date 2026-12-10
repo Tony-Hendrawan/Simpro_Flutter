@@ -1,4 +1,5 @@
 import '../../../../core/di/app_services.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../domain/entities/company_document_entity.dart';
 import '../../domain/entities/invoice_project_autofill.dart';
@@ -11,15 +12,8 @@ class InvoicesRepository implements InvoicesRepositoryContract {
   static const _cacheKey = 'invoices.list';
 
   static const Map<String, String> defaultTypeLabels = {
-    'invoice': 'Invoice',
-    'receipt': 'Kwitansi',
-    'sph': 'Surat Penawaran Harga',
-    'spk': 'Surat Perintah Kerja',
-    'surat_jalan': 'Surat Jalan',
-    'ba_survei': 'Berita Acara Survei',
-    'ba_progress': 'Berita Acara Progres',
-    'bast': 'Berita Acara Serah Terima',
-    'surat_resmi': 'Surat Resmi',
+    'invoice': 'Invoice Tagihan',
+    'receipt': 'Kwitansi Pembayaran',
   };
 
   @override
@@ -245,7 +239,26 @@ class InvoicesRepository implements InvoicesRepositoryContract {
         : const <String, dynamic>{};
     final nextNumbers = rawNumbers.map((k, v) => MapEntry(k, '$v'));
 
-    return InvoiceProjectAutofill(byProject: map, nextNumbers: nextNumbers);
+    final rawUnpaid = data['unpaid_invoices'] as List? ?? const [];
+    final unpaidInvoices = rawUnpaid
+        .whereType<Map>()
+        .map((e) => UnpaidInvoiceRef.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+
+    final rawClients = data['clients'] as List? ?? const [];
+    final clients = rawClients
+        .whereType<Map>()
+        .map(
+          (e) => RecipientClientOption.fromJson(Map<String, dynamic>.from(e)),
+        )
+        .toList();
+
+    return InvoiceProjectAutofill(
+      byProject: map,
+      nextNumbers: nextNumbers,
+      unpaidInvoices: unpaidInvoices,
+      clients: clients,
+    );
   }
 
   @override
@@ -261,6 +274,7 @@ class InvoicesRepository implements InvoicesRepositoryContract {
   Future<CompanyDocumentEntity> createDocument({
     required String documentType,
     int? projectId,
+    int? referenceInvoiceId,
     String? documentNumber,
     String? subject,
     required String issuedDate,
@@ -268,33 +282,217 @@ class InvoicesRepository implements InvoicesRepositoryContract {
     required String recipientName,
     String? recipientAddress,
     required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
     double taxAmount = 0,
     String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
     String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
+  }) async {
+    return _submitDocument(
+      endpoint: '/invoices',
+      documentType: documentType,
+      projectId: projectId,
+      referenceInvoiceId: referenceInvoiceId,
+      documentNumber: documentNumber,
+      subject: subject,
+      issuedDate: issuedDate,
+      dueDate: dueDate,
+      recipientName: recipientName,
+      recipientAddress: recipientAddress,
+      items: items,
+      receiptAmount: receiptAmount,
+      discountPercent: discountPercent,
+      taxPercent: taxPercent,
+      taxAmount: taxAmount,
+      status: status,
+      paymentMethod: paymentMethod,
+      billingCategory: billingCategory,
+      notes: notes,
+      customFields: customFields,
+      signatureFilePath: signatureFilePath,
+      legalisirFilePath: legalisirFilePath,
+    );
+  }
+
+  @override
+  Future<CompanyDocumentEntity> updateDocument(
+    int id, {
+    required String documentType,
+    int? projectId,
+    int? referenceInvoiceId,
+    String? documentNumber,
+    String? subject,
+    required String issuedDate,
+    String? dueDate,
+    required String recipientName,
+    String? recipientAddress,
+    required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
+    double taxAmount = 0,
+    String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
+    String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
+  }) async {
+    return _submitDocument(
+      endpoint: '/invoices/$id',
+      documentType: documentType,
+      projectId: projectId,
+      referenceInvoiceId: referenceInvoiceId,
+      documentNumber: documentNumber,
+      subject: subject,
+      issuedDate: issuedDate,
+      dueDate: dueDate,
+      recipientName: recipientName,
+      recipientAddress: recipientAddress,
+      items: items,
+      receiptAmount: receiptAmount,
+      discountPercent: discountPercent,
+      taxPercent: taxPercent,
+      taxAmount: taxAmount,
+      status: status,
+      paymentMethod: paymentMethod,
+      billingCategory: billingCategory,
+      notes: notes,
+      customFields: customFields,
+      signatureFilePath: signatureFilePath,
+      legalisirFilePath: legalisirFilePath,
+    );
+  }
+
+  Future<CompanyDocumentEntity> _submitDocument({
+    required String endpoint,
+    required String documentType,
+    int? projectId,
+    int? referenceInvoiceId,
+    String? documentNumber,
+    String? subject,
+    required String issuedDate,
+    String? dueDate,
+    required String recipientName,
+    String? recipientAddress,
+    required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
+    double taxAmount = 0,
+    String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
+    String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/invoices',
-      body: {
-        'document_type': documentType,
-        'project_id': ?projectId,
-        if (documentNumber != null && documentNumber.trim().isNotEmpty)
-          'document_number': documentNumber.trim(),
-        if (subject != null && subject.trim().isNotEmpty)
-          'subject': subject.trim(),
-        'issued_date': issuedDate,
-        if (dueDate != null && dueDate.trim().isNotEmpty)
-          'due_date': dueDate.trim(),
-        'recipient_name': recipientName.trim(),
-        if (recipientAddress != null && recipientAddress.trim().isNotEmpty)
-          'recipient_address': recipientAddress.trim(),
-        'items': items.map((e) => e.toJson()).toList(),
-        'tax_amount': taxAmount,
-        'status': status,
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
-      },
+    final hasFiles =
+        (signatureFilePath != null && signatureFilePath.trim().isNotEmpty) ||
+        (legalisirFilePath != null && legalisirFilePath.trim().isNotEmpty);
+
+    if (!hasFiles) {
+      final res = await AppServices.instance.apiClient.post(
+        endpoint,
+        body: {
+          'document_type': documentType,
+          'project_id': ?projectId,
+          'reference_invoice_id': ?referenceInvoiceId,
+          if (documentNumber != null && documentNumber.trim().isNotEmpty)
+            'document_number': documentNumber.trim(),
+          if (subject != null && subject.trim().isNotEmpty)
+            'subject': subject.trim(),
+          'issued_date': issuedDate,
+          if (dueDate != null && dueDate.trim().isNotEmpty)
+            'due_date': dueDate.trim(),
+          'recipient_name': recipientName.trim(),
+          if (recipientAddress != null && recipientAddress.trim().isNotEmpty)
+            'recipient_address': recipientAddress.trim(),
+          'items': items.map((e) => e.toJson()).toList(),
+          if (receiptAmount != null && receiptAmount > 0)
+            'receipt_amount': receiptAmount,
+          'discount_percent': discountPercent,
+          'tax_percent': taxPercent,
+          'tax_amount': taxAmount,
+          'status': status,
+          if (paymentMethod != null && paymentMethod.trim().isNotEmpty)
+            'payment_method': paymentMethod.trim(),
+          if (billingCategory != null && billingCategory.trim().isNotEmpty)
+            'billing_category': billingCategory.trim(),
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          if (customFields.isNotEmpty)
+            'custom_fields': customFields.map((e) => e.toJson()).toList(),
+        },
+      );
+      return CompanyDocumentEntity.fromJson(res.dataMap);
+    }
+
+    final fields = <String, String>{
+      'document_type': documentType,
+      if (projectId != null) 'project_id': '$projectId',
+      if (referenceInvoiceId != null)
+        'reference_invoice_id': '$referenceInvoiceId',
+      if (documentNumber != null && documentNumber.trim().isNotEmpty)
+        'document_number': documentNumber.trim(),
+      if (subject != null && subject.trim().isNotEmpty)
+        'subject': subject.trim(),
+      'issued_date': issuedDate,
+      if (dueDate != null && dueDate.trim().isNotEmpty)
+        'due_date': dueDate.trim(),
+      'recipient_name': recipientName.trim(),
+      if (recipientAddress != null && recipientAddress.trim().isNotEmpty)
+        'recipient_address': recipientAddress.trim(),
+      if (receiptAmount != null && receiptAmount > 0)
+        'receipt_amount': '$receiptAmount',
+      'discount_percent': '$discountPercent',
+      'tax_percent': '$taxPercent',
+      'tax_amount': '$taxAmount',
+      'status': status,
+      if (paymentMethod != null && paymentMethod.trim().isNotEmpty)
+        'payment_method': paymentMethod.trim(),
+      if (billingCategory != null && billingCategory.trim().isNotEmpty)
+        'billing_category': billingCategory.trim(),
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+    };
+    for (var i = 0; i < items.length; i++) {
+      final it = items[i];
+      fields['items[$i][item_type]'] = it.itemType;
+      fields['items[$i][description]'] = it.description;
+      fields['items[$i][qty]'] = '${it.isService ? 1 : it.qty}';
+      fields['items[$i][unit]'] = it.isService ? '' : it.unit;
+      fields['items[$i][unit_price]'] = '${it.unitPrice}';
+    }
+    for (var i = 0; i < customFields.length; i++) {
+      final cf = customFields[i];
+      fields['custom_fields[$i][label]'] = cf.label;
+      fields['custom_fields[$i][type]'] = cf.type;
+      fields['custom_fields[$i][options]'] = cf.options;
+      fields['custom_fields[$i][value]'] = cf.value;
+    }
+
+    final files = <ApiFile>[
+      if (signatureFilePath != null && signatureFilePath.trim().isNotEmpty)
+        ApiFile(field: 'signature_file', path: signatureFilePath.trim()),
+      if (legalisirFilePath != null && legalisirFilePath.trim().isNotEmpty)
+        ApiFile(field: 'stamp_file', path: legalisirFilePath.trim()),
+    ];
+
+    final res = await AppServices.instance.apiClient.multipart(
+      'POST',
+      endpoint,
+      fields: fields,
+      files: files,
     );
     return CompanyDocumentEntity.fromJson(res.dataMap);
   }
