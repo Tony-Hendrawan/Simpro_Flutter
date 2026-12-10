@@ -16,7 +16,13 @@ abstract interface class EquipmentsRepositoryContract {
     required String status,
     int? currentProjectId,
     String? condition,
+    double? dailyCost,
     String? notes,
     bool allowWithoutDp = false,
+  });
+
+  Future<String> updateDetails({
+    required int id,
+    required Map<String, dynamic> payload,
   });
 }
