@@ -92,6 +92,7 @@ class ApiClient {
     String path, {
     Object? body,
     List<ApiFile> files = const [],
+    void Function(int sent, int total)? onProgress,
   }) {
     final normalizedMethod = method.toUpperCase();
     if (files.isNotEmpty) {
@@ -100,6 +101,7 @@ class ApiClient {
         path,
         fields: _stringifyFields(body),
         files: files,
+        onProgress: onProgress,
       );
     }
     return _send(normalizedMethod, path, body: body);
@@ -110,13 +112,15 @@ class ApiClient {
     String path, {
     Map<String, String> fields = const {},
     List<ApiFile> files = const [],
+    void Function(int sent, int total)? onProgress,
   }) async {
     try {
       final upperMethod = method.toUpperCase();
       final needsMethodSpoof = upperMethod == 'PUT' || upperMethod == 'PATCH';
-      final request = http.MultipartRequest(
+      final request = _ProgressMultipartRequest(
         (upperMethod == 'GET' || needsMethodSpoof) ? 'POST' : upperMethod,
         AppConfig.uri(path),
+        onProgress: onProgress,
       );
       request.headers.addAll(await _headers(json: false));
       request.fields.addAll(fields);
@@ -412,4 +416,33 @@ class ApiClient {
   }
 
   void close() => _client.close();
+}
+
+class _ProgressMultipartRequest extends http.MultipartRequest {
+  _ProgressMultipartRequest(
+    super.method,
+    super.url, {
+    this.onProgress,
+  });
+
+  final void Function(int sent, int total)? onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final byteStream = super.finalize();
+    if (onProgress == null) return byteStream;
+    final total = contentLength;
+    var bytesSent = 0;
+    return http.ByteStream(
+      byteStream.transform(
+        StreamTransformer.fromHandlers(
+          handleData: (data, sink) {
+            bytesSent += data.length;
+            onProgress?.call(bytesSent, total);
+            sink.add(data);
+          },
+        ),
+      ),
+    );
+  }
 }
