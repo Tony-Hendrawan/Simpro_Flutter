@@ -1,4 +1,35 @@
+class CustomFieldEntry {
+  final String label;
+  final String type; // 'text', 'select', 'textarea'
+  final String options;
+  final String value;
+
+  const CustomFieldEntry({
+    required this.label,
+    this.type = 'text',
+    this.options = '',
+    this.value = '',
+  });
+
+  factory CustomFieldEntry.fromJson(Map<String, dynamic> json) {
+    return CustomFieldEntry(
+      label: json['label']?.toString() ?? '',
+      type: json['type']?.toString() ?? 'text',
+      options: json['options']?.toString() ?? '',
+      value: json['value']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'label': label,
+    'type': type,
+    'options': options,
+    'value': value,
+  };
+}
+
 class CompanyDocumentItemEntity {
+  final String itemType; // 'service' | 'material'
   final String description;
   final double qty;
   final String unit;
@@ -6,6 +37,7 @@ class CompanyDocumentItemEntity {
   final String? condition;
 
   const CompanyDocumentItemEntity({
+    this.itemType = 'material',
     required this.description,
     this.qty = 1,
     this.unit = 'unit',
@@ -13,22 +45,31 @@ class CompanyDocumentItemEntity {
     this.condition,
   });
 
-  double get lineTotal => qty * unitPrice;
+  bool get isService => itemType == 'service' || unit.trim().isEmpty;
+
+  double get lineTotal => (isService ? 1 : qty) * unitPrice;
 
   factory CompanyDocumentItemEntity.fromJson(Map<String, dynamic> json) {
+    final rawUnit = json['unit']?.toString() ?? '';
+    final rawType = json['item_type']?.toString();
+    final resolvedType = rawType == 'service' || rawType == 'material'
+        ? rawType!
+        : (rawUnit.trim().isEmpty ? 'service' : 'material');
     return CompanyDocumentItemEntity(
+      itemType: resolvedType,
       description: json['description'] as String? ?? '-',
       qty: (json['qty'] as num?)?.toDouble() ?? 1,
-      unit: json['unit'] as String? ?? 'unit',
+      unit: rawUnit,
       unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0,
       condition: json['condition'] as String?,
     );
   }
 
   Map<String, dynamic> toJson() => {
+    'item_type': itemType,
     'description': description,
-    'qty': qty,
-    'unit': unit,
+    'qty': isService ? 1 : qty,
+    'unit': isService ? '' : unit,
     'unit_price': unitPrice,
     if (condition != null && condition!.isNotEmpty) 'condition': condition,
   };
@@ -45,10 +86,17 @@ class CompanyDocumentEntity {
   final String recipientName;
   final String? recipientAddress;
   final double subtotal;
+  final double discountPercent;
+  final double discountAmount;
+  final double taxPercent;
   final double taxAmount;
   final double totalAmount;
+  final String? terbilang;
   final String status;
   final String statusLabel;
+  final String? paymentMethod;
+  final String? billingCategory;
+  final int? referenceInvoiceId;
   final bool isRevoked;
   final String? revokedAt;
   final String? revocationReason;
@@ -57,7 +105,10 @@ class CompanyDocumentEntity {
   final String projectName;
   final String? pdfUrl;
   final String? verificationUrl;
+  final String? signatureUrl;
+  final String? legalisirUrl;
   final List<CompanyDocumentItemEntity> items;
+  final List<CustomFieldEntry> customFields;
   final String? notes;
   final String? signerName;
   final String? signerTitle;
@@ -74,10 +125,17 @@ class CompanyDocumentEntity {
     required this.recipientName,
     this.recipientAddress,
     this.subtotal = 0,
+    this.discountPercent = 0,
+    this.discountAmount = 0,
+    this.taxPercent = 0,
     this.taxAmount = 0,
     this.totalAmount = 0,
+    this.terbilang,
     this.status = 'unpaid',
     this.statusLabel = 'Belum Lunas',
+    this.paymentMethod,
+    this.billingCategory,
+    this.referenceInvoiceId,
     this.isRevoked = false,
     this.revokedAt,
     this.revocationReason,
@@ -86,7 +144,10 @@ class CompanyDocumentEntity {
     this.projectName = '-',
     this.pdfUrl,
     this.verificationUrl,
+    this.signatureUrl,
+    this.legalisirUrl,
     this.items = const [],
+    this.customFields = const [],
     this.notes,
     this.signerName,
     this.signerTitle,
@@ -115,10 +176,17 @@ class CompanyDocumentEntity {
       recipientName: recipientName,
       recipientAddress: recipientAddress,
       subtotal: subtotal,
+      discountPercent: discountPercent,
+      discountAmount: discountAmount,
+      taxPercent: taxPercent,
       taxAmount: taxAmount,
       totalAmount: totalAmount,
+      terbilang: terbilang,
       status: status ?? this.status,
       statusLabel: statusLabel ?? this.statusLabel,
+      paymentMethod: paymentMethod,
+      billingCategory: billingCategory,
+      referenceInvoiceId: referenceInvoiceId,
       isRevoked: isRevoked ?? this.isRevoked,
       revokedAt: revokedAt,
       revocationReason: revocationReason ?? this.revocationReason,
@@ -127,7 +195,10 @@ class CompanyDocumentEntity {
       projectName: projectName,
       pdfUrl: pdfUrl,
       verificationUrl: verificationUrl,
+      signatureUrl: signatureUrl,
+      legalisirUrl: legalisirUrl,
       items: items,
+      customFields: customFields,
       notes: notes,
       signerName: signerName,
       signerTitle: signerTitle,
@@ -161,10 +232,17 @@ class CompanyDocumentEntity {
       recipientName: json['recipient_name']?.toString() ?? '-',
       recipientAddress: json['recipient_address']?.toString(),
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0,
+      discountPercent: (json['discount_percent'] as num?)?.toDouble() ?? 0,
+      discountAmount: (json['discount_amount'] as num?)?.toDouble() ?? 0,
+      taxPercent: (json['tax_percent'] as num?)?.toDouble() ?? 0,
       taxAmount: (json['tax_amount'] as num?)?.toDouble() ?? 0,
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0,
+      terbilang: json['terbilang']?.toString(),
       status: status,
       statusLabel: json['status_label']?.toString() ?? defaultStatusLabel,
+      paymentMethod: json['payment_method']?.toString(),
+      billingCategory: json['billing_category']?.toString(),
+      referenceInvoiceId: (json['reference_invoice_id'] as num?)?.toInt(),
       isRevoked: isRevoked,
       revokedAt: json['revoked_at']?.toString(),
       revocationReason: json['revocation_reason']?.toString(),
@@ -173,12 +251,20 @@ class CompanyDocumentEntity {
       projectName: project?['name']?.toString() ?? '-',
       pdfUrl: json['pdf_url']?.toString(),
       verificationUrl: json['verification_url']?.toString(),
+      signatureUrl: json['signature_url']?.toString(),
+      legalisirUrl: json['legalisir_url']?.toString(),
       items: rawItems
           .whereType<Map>()
           .map(
             (item) => CompanyDocumentItemEntity.fromJson(
               Map<String, dynamic>.from(item),
             ),
+          )
+          .toList(),
+      customFields: (json['custom_fields'] as List? ?? const [])
+          .whereType<Map>()
+          .map(
+            (cf) => CustomFieldEntry.fromJson(Map<String, dynamic>.from(cf)),
           )
           .toList(),
       notes: json['notes']?.toString(),
