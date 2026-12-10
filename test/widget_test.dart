@@ -715,6 +715,33 @@ void main() {
       final sheetFinder = find.byType(AllAccessiblePagesScreen);
       expect(sheetFinder, findsOneWidget);
       expect(
+        find.descendant(
+          of: sheetFinder,
+          matching: find.byKey(const Key('all_pages_grid_view')),
+        ),
+        findsOneWidget,
+      );
+      final gridWidget = tester.widget<GridView>(
+        find.byKey(const Key('all_pages_grid_view')),
+      );
+      final delegate =
+          gridWidget.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(delegate.crossAxisCount, anyOf(4, 5));
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
+        findsOneWidget,
+      );
+
+      // Quick search filter & empty state reset inside 4xN grid sheet
+      await tester.enterText(
+        find.byKey(const Key('all_pages_search_input')),
+        'zzzz_tidak_ada',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Halaman tidak ditemukan'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('all_pages_reset_search_button')));
+      await tester.pumpAndSettle();
+      expect(
         find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
         findsOneWidget,
       );
@@ -1393,11 +1420,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ProfileBody), findsOneWidget);
         expect(find.text('Ubah Kata Sandi'), findsOneWidget);
-        expect(find.text('Password Saat Ini'), findsNothing);
+        expect(find.text('Kata Sandi Saat Ini *'), findsNothing);
         await tester.ensureVisible(find.byKey(const Key('profile_toggle_password_form')));
         await tester.tap(find.byKey(const Key('profile_toggle_password_form')));
         await tester.pumpAndSettle();
-        expect(find.text('Password Saat Ini'), findsOneWidget);
+        expect(find.text('Kata Sandi Saat Ini *'), findsOneWidget);
       },
     );
 
@@ -3606,10 +3633,37 @@ void main() {
 
         expect(find.byKey(const Key('finance_back_button')), findsOneWidget);
         expect(find.byKey(const Key('finance_create_button')), findsOneWidget);
-        expect(find.text('Keuangan'), findsOneWidget);
+        expect(find.byKey(const Key('finance_monitor_strip')), findsOneWidget);
+        expect(find.byKey(const Key('finance_privacy_toggle')), findsOneWidget);
+        expect(find.text('Keuangan Proyek'), findsOneWidget);
         expect(find.text('Invoice & Dokumen'), findsNothing);
         expect(find.byType(TabBar), findsNothing);
-        expect(find.text('Total RAB'), findsOneWidget);
+        expect(find.text('Total Pengeluaran'), findsOneWidget);
+        expect(find.text('Statistik'), findsOneWidget);
+        expect(find.text('Rincian per Kategori'), findsOneWidget);
+        expect(find.byKey(const Key('finance_tab_0')), findsOneWidget);
+        expect(find.byKey(const Key('finance_tab_1')), findsOneWidget);
+        expect(find.byKey(const Key('finance_tab_2')), findsOneWidget);
+        expect(find.byKey(const Key('finance_tab_3')), findsOneWidget);
+
+        // Toggle privasi menyamarkan nominal
+        await tester.tap(find.byKey(const Key('finance_privacy_toggle')));
+        await tester.pumpAndSettle();
+        expect(find.text('Rp ••••••'), findsAtLeastNWidgets(1));
+
+        // Pindah ke tab Pemasukan
+        await tester.tap(find.byKey(const Key('finance_tab_1')));
+        await tester.pumpAndSettle();
+        expect(find.text('Total Pemasukan'), findsOneWidget);
+
+        // Pindah ke tab Riwayat untuk filter & detail transaksi
+        await tester.tap(find.byKey(const Key('finance_tab_3')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('finance_project_filter_button')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('finance_date_preset_month')), findsOneWidget);
         await tester.scrollUntilVisible(
           find.byKey(const Key('finance_tx_42')),
           160,
@@ -4534,6 +4588,250 @@ void main() {
         await tester.tap(find.text('Simpan Perubahan'));
         await tester.pumpAndSettle();
         expect(lastUpdatedName, 'Updated via multipart');
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'ReportsExportPage renders Pusat Laporan & Ekspor with 3-col monitor strip, presets, project bottom sheet, card preview, and recent exports tab',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/reports')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'available_report_types': ['proyek', 'keuangan', 'progres'],
+                  'available_reports': [
+                    {
+                      'type': 'proyek',
+                      'title': 'Laporan Proyek',
+                      'description': 'Rekap proyek',
+                      'filter_options': {'aktif': 'Aktif', 'selesai': 'Selesai'},
+                    },
+                    {
+                      'type': 'keuangan',
+                      'title': 'Laporan Keuangan',
+                      'description': 'Arus kas',
+                      'filter_options': {'income': 'Pemasukan'},
+                    },
+                    {
+                      'type': 'progres',
+                      'title': 'Laporan Progres',
+                      'description': 'Progres fisik',
+                      'filter_options': {'completed': 'Selesai (100%)'},
+                    },
+                  ],
+                  'projects': [
+                    {
+                      'id': 10,
+                      'project_code': 'PRJ-010',
+                      'name': 'Proyek Gedung Utama',
+                    },
+                  ],
+                  'recent_exports': [
+                    {
+                      'id': 99,
+                      'user': 'Owner',
+                      'action': 'mengekspor Laporan Proyek (pdf) untuk Semua Proyek',
+                      'target': 'Sistem Laporan',
+                      'created_at': '2026-12-10T09:00:00Z',
+                    },
+                  ],
+                  'can_export': true,
+                  'can_view_recent_exports': true,
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (req.url.path.endsWith('/reports/preview')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'report_type': req.url.queryParameters['report_type'] ?? 'proyek',
+                  'project_label': 'Semua Proyek',
+                  'period_label': 'Semua Periode',
+                  'headers': ['Kode Proyek', 'Nama Proyek', 'Lokasi'],
+                  'rows': [
+                    ['PRJ-010', 'Proyek Gedung Utama', 'Jakarta'],
+                  ],
+                  'total_count': 1,
+                  'summary': [
+                    {'label': 'Total Proyek', 'value': '1', 'tone': 'blue'},
+                  ],
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-reports'),
+          httpClient: mockHttp,
+        );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner',
+          username: 'owner',
+          role: 'owner',
+          roleLabel: 'Owner',
+          isOwner: true,
+          token: 'tok-reports',
+          permissions: ['reports.view', 'reports.export', 'reports.recent_exports'],
+        );
+
+        await tester.pumpWidget(const MaterialApp(home: ReportsExportPage()));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pusat Laporan & Ekspor'), findsOneWidget);
+        expect(find.byKey(const Key('reports_monitor_strip')), findsOneWidget);
+        expect(find.text('Jenis Laporan'), findsOneWidget);
+        expect(find.text('Total Data'), findsOneWidget);
+        expect(find.text('Riwayat Ekspor'), findsWidgets);
+        expect(find.text('Hari Ini'), findsOneWidget);
+        expect(find.text('Bulan Ini'), findsOneWidget);
+
+        // Searchable project bottom sheet
+        await tester.tap(find.byKey(const Key('reports_project_filter_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Pilih Proyek Laporan'), findsOneWidget);
+        await tester.tap(find.text('PRJ-010 — Proyek Gedung Utama').last);
+        await tester.pumpAndSettle();
+
+        // Mobile card preview + Lihat Detail sheet
+        await tester.scrollUntilVisible(
+          find.text('Lihat Detail'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Lihat Detail'));
+        await tester.pumpAndSettle();
+        expect(find.text('PRJ-010 — Proyek Gedung Utama'), findsWidgets);
+        await tester.tap(find.text('Lihat Detail'));
+        await tester.pumpAndSettle();
+        expect(find.text('Detail Baris Laporan'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Detail Baris Laporan'))).pop();
+        await tester.pumpAndSettle();
+
+        // Switch to Riwayat Ekspor tab
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('reports_tab_1')),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byKey(const Key('reports_tab_1')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('mengekspor Laporan Proyek (pdf) untuk Semua Proyek'),
+          findsOneWidget,
+        );
+
+        await _disposeTestServices(tester);
+      },
+    );
+
+    testWidgets(
+      'ProfilePage renders ProgressModernHeader, 3-col monitor strip, Edit Profil, Ubah Sandi strength, Hak Akses Saya, and Outbox queue',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final mockHttp = MockClient((req) async {
+          if (req.url.path.endsWith('/auth/profile') && req.method == 'PUT') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'id': 1,
+                  'name': 'Budi Baru',
+                  'username': 'budi',
+                  'email': 'budi@simpro.test',
+                  'role': 'pengawas',
+                  'role_label': 'Pengawas Lapangan',
+                  'permissions': ['dashboard.view', 'projects.view'],
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final services = AppServices.initForTesting(
+          db: db,
+          tokenStore: MemoryTokenStore('tok-prof'),
+          httpClient: mockHttp,
+        );
+        const testUser = AuthenticationModel(
+          id: 1,
+          name: 'Budi Lama',
+          username: 'budi',
+          email: 'budi@simpro.test',
+          role: 'pengawas',
+          roleLabel: 'Pengawas Lapangan',
+          token: 'tok-prof',
+          permissions: ['dashboard.view', 'projects.view'],
+        );
+        await services.sessionStore.saveSession(testUser);
+        services.currentUserNotifier.value = testUser;
+
+        await tester.pumpWidget(const MaterialApp(home: ProfilePage()));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('profile_back_button')), findsOneWidget);
+        expect(find.byKey(const Key('profile_monitor_strip')), findsOneWidget);
+        expect(find.text('Profil & Akun'), findsOneWidget);
+        expect(find.text('Status Akun'), findsOneWidget);
+        expect(find.text('Antrean Offline'), findsOneWidget);
+        expect(find.text('Semua Data Tersinkron'), findsOneWidget);
+
+        // Open Edit Profil sheet
+        await tester.tap(find.byKey(const Key('profile_edit_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Profil Akun'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('edit_profile_name_field')),
+          'Budi Baru',
+        );
+        await tester.tap(find.byKey(const Key('edit_profile_submit_button')));
+        await tester.pumpAndSettle();
+
+        // Open Hak Akses Saya modal
+        ScaffoldMessenger.of(
+          tester.element(find.byType(ProfileBody)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ListView).first, const Offset(0, -220));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('profile_my_permissions_row')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('profile_my_permissions_row')));
+        await tester.pumpAndSettle();
+        expect(find.text('Hak Akses Saya'), findsNWidgets(2));
+        expect(
+          find.text('Membuka halaman Beranda dan melihat ringkasan utama proyek'),
+          findsOneWidget,
+        );
+        Navigator.of(tester.element(find.text('Hak Akses Saya').last)).pop();
+        await tester.pumpAndSettle();
 
         await _disposeTestServices(tester);
       },
