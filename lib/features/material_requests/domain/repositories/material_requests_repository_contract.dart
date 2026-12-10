@@ -4,5 +4,6 @@ abstract interface class MaterialRequestsRepositoryContract {
   Future<MaterialRequestsFetchResult> getRequests({
     String status = '',
     String search = '',
+    bool approvalsMode = false,
   });
 }
