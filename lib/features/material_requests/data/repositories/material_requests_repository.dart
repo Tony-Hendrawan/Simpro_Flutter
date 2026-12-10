@@ -75,7 +75,7 @@ class MaterialRequestsRepository
           if (approvalsMode) 'mode': 'approvals',
           if (status.trim().isNotEmpty && status != 'all') 'status': status,
           if (search.trim().isNotEmpty) 'search': search.trim(),
-          'per_page': 40,
+          'per_page': 100,
         },
       );
       final items = res.dataList
@@ -145,8 +145,13 @@ class MaterialRequestsRepository
   Future<domain.MaterialRequestsFetchResult> getRequests({
     String status = '',
     String search = '',
+    bool approvalsMode = false,
   }) async {
-    final result = await fetchRequests(status: status, search: search);
+    final result = await fetchRequests(
+      status: status,
+      search: search,
+      approvalsMode: approvalsMode,
+    );
     return domain.MaterialRequestsFetchResult(
       requests: result.requests,
       stats: result.stats,
@@ -245,6 +250,7 @@ class MaterialRequestsRepository
     String filePath = '',
     ApiFile? proofFile,
     String? paymentReference,
+    void Function(int sent, int total)? onProgress,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -258,6 +264,7 @@ class MaterialRequestsRepository
           'payment_reference': paymentReference.trim(),
       },
       files: [resolved],
+      onProgress: onProgress,
     );
     return res.message;
   }
