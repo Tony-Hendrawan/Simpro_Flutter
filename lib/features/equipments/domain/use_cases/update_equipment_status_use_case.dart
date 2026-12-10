@@ -10,6 +10,7 @@ class UpdateEquipmentStatusUseCase {
     required String status,
     int? currentProjectId,
     String? condition,
+    double? dailyCost,
     String? notes,
     bool allowWithoutDp = false,
   }) {
@@ -18,6 +19,7 @@ class UpdateEquipmentStatusUseCase {
       status: status,
       currentProjectId: currentProjectId,
       condition: condition,
+      dailyCost: dailyCost,
       notes: notes,
       allowWithoutDp: allowWithoutDp,
     );
