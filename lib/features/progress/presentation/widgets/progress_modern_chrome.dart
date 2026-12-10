@@ -29,6 +29,7 @@ class ProgressRichBackdrop extends StatelessWidget {
 class ProgressModernHeader extends StatelessWidget {
   final String eyebrow;
   final String title;
+  final String? subtitle;
   final Key backButtonKey;
   final VoidCallback onBack;
   final Widget? trailing;
@@ -38,6 +39,7 @@ class ProgressModernHeader extends StatelessWidget {
     super.key,
     required this.eyebrow,
     required this.title,
+    this.subtitle,
     required this.backButtonKey,
     required this.onBack,
     this.trailing,
@@ -77,34 +79,62 @@ class ProgressModernHeader extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (eyebrow.isNotEmpty)
-                      Text(
-                        eyebrow,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    const subtitleStyle = TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.muted,
+                    );
+                    var showSubtitle = false;
+                    final sub = subtitle?.trim() ?? '';
+                    if (sub.isNotEmpty && constraints.maxWidth > 0) {
+                      final tp = TextPainter(
+                        text: TextSpan(text: sub, style: subtitleStyle),
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
-                          letterSpacing: 0.5,
+                        textDirection: Directionality.of(context),
+                      )..layout(maxWidth: constraints.maxWidth);
+                      showSubtitle = !tp.didExceedMaxLines;
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (eyebrow.isNotEmpty)
+                          Text(
+                            eyebrow,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                            letterSpacing: -0.3,
+                          ),
                         ),
-                      ),
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ],
+                        if (showSubtitle) ...[
+                          const SizedBox(height: 1),
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: subtitleStyle,
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ),
               if (trailing != null) ...[const SizedBox(width: 8), trailing!],
