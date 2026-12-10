@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
@@ -213,7 +213,6 @@ class OutboxService {
   }
 
   /// Simpan paksa ke antrean lokal (mis. saat mode offline dipilih atau draft lokal).
-  @visibleForTesting
   Future<int> enqueueOnly({
     required String kind,
     required String label,
