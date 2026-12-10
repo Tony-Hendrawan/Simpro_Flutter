@@ -148,9 +148,11 @@ class UserPermissionConfigData {
       case 'site-surveys.delete':
         return 'Menghapus laporan survei lokasi dari sistem';
       case 'settings.view':
-        return 'Membuka halaman Info Perusahaan dan pengaturan backup database';
+        return 'Membuka halaman Info Perusahaan dan pengaturan identitas aplikasi';
       case 'settings.edit':
-        return 'Mengubah nama aplikasi, logo, identitas perusahaan, dan jadwal backup database';
+        return 'Mengubah nama aplikasi, logo, dan identitas perusahaan';
+      case 'settings.backup_database':
+        return 'Mengakses halaman Backup Database serta menjalankan pencadangan ke Google Drive atau unduh SQL';
       default:
         final parts = permission.split('.');
         final mod = moduleLabel(parts.isNotEmpty ? parts.first : '');
