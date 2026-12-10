@@ -68,6 +68,25 @@ class AuthenticationRemoteDataSourceImpl
   }
 
   @override
+  Future<AuthenticationModel> updateProfile({
+    required String name,
+    String? email,
+    required String currentToken,
+  }) async {
+    final res = await apiClient.put(
+      '/auth/profile',
+      body: {
+        'name': name.trim(),
+        'email': email?.trim() ?? '',
+      },
+    );
+    return AuthenticationModel.fromJson(
+      res.raw,
+      overrideToken: currentToken,
+    );
+  }
+
+  @override
   Future<String> updatePassword({
     required String currentPassword,
     required String newPassword,
