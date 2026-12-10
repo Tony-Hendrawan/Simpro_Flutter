@@ -151,8 +151,8 @@ class _ProfileBodyState extends State<ProfileBody> {
       settingsAccess: true,
     );
     final showBackup =
-        AccessControl.isUserOwner(currentUser) ||
-        AccessControl.isUserAdminSystem(currentUser);
+        (currentUser?.isOwner ?? false) ||
+        (currentUser?.can(AppPermissions.settingsBackupDatabase) ?? false);
 
     return Column(
       children: [
