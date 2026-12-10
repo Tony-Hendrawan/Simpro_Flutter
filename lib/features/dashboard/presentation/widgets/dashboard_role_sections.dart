@@ -1381,7 +1381,8 @@ class DashboardAccessiblePagesScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allItems = collectAccessiblePages(user);
-    final homeItems = allItems.take(7).toList();
+    final showLainnya = allItems.length > 7;
+    final homeItems = showLainnya ? allItems.take(7).toList() : allItems;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
 
     if (allItems.isEmpty) {
@@ -1399,7 +1400,7 @@ class DashboardAccessiblePagesScaffold extends StatelessWidget {
       padding: EdgeInsets.zero,
       physics: const NeverScrollableScrollPhysics(),
       shrinkWrap: true,
-      itemCount: homeItems.length + 1,
+      itemCount: homeItems.length + (showLainnya ? 1 : 0),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 4,
         crossAxisSpacing: 8,
@@ -1407,11 +1408,15 @@ class DashboardAccessiblePagesScaffold extends StatelessWidget {
         mainAxisExtent: (88 * textScale).ceilToDouble(),
       ),
       itemBuilder: (context, index) {
-        if (index == homeItems.length) {
+        if (showLainnya && index == homeItems.length) {
           return _SmoothReveal(
             index: index,
             child: _SmoothPressTile(
-              onTap: () => AllAccessiblePagesScreen.push(context, user: user),
+              onTap: () => AllAccessiblePagesScreen.push(
+                context,
+                user: user,
+                summary: summary,
+              ),
               child: Padding(
                 key: const Key('dashboard_see_all_pages'),
                 padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
@@ -1470,18 +1475,20 @@ class _CenteredPageGridItem extends StatelessWidget {
   final int index;
   final bool animateEntrance;
   final int badgeCount;
+  final VoidCallback? onTap;
 
   const _CenteredPageGridItem({
     required this.item,
     required this.index,
     required this.animateEntrance,
     this.badgeCount = 0,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final tile = _SmoothPressTile(
-      onTap: () => Navigator.pushNamed(context, item.route),
+      onTap: onTap ?? () => Navigator.pushNamed(context, item.route),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
         child: Column(
@@ -1555,29 +1562,77 @@ class _CenteredPageGridItem extends StatelessWidget {
   }
 }
 
-/// Sheet Scaffold ~3/4 layar (menyisakan ~1/4 background atas dengan warna gelap)
-/// yang meluncur mulus dari bawah ketika pengguna mengetuk `Lihat semua >`.
-class AllAccessiblePagesScreen extends StatelessWidget {
+/// Sheet Scaffold ~3/4 layar yang meluncur mulus dari bawah ketika pengguna
+/// mengetuk tombol `Lainnya`, menampilkan grid kotak 4 x sekian yang konsisten dengan Beranda.
+class AllAccessiblePagesScreen extends StatefulWidget {
   final Authentication? user;
+  final DashboardSummary? summary;
 
-  const AllAccessiblePagesScreen({super.key, required this.user});
+  const AllAccessiblePagesScreen({
+    super.key,
+    required this.user,
+    this.summary,
+  });
 
   /// Membuka daftar lengkap layanan dengan transisi swap naik smooth ~3/4 layar (Android 9+ & Web)
   /// tanpa menggeser halaman Dashboard di belakangnya (menggunakan [PopupRoute]).
   static Future<void> push(
     BuildContext context, {
     required Authentication? user,
+    DashboardSummary? summary,
   }) {
     return Navigator.of(context).push(
       _StaticBackdropSheetRoute<void>(
-        builder: (_) => AllAccessiblePagesScreen(user: user),
+        builder: (_) => AllAccessiblePagesScreen(user: user, summary: summary),
       ),
     );
   }
 
   @override
+  State<AllAccessiblePagesScreen> createState() =>
+      _AllAccessiblePagesScreenState();
+}
+
+class _AllAccessiblePagesScreenState extends State<AllAccessiblePagesScreen> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  int _badgeForRoute(String route) {
+    final s = widget.summary;
+    if (s == null) return 0;
+    final op = s.operationalStats;
+    if (route == SurveyApprovalsPage.routeName) {
+      return s.fieldSurveys?.pending ?? s.pendingSurveysCount;
+    }
+    if (route == MaterialRequestsPage.approvalsRouteName ||
+        route == MaterialRequestsPage.routeName) {
+      return op.mrPending;
+    }
+    if (route == MaterialsPage.routeName) {
+      return op.warehouseLowStock;
+    }
+    return 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final allItems = collectAccessiblePages(user);
+    final allItems = collectAccessiblePages(widget.user);
+    final needle = _query.trim().toLowerCase();
+    final filtered = needle.isEmpty
+        ? allItems
+        : allItems.where((item) {
+            return item.shortLabel.toLowerCase().contains(needle) ||
+                item.label.toLowerCase().contains(needle) ||
+                item.subtitle.toLowerCase().contains(needle);
+          }).toList();
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -1589,96 +1644,212 @@ class AllAccessiblePagesScreen extends StatelessWidget {
           elevation: 16,
           clipBehavior: Clip.antiAlias,
           shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          child: Scaffold(
-            backgroundColor: Colors.white,
-            appBar: AppBar(
-              backgroundColor: Colors.white,
-              elevation: 0,
-              scrolledUnderElevation: 0,
-              surfaceTintColor: Colors.transparent,
-              automaticallyImplyLeading: false,
-              titleSpacing: 20,
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFCBD5E1),
-                        borderRadius: BorderRadius.circular(4),
+          child: Column(
+            children: [
+              // Sticky Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFCBD5E1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
                     ),
-                  ),
-                  const Text(
-                    'Semua Halaman & Layanan',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                IconButton(
-                  key: const Key('all_pages_close_button'),
-                  tooltip: 'Tutup',
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 28,
-                    color: AppColors.muted,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(width: 6),
-              ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Container(height: 1, color: const Color(0xFFE2E8F0)),
-              ),
-            ),
-            body: allItems.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Tidak ada halaman yang tersedia untuk akun ini.',
-                      style: TextStyle(fontSize: 13, color: AppColors.muted),
-                    ),
-                  )
-                : SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.only(top: 6, bottom: 28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    Row(
                       children: [
-                        for (var i = 0; i < allItems.length; i++) ...[
-                          AppModuleListRow(
-                            item: allItems[i],
-                            index: i,
-                            useShortLabel: true,
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              Navigator.pushNamed(context, allItems[i].route);
-                            },
-                          ),
-                          if (i < allItems.length - 1)
-                            const Divider(
-                              height: 1,
-                              thickness: 1,
-                              indent: 78,
-                              endIndent: 20,
-                              color: Color(0xFFE2E8F0),
+                        const Expanded(
+                          child: Text(
+                            'Semua Halaman & Layanan',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
                             ),
-                        ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFFBFDBFE),
+                            ),
+                          ),
+                          child: Text(
+                            '${filtered.length} Layanan',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          key: const Key('all_pages_close_button'),
+                          tooltip: 'Tutup',
+                          icon: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 28,
+                            color: AppColors.muted,
+                          ),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
                       ],
                     ),
-                  ),
+                    if (allItems.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: TextField(
+                          key: const Key('all_pages_search_input'),
+                          controller: _searchCtrl,
+                          onChanged: (v) => setState(() => _query = v),
+                          decoration: InputDecoration(
+                            hintText: 'Cari halaman atau layanan...',
+                            hintStyle: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: AppColors.muted,
+                            ),
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _query = '');
+                                    },
+                                  ),
+                            isDense: true,
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: AppColors.border,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: AppColors.border,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Container(height: 1, color: const Color(0xFFE2E8F0)),
+              Expanded(
+                child: allItems.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Tidak ada halaman yang tersedia untuk akun ini.',
+                          style: TextStyle(fontSize: 13, color: AppColors.muted),
+                        ),
+                      )
+                    : filtered.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.search_off_rounded,
+                                size: 36,
+                                color: AppColors.muted,
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Halaman tidak ditemukan',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton(
+                                key: const Key(
+                                  'all_pages_reset_search_button',
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _query = '');
+                                },
+                                child: const Text('Reset Pencarian'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final cols = constraints.maxWidth >= 600 ? 5 : 4;
+                          return GridView.builder(
+                            key: const Key('all_pages_grid_view'),
+                            physics: const BouncingScrollPhysics(
+                              parent: AlwaysScrollableScrollPhysics(),
+                            ),
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                            itemCount: filtered.length,
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: cols,
+                                  crossAxisSpacing: 8,
+                                  mainAxisSpacing: 10,
+                                  mainAxisExtent:
+                                      (88 * textScale).ceilToDouble(),
+                                ),
+                            itemBuilder: (context, i) {
+                              final item = filtered[i];
+                              return _CenteredPageGridItem(
+                                item: item,
+                                index: i,
+                                animateEntrance: true,
+                                badgeCount: _badgeForRoute(item.route),
+                                onTap: () {
+                                  Navigator.of(context).pop();
+                                  Navigator.pushNamed(context, item.route);
+                                },
+                              );
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
         ),
       ),
