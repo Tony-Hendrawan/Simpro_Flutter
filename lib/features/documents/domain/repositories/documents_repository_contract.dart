@@ -18,5 +18,21 @@ abstract interface class DocumentsRepositoryContract {
     String? path,
     Uint8List? bytes,
     String? filename,
+    void Function(int sent, int total)? onProgress,
   });
+
+  Future<void> updateDocument(
+    int id, {
+    required Map<String, dynamic> fields,
+    String? path,
+    Uint8List? bytes,
+    String? filename,
+    void Function(int sent, int total)? onProgress,
+  }) => uploadDocument(
+    fields: fields,
+    path: path,
+    bytes: bytes,
+    filename: filename,
+    onProgress: onProgress,
+  );
 }
