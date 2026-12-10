@@ -23,13 +23,32 @@ class GetFinanceDashboardUseCase {
   Future<FinanceDashboardResult> call({
     required String type,
     required String search,
+    int? projectId,
+    String periodMode = 'monthly',
+    int? month,
+    int? year,
+    String? dateFrom,
+    String? dateTo,
+    String? category,
+    bool includeVoided = true,
   }) async {
     FinanceDashboardEntity? finance;
     List<Map<String, dynamic>>? invoices;
     String? financeError;
     String? invoicesError;
     try {
-      finance = await _repository.fetchFinance(type: type, search: search);
+      finance = await _repository.fetchFinance(
+        type: type,
+        search: search,
+        projectId: projectId,
+        periodMode: periodMode,
+        month: month,
+        year: year,
+        dateFrom: dateFrom,
+        dateTo: dateTo,
+        category: category,
+        includeVoided: includeVoided,
+      );
     } catch (error) {
       financeError = error.toString();
     }
