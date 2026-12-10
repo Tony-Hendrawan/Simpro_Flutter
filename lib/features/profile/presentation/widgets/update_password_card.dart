@@ -4,7 +4,6 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../authentication/domain/use_cases/update_password_use_case.dart';
 
-/// Membuka form Ubah Kata Sandi di dalam modal bottom sheet putih yang bersih.
 Future<void> showUpdatePasswordSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -35,7 +34,9 @@ class _UpdatePasswordSheetContentState
   final _newCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
   bool _saving = false;
-  bool _showPasswords = false;
+  bool _showCurrent = false;
+  bool _showNew = false;
+  bool _showConfirm = false;
 
   @override
   void dispose() {
@@ -43,6 +44,41 @@ class _UpdatePasswordSheetContentState
     _newCtrl.dispose();
     _confirmCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _requiredLabel(String text) {
+    return Text.rich(
+      TextSpan(
+        text: '$text ',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        children: const [
+          TextSpan(
+            text: '*',
+            style: TextStyle(
+              color: Color(0xFFDC2626),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  (String label, Color color, double progress) _strengthFor(String pwd) {
+    if (pwd.isEmpty) return ('', AppColors.muted, 0);
+    final hasUpper = RegExp(r'[A-Z]').hasMatch(pwd);
+    final hasDigit = RegExp(r'[0-9]').hasMatch(pwd);
+    if (pwd.length >= 10 && hasUpper && hasDigit) {
+      return ('Kuat', const Color(0xFF047857), 1.0);
+    }
+    if (pwd.length >= 8) {
+      return ('Sedang', const Color(0xFFD97706), 0.65);
+    }
+    return ('Lemah', const Color(0xFFDC2626), 0.3);
   }
 
   Future<void> _submit() async {
@@ -90,6 +126,8 @@ class _UpdatePasswordSheetContentState
 
   @override
   Widget build(BuildContext context) {
+    final strength = _strengthFor(_newCtrl.text);
+
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -98,145 +136,158 @@ class _UpdatePasswordSheetContentState
           key: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Center(
                 child: Container(
-                  width: 36,
+                  width: 38,
                   height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(4),
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(99),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Ubah Kata Sandi',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        setState(() => _showPasswords = !_showPasswords),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.muted,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: Icon(
-                      _showPasswords
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      size: 16,
-                    ),
-                    label: Text(
-                      _showPasswords ? 'Sembunyikan' : 'Tampilkan',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
+              const Text(
+                'Ubah Kata Sandi',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 4),
+              const Text(
+                'Gunakan minimal 8 karakter agar keamanan akun tetap terjaga.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              _requiredLabel('Kata Sandi Saat Ini'),
+              const SizedBox(height: 5),
               TextFormField(
                 controller: _currentCtrl,
-                obscureText: !_showPasswords,
-                style: const TextStyle(fontSize: 13.5),
-                decoration: _deco('Password Saat Ini'),
-                validator: (v) =>
-                    (v == null || v.isEmpty) ? 'Wajib diisi' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _newCtrl,
-                obscureText: !_showPasswords,
-                style: const TextStyle(fontSize: 13.5),
-                decoration: _deco('Password Baru (min. 8 karakter)'),
-                validator: (v) {
-                  if (v == null || v.length < 8) {
-                    return 'Minimal 8 karakter';
-                  }
-                  if (v == _currentCtrl.text) {
-                    return 'Harus berbeda dari password saat ini';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _confirmCtrl,
-                obscureText: !_showPasswords,
-                style: const TextStyle(fontSize: 13.5),
-                decoration: _deco('Konfirmasi Password Baru'),
-                validator: (v) => v != _newCtrl.text
-                    ? 'Konfirmasi password tidak cocok'
+                obscureText: !_showCurrent,
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _showCurrent
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _showCurrent = !_showCurrent),
+                  ),
+                ),
+                validator: (v) => (v == null || v.isEmpty)
+                    ? 'Kata sandi saat ini wajib diisi'
                     : null,
               ),
-              const SizedBox(height: 18),
-              ElevatedButton(
-                onPressed: _saving ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1D4ED8),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              const SizedBox(height: 10),
+              _requiredLabel('Kata Sandi Baru'),
+              const SizedBox(height: 5),
+              TextFormField(
+                controller: _newCtrl,
+                obscureText: !_showNew,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  elevation: 0,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _showNew
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () => setState(() => _showNew = !_showNew),
+                  ),
                 ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text(
-                        'Perbarui Password',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
+                validator: (v) => (v == null || v.length < 8)
+                    ? 'Kata sandi baru minimal 8 karakter'
+                    : null,
+              ),
+              if (_newCtrl.text.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: strength.$3,
+                          minHeight: 5,
+                          backgroundColor: const Color(0xFFE2E8F0),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            strength.$2,
+                          ),
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      strength.$1,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: strength.$2,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              _requiredLabel('Konfirmasi Kata Sandi Baru'),
+              const SizedBox(height: 5),
+              TextFormField(
+                controller: _confirmCtrl,
+                obscureText: !_showConfirm,
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _showConfirm
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _showConfirm = !_showConfirm),
+                  ),
+                ),
+                validator: (v) => (v != _newCtrl.text)
+                    ? 'Konfirmasi kata sandi tidak cocok'
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1D4ED8),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    _saving ? 'Memperbarui...' : 'Perbarui Kata Sandi',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  InputDecoration _deco(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.subtle),
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
       ),
     );
   }
