@@ -7,10 +7,14 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/platform/platform_io.dart';
 import '../../../../core/ui/app_components.dart';
-import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/reports_repository.dart';
 import '../../domain/entities/report_export_result.dart';
+import '../../domain/entities/report_preview_entity.dart';
+import '../../domain/entities/report_project_entity.dart';
+import '../../domain/entities/reports_metadata_entity.dart';
+import '../../domain/repositories/reports_repository_contract.dart';
 import '../../domain/use_cases/export_report_use_case.dart';
 import '../../domain/use_cases/get_reports_metadata_use_case.dart';
 import '../blocs/reports_export_bloc.dart';
@@ -18,7 +22,9 @@ import '../blocs/reports_export_event.dart';
 import '../blocs/reports_export_state.dart';
 
 class ReportsExportPage extends StatefulWidget {
-  const ReportsExportPage({super.key});
+  final ReportsRepositoryContract? repository;
+
+  const ReportsExportPage({super.key, this.repository});
 
   static const String routeName = '/reports-export';
 
@@ -30,39 +36,326 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
   String _selectedType = 'proyek';
   String _selectedProject = 'all';
   String _selectedFormat = 'pdf';
+  String _selectedStatus = '';
+  String _datePreset = 'all';
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
+  bool _includeSummary = true;
+  bool _includeNotes = true;
+  bool _includeDetails = true;
+  int _tabIndex = 0;
 
+  final _searchCtrl = TextEditingController();
+  Timer? _debounce;
   late final ReportsExportBloc _bloc;
 
   static const _typeLabels = {
-    'proyek': 'Laporan Proyek',
-    'keuangan': 'Laporan Keuangan',
-    'material': 'Laporan Pengadaan Material',
-    'progres': 'Laporan Progres Lapangan',
+    'proyek': 'Proyek',
+    'keuangan': 'Keuangan',
+    'material': 'Material',
+    'progres': 'Progres',
+  };
+
+  static const _typeIcons = {
+    'proyek': Icons.apartment_rounded,
+    'keuangan': Icons.account_balance_wallet_rounded,
+    'material': Icons.inventory_2_rounded,
+    'progres': Icons.trending_up_rounded,
+  };
+
+  static const Map<String, Map<String, String>> _fallbackFilterOptions = {
+    'proyek': {
+      'aktif': 'Aktif',
+      'perencanaan': 'Perencanaan',
+      'tertunda': 'Tertunda',
+      'selesai': 'Selesai',
+      'dibatalkan': 'Dibatalkan',
+    },
+    'keuangan': {
+      'income': 'Pemasukan',
+      'expense': 'Pengeluaran',
+    },
+    'material': {
+      'pending': 'Menunggu ACC',
+      'approved': 'Disetujui',
+      'delivered': 'Diterima / Terkirim',
+      'rejected': 'Ditolak',
+    },
+    'progres': {
+      'completed': 'Selesai (100%)',
+      'ongoing': 'Sedang Berjalan',
+    },
   };
 
   @override
   void initState() {
     super.initState();
-    final repository = ReportsRepository();
+    final repo = widget.repository ?? ReportsRepository();
     _bloc = ReportsExportBloc(
-      getMetadataUseCase: GetReportsMetadataUseCase(repository),
-      exportReportUseCase: ExportReportUseCase(repository),
+      getMetadataUseCase: GetReportsMetadataUseCase(repo),
+      exportReportUseCase: ExportReportUseCase(repo),
+      repository: repo,
     )..add(const ReportsMetadataLoadRequested());
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
     unawaited(_bloc.close());
     super.dispose();
+  }
+
+  String? _toApiDate(DateTime? d) {
+    if (d == null) return null;
+    final y = d.year.toString().padLeft(4, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$y-$m-$day';
+  }
+
+  String _toDisplayDate(DateTime? d) {
+    if (d == null) return 'Pilih Tanggal';
+    final day = d.day.toString().padLeft(2, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final y = d.year.toString().padLeft(4, '0');
+    return '$day/$m/$y';
   }
 
   void _loadMeta() {
     _bloc.add(const ReportsMetadataLoadRequested());
   }
 
+  void _loadPreview({bool debounced = false}) {
+    _debounce?.cancel();
+    void dispatch() {
+      _bloc.add(
+        ReportPreviewLoadRequested(
+          reportType: _selectedType,
+          projectId: _selectedProject,
+          dateFrom: _toApiDate(_dateFrom),
+          dateTo: _toApiDate(_dateTo),
+          statusFilter: _selectedStatus.isEmpty ? null : _selectedStatus,
+          search: _searchCtrl.text.trim().isEmpty
+              ? null
+              : _searchCtrl.text.trim(),
+          includeSummary: _includeSummary,
+          includeNotes: _includeNotes,
+          includeDetails: _includeDetails,
+        ),
+      );
+    }
+
+    if (debounced) {
+      _debounce = Timer(const Duration(milliseconds: 300), dispatch);
+    } else {
+      dispatch();
+    }
+  }
+
+  void _applyDatePreset(String preset) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    setState(() {
+      _datePreset = preset;
+      switch (preset) {
+        case 'today':
+          _dateFrom = today;
+          _dateTo = today;
+          break;
+        case '7d':
+          _dateFrom = today.subtract(const Duration(days: 6));
+          _dateTo = today;
+          break;
+        case 'month':
+          _dateFrom = DateTime(now.year, now.month, 1);
+          _dateTo = today;
+          break;
+        case 'year':
+          _dateFrom = DateTime(now.year, 1, 1);
+          _dateTo = today;
+          break;
+        default:
+          _dateFrom = null;
+          _dateTo = null;
+      }
+    });
+    _loadPreview();
+  }
+
+  Future<void> _pickDate({required bool isStart}) async {
+    final initial = isStart
+        ? (_dateFrom ?? DateTime.now())
+        : (_dateTo ?? _dateFrom ?? DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+      helpText: isStart ? 'Pilih Tanggal Mulai' : 'Pilih Tanggal Selesai',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _datePreset = 'custom';
+      if (isStart) {
+        _dateFrom = picked;
+        if (_dateTo != null && _dateTo!.isBefore(picked)) {
+          _dateTo = picked;
+        }
+      } else {
+        _dateTo = picked;
+        if (_dateFrom != null && picked.isBefore(_dateFrom!)) {
+          _dateFrom = picked;
+        }
+      }
+    });
+    _loadPreview();
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _selectedProject = 'all';
+      _selectedStatus = '';
+      _datePreset = 'all';
+      _dateFrom = null;
+      _dateTo = null;
+      _includeSummary = true;
+      _includeNotes = true;
+      _includeDetails = true;
+      _searchCtrl.clear();
+    });
+    _loadPreview();
+  }
+
+  Future<void> _openProjectPickerSheet(List<ReportProjectEntity> projects) async {
+    final searchCtrl = TextEditingController();
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final filtered = projects.where((p) {
+            if (q.isEmpty) return true;
+            return p.name.toLowerCase().contains(q) ||
+                (p.projectCode ?? '').toLowerCase().contains(q);
+          }).toList();
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 14,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Pilih Proyek Laporan',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: searchCtrl,
+                  onChanged: (_) => setSheetState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Cari kode atau nama proyek...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.45,
+                  ),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(
+                          Icons.all_inclusive_rounded,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                        title: const Text(
+                          'Semua Proyek',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        trailing: _selectedProject == 'all'
+                            ? const Icon(
+                                Icons.check_circle,
+                                color: Color(0xFF1D4ED8),
+                                size: 18,
+                              )
+                            : null,
+                        onTap: () => Navigator.pop(ctx, 'all'),
+                      ),
+                      const Divider(height: 1),
+                      ...filtered.map(
+                        (p) => ListTile(
+                          dense: true,
+                          title: Text(
+                            p.projectCode != null && p.projectCode!.isNotEmpty
+                                ? '${p.projectCode} — ${p.name}'
+                                : p.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          trailing: _selectedProject == p.id
+                              ? const Icon(
+                                  Icons.check_circle,
+                                  color: Color(0xFF1D4ED8),
+                                  size: 18,
+                                )
+                              : null,
+                          onTap: () => Navigator.pop(ctx, p.id),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+    if (picked != null && picked != _selectedProject && mounted) {
+      setState(() => _selectedProject = picked);
+      _loadPreview();
+    }
+  }
+
   void _export() {
-    if (!AppServices.isInitialized) return;
-    if (!AccessControl.canPermission(AppPermissions.reportsExport)) {
+    if (widget.repository == null && !AppServices.isInitialized) return;
+    if (widget.repository == null &&
+        !AccessControl.canPermission(AppPermissions.reportsExport)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Akun Anda tidak memiliki izin ekspor laporan.'),
@@ -76,6 +369,15 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         reportType: _selectedType,
         projectId: _selectedProject,
         format: _selectedFormat,
+        dateFrom: _toApiDate(_dateFrom),
+        dateTo: _toApiDate(_dateTo),
+        statusFilter: _selectedStatus.isEmpty ? null : _selectedStatus,
+        search: _searchCtrl.text.trim().isEmpty
+            ? null
+            : _searchCtrl.text.trim(),
+        includeSummary: _includeSummary,
+        includeNotes: _includeNotes,
+        includeDetails: _includeDetails,
       ),
     );
   }
@@ -91,7 +393,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         await PdfPreviewPage.openBytes(
           context,
           bytes: result.bytes!,
-          title: 'Laporan ${result.reportType}',
+          title: 'Laporan ${_typeLabels[result.reportType] ?? result.reportType}',
           savedLocationHint: savedLocation,
         );
         return;
@@ -113,37 +415,135 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     }
   }
 
+  void _openRowDetailSheet(List<String> headers, List<dynamic> row) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const Text(
+                'Detail Baris Laporan',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              ...List.generate(headers.length, (i) {
+                final val = i < row.length ? '${row[i] ?? '-'}' : '-';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          headers[i],
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          val,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.ink,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _requiredLabel(String text) {
+    return Text.rich(
+      TextSpan(
+        text: '$text ',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+        children: const [
+          TextSpan(
+            text: '*',
+            style: TextStyle(
+              color: Color(0xFFDC2626),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Map<String, String> _statusOptionsFor(
+    String type,
+    ReportsMetadataEntity? meta,
+  ) {
+    final fromMeta = meta?.availableReports
+        .where((r) => r.type == type)
+        .firstOrNull;
+    if (fromMeta != null && fromMeta.filterOptions.isNotEmpty) {
+      return fromMeta.filterOptions;
+    }
+    return _fallbackFilterOptions[type] ?? const {};
+  }
+
   @override
   Widget build(BuildContext context) {
-    final canExport = AccessControl.canPermission(AppPermissions.reportsExport);
+    final canExport =
+        widget.repository != null ||
+        AccessControl.canPermission(AppPermissions.reportsExport);
+
     return BlocConsumer<ReportsExportBloc, ReportsExportState>(
       bloc: _bloc,
-      listenWhen: (previous, current) =>
-          previous.metadata != current.metadata ||
-          previous.exportResult != current.exportResult ||
-          previous.feedbackId != current.feedbackId,
       listener: (context, state) {
-        final metadata = state.metadata;
-        if (metadata != null) {
+        final types = state.metadata?.availableTypes ?? const <String>[];
+        if (types.isNotEmpty && !types.contains(_selectedType)) {
           setState(() {
-            if (metadata.availableTypes.isNotEmpty &&
-                !metadata.availableTypes.contains(_selectedType)) {
-              _selectedType = metadata.availableTypes.first;
-            }
-            final projectIds = [
-              'all',
-              ...metadata.projects.map((project) => project.id),
-            ];
-            _selectedProject = safeDropdownValue<String>(
-              _selectedProject,
-              projectIds,
-              fallback: 'all',
-            )!;
+            _selectedType = types.first;
+            _selectedStatus = '';
           });
         }
-        final result = state.exportResult;
-        if (result?.bytes != null) unawaited(_saveExportFile(result!));
-        if (state.feedback != null) {
+        if (state.metadata != null &&
+            state.preview == null &&
+            !state.loadingPreview &&
+            state.previewError == null) {
+          _loadPreview();
+        }
+        if (state.feedback != null && state.feedback!.isNotEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(state.feedback!),
@@ -153,308 +553,1028 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
             ),
           );
         }
+        final result = state.exportResult;
+        if (result != null && result.bytes != null) {
+          unawaited(_saveExportFile(result));
+        }
       },
       builder: (context, state) {
-        final availableTypes = state.metadata?.availableTypes.isNotEmpty == true
-            ? state.metadata!.availableTypes
-            : const ['proyek', 'keuangan', 'material', 'progres'];
-        final projects = state.metadata?.projects ?? const [];
-        final projectValues = ['all', ...projects.map((project) => project.id)];
-        final safeProject = safeDropdownValue<String>(
-          _selectedProject,
-          projectValues,
-          fallback: 'all',
-        );
-        final safeFormat = safeDropdownValue<String>(_selectedFormat, const [
-          'json',
-          'pdf',
-          'excel',
-        ], fallback: 'pdf');
-        final jsonPreview = state.exportResult?.preview;
+        final meta = state.metadata;
+        final types = meta?.availableTypes ?? const <String>[];
+        final projects = meta?.projects ?? const <ReportProjectEntity>[];
+        final recentExports =
+            meta?.recentExports ?? const <RecentReportExportEntity>[];
+        final showHistoryTab =
+            (meta?.canViewRecentExports ?? false) || recentExports.isNotEmpty;
+
+        final selectedProjectLabel = _selectedProject == 'all'
+            ? 'Semua Proyek'
+            : projects
+                  .where((p) => p.id == _selectedProject)
+                  .map(
+                    (p) => p.projectCode != null && p.projectCode!.isNotEmpty
+                        ? '${p.projectCode} — ${p.name}'
+                        : p.name,
+                  )
+                  .firstOrNull ??
+              'Semua Proyek';
 
         return Scaffold(
           backgroundColor: AppColors.background,
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                ProgressModernHeader(
-                  eyebrow: '',
-                  title: 'Generate Laporan',
-                  backButtonKey: const Key('reports_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
+          body: Column(
+            children: [
+              ProgressModernHeader(
+                eyebrow: 'LAPORAN & EKSPOR',
+                title: 'Pusat Laporan & Ekspor',
+                subtitle: 'Filter dinamis, pratinjau data & unduh PDF/Excel',
+                backButtonKey: const Key('reports_back_button'),
+                onBack: () => Navigator.of(context).pop(),
+                trailing: IconButton(
+                  onPressed: _loadMeta,
+                  icon: const Icon(Icons.refresh_rounded, color: AppColors.ink),
+                  tooltip: 'Muat Ulang',
                 ),
-                const OfflineSyncBanner(),
-                Expanded(
-                  child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    if (state.loadingMetadata)
-                      const LinearProgressIndicator(minHeight: 2),
-                    if (state.metadataError != null) ...[
-                      AppErrorCard(
-                        message: state.metadataError!,
-                        onRetry: _loadMeta,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (!canExport)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.warningSoft,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFFDE68A)),
-                        ),
-                        child: const Text(
-                          'Anda tidak memiliki izin ekspor laporan.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF92400E),
+              ),
+              Expanded(
+                child: state.loadingMetadata && meta == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : state.metadataError != null && meta == null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                size: 36,
+                                color: AppColors.danger,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                state.metadataError!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              ElevatedButton(
+                                onPressed: _loadMeta,
+                                child: const Text('Coba Lagi'),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                         children: [
-                          const Text(
-                            'Jenis Laporan',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.ink,
-                            ),
+                          _buildMonitorStrip(
+                            types.length,
+                            state.preview?.totalCount ?? 0,
+                            recentExports.length,
                           ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: availableTypes.map((type) {
-                              return ChoiceChip(
-                                label: Text(
-                                  _typeLabels[type] ?? type,
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                                selected: _selectedType == type,
-                                onSelected: (_) =>
-                                    setState(() => _selectedType = type),
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 14),
-                          DropdownButtonFormField<String>(
-                            initialValue: safeProject,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: 'Cakupan Proyek',
-                              filled: true,
-                              fillColor: AppColors.background,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            items: [
-                              const DropdownMenuItem(
-                                value: 'all',
-                                child: Text(
-                                  'Semua Proyek',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                          const SizedBox(height: 12),
+                          if (state.isOffline) ...[
+                            Container(
+                              padding: const EdgeInsets.all(11),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFFDE68A),
                                 ),
                               ),
-                              ...projects.map(
-                                (project) => DropdownMenuItem(
-                                  value: project.id,
-                                  child: Text(
-                                    '${project.projectCode} — ${project.name}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.wifi_off_rounded,
+                                    size: 18,
+                                    color: Color(0xFFD97706),
                                   ),
-                                ),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _selectedProject = v);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          DropdownButtonFormField<String>(
-                            initialValue: safeFormat,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: 'Format Keluaran',
-                              filled: true,
-                              fillColor: AppColors.background,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'json',
-                                child: Text(
-                                  'Pratinjau Langsung di Aplikasi',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: 'pdf',
-                                child: Text(
-                                  'Dokumen PDF (.pdf)',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: 'excel',
-                                child: Text(
-                                  'Spreadsheet Excel/CSV (.csv)',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _selectedFormat = v);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton.icon(
-                              onPressed: (!canExport || state.exporting)
-                                  ? null
-                                  : _export,
-                              icon: state.exporting
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Mode Offline — menampilkan pratinjau cache lokal. Ekspor PDF/Excel server dinonaktifkan sementara.',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF92400E),
                                       ),
-                                    )
-                                  : const Icon(Icons.file_download_outlined),
-                              label: Text(
-                                _selectedFormat == 'json'
-                                    ? 'Tampilkan Laporan'
-                                    : 'Generate & Simpan File',
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 13,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (state.exportResult?.bytes != null &&
-                              state.exportResult?.format == 'pdf') ...[
-                            const SizedBox(height: 10),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: ViewDocumentButton(
-                                onPressed: () => PdfPreviewPage.openBytes(
-                                  context,
-                                  bytes: state.exportResult!.bytes!,
-                                  title: 'Laporan ${state.exportResult!.reportType}',
-                                ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
+                          if (showHistoryTab) ...[
+                            _buildSegmentedTabs(),
+                            const SizedBox(height: 12),
+                          ],
+                          if (_tabIndex == 1 && showHistoryTab)
+                            _buildRecentExportsSection(recentExports)
+                          else ...[
+                            _buildFilterCard(
+                              types: types,
+                              projects: projects,
+                              selectedProjectLabel: selectedProjectLabel,
+                              statusOptions: _statusOptionsFor(
+                                _selectedType,
+                                meta,
+                              ),
+                              canExport: canExport,
+                              state: state,
+                            ),
+                            const SizedBox(height: 12),
+                            _buildPreviewSection(state),
+                          ],
                         ],
                       ),
-                    ),
-                    if (jsonPreview != null) ...[
-                      const SizedBox(height: 14),
-                      _buildPreviewCard(jsonPreview),
-                    ],
-                  ],
-                ),
               ),
             ],
           ),
-        ),
         );
       },
     );
   }
 
-  Widget _buildPreviewCard(Map<String, dynamic> data) {
-    final headers = (data['headers'] as List? ?? const [])
-        .map((e) => '$e')
-        .toList();
-    final rows = (data['rows'] as List? ?? const []).whereType<List>().toList();
+  Widget _buildMonitorStrip(int typesCount, int totalRows, int historyCount) {
+    Widget cell(String label, String value, Color color) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('reports_monitor_strip'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          cell('Jenis Laporan', '$typesCount', const Color(0xFF1D4ED8)),
+          const SizedBox(width: 8),
+          cell('Total Data', '$totalRows', const Color(0xFF047857)),
+          const SizedBox(width: 8),
+          cell('Riwayat Ekspor', '$historyCount', const Color(0xFFD97706)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegmentedTabs() {
+    Widget tabBtn(int idx, String label) {
+      final selected = _tabIndex == idx;
+      return Expanded(
+        child: Material(
+          color: selected ? const Color(0xFF1D4ED8) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            key: Key('reports_tab_$idx'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _tabIndex = idx),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : AppColors.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          tabBtn(0, 'Buat & Pratinjau'),
+          tabBtn(1, 'Riwayat Ekspor'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterCard({
+    required List<String> types,
+    required List<ReportProjectEntity> projects,
+    required String selectedProjectLabel,
+    required Map<String, String> statusOptions,
+    required bool canExport,
+    required ReportsExportState state,
+  }) {
+    final presets = const [
+      ('today', 'Hari Ini'),
+      ('7d', '7 Hari Terakhir'),
+      ('month', 'Bulan Ini'),
+      ('year', 'Tahun Ini'),
+      ('all', 'Semua Periode'),
+    ];
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${_typeLabels[data['report_type']] ?? 'Laporan'} (${data['total_count'] ?? rows.length} baris)',
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.bold,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _requiredLabel('Jenis Laporan'),
+              TextButton.icon(
+                key: const Key('reports_reset_filter_button'),
+                onPressed: _resetFilters,
+                icon: const Icon(Icons.restart_alt_rounded, size: 15),
+                label: const Text(
+                  'Reset Filter',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: types.map((t) {
+                final selected = t == _selectedType;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    key: Key('report_type_chip_$t'),
+                    avatar: Icon(
+                      _typeIcons[t] ?? Icons.description_outlined,
+                      size: 16,
+                      color: selected ? Colors.white : const Color(0xFF1D4ED8),
+                    ),
+                    label: Text(_typeLabels[t] ?? t),
+                    selected: selected,
+                    selectedColor: const Color(0xFF1D4ED8),
+                    backgroundColor: const Color(0xFFF8FAFC),
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.white : AppColors.ink,
+                    ),
+                    side: BorderSide(
+                      color: selected
+                          ? const Color(0xFF1D4ED8)
+                          : AppColors.border,
+                    ),
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedType = t;
+                        _selectedStatus = '';
+                      });
+                      _loadPreview();
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Proyek',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              if (_selectedProject != 'all')
+                GestureDetector(
+                  onTap: () {
+                    setState(() => _selectedProject = 'all');
+                    _loadPreview();
+                  },
+                  child: const Text(
+                    'Semua Proyek',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1D4ED8),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          InkWell(
+            key: const Key('reports_project_filter_button'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openProjectPickerSheet(projects),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.folder_outlined,
+                    size: 18,
+                    color: Color(0xFF1D4ED8),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      selectedProjectLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Periode Tanggal',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
               color: AppColors.ink,
             ),
           ),
-          const SizedBox(height: 10),
-          if (rows.isEmpty)
-            const Text('Tidak ada data untuk filter ini.')
-          else
-            ...rows
-                .take(20)
-                .map(
-                  (row) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: presets.map((p) {
+                final active = _datePreset == p.$1;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    key: Key('report_date_preset_${p.$1}'),
+                    label: Text(
+                      p.$2,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: active ? const Color(0xFF1D4ED8) : AppColors.ink,
+                      ),
+                    ),
+                    backgroundColor: active
+                        ? const Color(0xFFEFF6FF)
+                        : const Color(0xFFF8FAFC),
+                    side: BorderSide(
+                      color: active
+                          ? const Color(0xFF93C5FD)
+                          : AppColors.border,
+                    ),
+                    onPressed: () => _applyDatePreset(p.$1),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _pickDate(isStart: true),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(
                       children: [
-                        for (
-                          var i = 0;
-                          i < row.length && i < headers.length;
-                          i++
-                        )
-                          Text(
-                            '${headers[i]}: ${row[i]}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: i == 0
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: AppColors.ink,
-                            ),
+                        const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 14,
+                          color: AppColors.muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _dateFrom == null
+                                ? 'Dari (DD/MM/YYYY)'
+                                : _toDisplayDate(_dateFrom),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5),
                           ),
-                        const Divider(height: 12),
+                        ),
                       ],
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _pickDate(isStart: false),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 14,
+                          color: AppColors.muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _dateTo == null
+                                ? 'Sampai (DD/MM/YYYY)'
+                                : _toDisplayDate(_dateTo),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (statusOptions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Filter Status',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 5),
+            DropdownButtonFormField<String>(
+              key: Key('report_status_dropdown_$_selectedType'),
+              initialValue: statusOptions.containsKey(_selectedStatus)
+                  ? _selectedStatus
+                  : '',
+              isExpanded: true,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+              ),
+              items: [
+                const DropdownMenuItem<String>(value: '', child: Text('Semua')),
+                ...statusOptions.entries.map(
+                  (e) => DropdownMenuItem<String>(
+                    value: e.key,
+                    child: Text(e.value),
+                  ),
+                ),
+              ],
+              onChanged: (v) {
+                setState(() => _selectedStatus = v ?? '');
+                _loadPreview();
+              },
+            ),
+          ],
+          const SizedBox(height: 10),
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (_) => _loadPreview(debounced: true),
+            decoration: InputDecoration(
+              hintText: 'Cari kata kunci (nama, catatan, petugas)...',
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              isDense: true,
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Opsi Bagian Laporan',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                label: const Text('Ringkasan Eksekutif'),
+                selected: _includeSummary,
+                selectedColor: const Color(0xFFEFF6FF),
+                onSelected: (v) {
+                  setState(() => _includeSummary = v);
+                  _loadPreview();
+                },
+              ),
+              FilterChip(
+                label: const Text('Catatan / Keterangan'),
+                selected: _includeNotes,
+                selectedColor: const Color(0xFFEFF6FF),
+                onSelected: (v) {
+                  setState(() => _includeNotes = v);
+                  _loadPreview();
+                },
+              ),
+              FilterChip(
+                label: const Text('Detail Item'),
+                selected: _includeDetails,
+                selectedColor: const Color(0xFFEFF6FF),
+                onSelected: (v) {
+                  setState(() => _includeDetails = v);
+                  _loadPreview();
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _requiredLabel('Format Ekspor'),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: _formatOptionCard(
+                  format: 'pdf',
+                  label: 'Dokumen PDF',
+                  icon: Icons.picture_as_pdf_rounded,
+                  color: const Color(0xFFDC2626),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _formatOptionCard(
+                  format: 'excel',
+                  label: 'Excel (CSV)',
+                  icon: Icons.table_view_rounded,
+                  color: const Color(0xFF047857),
+                ),
+              ),
+            ],
+          ),
+          if (state.exporting) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          state.exportStage.isNotEmpty
+                              ? state.exportStage
+                              : 'Memproses laporan...',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1E3A8A),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${state.exportProgress}%',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(
+                      begin: 0,
+                      end: state.exportProgress / 100.0,
+                    ),
+                    duration: const Duration(milliseconds: 180),
+                    builder: (_, value, _) => ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: value,
+                        minHeight: 8,
+                        backgroundColor: const Color(0xFFDBEAFE),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          state.exportProgress >= 100
+                              ? AppColors.success
+                              : const Color(0xFF1D4ED8),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (canExport) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                key: const Key('reports_export_submit_button'),
+                onPressed: (state.exporting || state.isOffline)
+                    ? null
+                    : _export,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1D4ED8),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 13.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text(
+                  state.exporting
+                      ? 'Mengekspor (${state.exportProgress}%)...'
+                      : (_selectedFormat == 'excel'
+                            ? 'Generate & Unduh Excel (CSV)'
+                            : 'Generate & Unduh PDF'),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _formatOptionCard({
+    required String format,
+    required String label,
+    required IconData icon,
+    required Color color,
+  }) {
+    final selected = _selectedFormat == format;
+    return InkWell(
+      key: Key('report_format_card_$format'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => setState(() => _selectedFormat = format),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: selected
+              ? color.withValues(alpha: 0.08)
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? color : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: selected ? color : AppColors.muted),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected ? color : AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPreviewSection(ReportsExportState state) {
+    final preview = state.preview;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Pratinjau Data Laporan',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('reports_refresh_preview_button'),
+                onPressed: state.loadingPreview ? null : () => _loadPreview(),
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: const Text(
+                  'Perbarui Pratinjau',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          if (state.loadingPreview)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (state.previewError != null && preview == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                state.previewError!,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+              ),
+            )
+          else if (preview != null) ...[
+            Text(
+              '${preview.projectLabel} • ${preview.periodLabel} • ${preview.totalCount} data',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+            ),
+            if (preview.summary.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: preview.summary.map((m) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Text(
+                      '${m.label}: ${m.value}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+            const SizedBox(height: 10),
+            if (preview.rows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'Tidak ada baris data yang ditampilkan untuk filter/opsi saat ini.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              )
+            else
+              ...preview.rows.take(15).map((row) {
+                final title = row.length > 1
+                    ? '${row[0]} — ${row[1]}'
+                    : (row.isNotEmpty ? '${row[0]}' : '-');
+                final subtitle = row.length > 2
+                    ? '${preview.headers.length > 2 ? preview.headers[2] : ''}: ${row[2]}'
+                    : '';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            if (subtitle.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            _openRowDetailSheet(preview.headers, row),
+                        child: const Text(
+                          'Lihat Detail',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecentExportsSection(List<RecentReportExportEntity> items) {
+    if (items.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Center(
+          child: Text(
+            'Belum ada riwayat ekspor laporan.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          ),
+        ),
+      );
+    }
+    return Column(
+      children: items.map((item) {
+        final isExcel =
+            item.action.toLowerCase().contains('excel') ||
+            item.action.toLowerCase().contains('csv');
+        final badgeColor = isExcel
+            ? const Color(0xFF047857)
+            : const Color(0xFFDC2626);
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  isExcel
+                      ? Icons.table_view_rounded
+                      : Icons.picture_as_pdf_rounded,
+                  size: 18,
+                  color: badgeColor,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.action,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.user,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
     );
   }
 }
