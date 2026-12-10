@@ -2828,6 +2828,7 @@ void main() {
             AppPermissions.siteSurveysCreate,
             AppPermissions.siteSurveysApprove,
             AppPermissions.settingsView,
+            AppPermissions.settingsBackupDatabase,
           ],
         );
         const pengawas = Authentication(
