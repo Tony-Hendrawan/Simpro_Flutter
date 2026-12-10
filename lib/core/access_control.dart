@@ -54,6 +54,7 @@ class AppPermissions {
   static const siteSurveysDelete = 'site-surveys.delete';
 
   static const settingsView = 'settings.view';
+  static const settingsBackupDatabase = 'settings.backup_database';
 }
 
 class AccessControl {
@@ -179,6 +180,7 @@ class AccessControl {
       AppPermissions.siteSurveysApprove,
       AppPermissions.siteSurveysDelete,
       AppPermissions.settingsView,
+      AppPermissions.settingsBackupDatabase,
     },
     'admin': {
       AppPermissions.dashboardView,
@@ -201,6 +203,7 @@ class AccessControl {
       AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
       AppPermissions.settingsView,
+      AppPermissions.settingsBackupDatabase,
     },
     'pengawas': {
       AppPermissions.dashboardView,
