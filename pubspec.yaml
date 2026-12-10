@@ -74,6 +74,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
+    - env.prod.json
     - assets/images/
     - assets/fonts/
     - assets/icons/
