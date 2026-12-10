@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -133,6 +134,59 @@ class _PdfPreviewPageState extends State<PdfPreviewPage> {
     return File(path).existsSync();
   }
 
+  Future<void> _saveCurrentPdf() async {
+    try {
+      Uint8List? data = widget.bytes;
+      if ((data == null || data.isEmpty) && widget.filePath != null) {
+        final f = File(widget.filePath!);
+        if (await f.exists()) {
+          data = await f.readAsBytes();
+        }
+      }
+      if (data == null || data.isEmpty) return;
+
+      final safeName = widget.title
+          .replaceAll(RegExp(r'[^a-zA-Z0-9._-]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      final fileName = '${safeName.isEmpty ? 'dokumen' : safeName}.pdf';
+
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: 'Simpan PDF',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+        bytes: data,
+      );
+
+      if (savedPath == null || !mounted) return;
+      final outFile = File(savedPath);
+      if (!await outFile.exists() || await outFile.length() == 0) {
+        await outFile.writeAsBytes(data, flush: true);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('PDF berhasil disimpan: $fileName'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan PDF: $e'),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
   void _onViewerReady(PdfDocument document, PdfViewerController controller) {
     if (!mounted) return;
     setState(() {
@@ -245,6 +299,12 @@ class _PdfPreviewPageState extends State<PdfPreviewPage> {
         ),
         actions: [
           if (_hasValidSource) ...[
+            IconButton(
+              key: const Key('pdf_preview_download_button'),
+              tooltip: 'Unduh / Simpan PDF',
+              icon: const Icon(Icons.download_rounded, size: 22),
+              onPressed: _saveCurrentPdf,
+            ),
             IconButton(
               tooltip: 'Perkecil',
               icon: const Icon(Icons.zoom_out_rounded, size: 21),
