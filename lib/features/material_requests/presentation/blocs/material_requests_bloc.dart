@@ -13,9 +13,19 @@ class MaterialRequestsBloc
     on<MaterialRequestsLoadRequested>(_onLoadRequested);
   }
 
-  Future<void> load({required String status, required String search}) async {
+  Future<void> load({
+    required String status,
+    required String search,
+    bool approvalsMode = false,
+  }) async {
     final completed = stream.firstWhere((state) => !state.loading);
-    add(MaterialRequestsLoadRequested(status: status, search: search));
+    add(
+      MaterialRequestsLoadRequested(
+        status: status,
+        search: search,
+        approvalsMode: approvalsMode,
+      ),
+    );
     await completed;
   }
 
@@ -34,6 +44,7 @@ class MaterialRequestsBloc
       final result = await _getRequests(
         status: event.status,
         search: event.search,
+        approvalsMode: event.approvalsMode,
       );
       emit(
         MaterialRequestsState(
