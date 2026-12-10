@@ -17,6 +17,7 @@ abstract interface class InvoicesRepositoryContract {
   Future<CompanyDocumentEntity> createDocument({
     required String documentType,
     int? projectId,
+    int? referenceInvoiceId,
     String? documentNumber,
     String? subject,
     required String issuedDate,
@@ -24,9 +25,42 @@ abstract interface class InvoicesRepositoryContract {
     required String recipientName,
     String? recipientAddress,
     required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
     double taxAmount = 0,
     String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
     String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
+  });
+
+  Future<CompanyDocumentEntity> updateDocument(
+    int id, {
+    required String documentType,
+    int? projectId,
+    int? referenceInvoiceId,
+    String? documentNumber,
+    String? subject,
+    required String issuedDate,
+    String? dueDate,
+    required String recipientName,
+    String? recipientAddress,
+    required List<CompanyDocumentItemEntity> items,
+    double? receiptAmount,
+    double discountPercent = 0,
+    double taxPercent = 0,
+    double taxAmount = 0,
+    String status = 'unpaid',
+    String? paymentMethod,
+    String? billingCategory,
+    String? notes,
+    List<CustomFieldEntry> customFields = const [],
+    String? signatureFilePath,
+    String? legalisirFilePath,
   });
 
   Future<({CompanyDocumentEntity document, String message})> togglePaid(int id);
