@@ -16,6 +16,7 @@ import '../../domain/entities/equipment_rental_entity.dart';
 import '../../domain/use_cases/create_equipment_use_case.dart';
 import '../../domain/use_cases/get_equipment_rentals_use_case.dart';
 import '../../domain/use_cases/get_equipments_use_case.dart';
+import '../../domain/use_cases/update_equipment_details_use_case.dart';
 import '../../domain/use_cases/update_equipment_status_use_case.dart';
 import '../blocs/equipments_bloc.dart';
 
@@ -104,7 +105,25 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     });
   }
 
+  String _computeNextEquipmentCode() {
+    final source = _allEquipmentsSnapshot.isNotEmpty
+        ? _allEquipmentsSnapshot
+        : _equipments;
+    var maxSeq = 0;
+    final pattern = RegExp(r'^EQ-(\d+)$', caseSensitive: false);
+    for (final eq in source) {
+      final m = pattern.firstMatch(eq.code.trim());
+      if (m != null) {
+        final numVal = int.tryParse(m.group(1)!) ?? 0;
+        if (numVal > maxSeq) maxSeq = numVal;
+      }
+    }
+    final nextNum = maxSeq + 1;
+    return 'EQ-${nextNum.toString().padLeft(4, '0')}';
+  }
+
   Future<void> _openCreateModal() async {
+    final nextCode = _computeNextEquipmentCode();
     final msg = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -114,6 +133,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
       ),
       builder: (_) => _EquipmentCreateSheet(
         createUseCase: CreateEquipmentUseCase(_repo),
+        suggestedCode: nextCode,
         decoBuilder: _deco,
       ),
     );
@@ -145,6 +165,28 @@ class _EquipmentsPageState extends State<EquipmentsPage>
         updateStatusUseCase: UpdateEquipmentStatusUseCase(_repo),
         equipment: eq,
         projects: projects,
+        decoBuilder: _deco,
+      ),
+    );
+    if (msg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.success),
+      );
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _editEquipmentDetails(EquipmentEntity eq) async {
+    final msg = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _EquipmentEditSheet(
+        updateDetailsUseCase: UpdateEquipmentDetailsUseCase(_repo),
+        equipment: eq,
         decoBuilder: _deco,
       ),
     );
@@ -303,7 +345,9 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                       const SizedBox(height: 8),
                       _DetailInfoRow(
                         label: 'Tarif Harian',
-                        value: '${AppFormatters.rupiah(eq.dailyCost)} / hari',
+                        value: eq.dailyCost > 0
+                            ? '${AppFormatters.rupiah(eq.dailyCost)} / hari'
+                            : 'Aset Internal (Tanpa Tarif Sewa)',
                       ),
                       const SizedBox(height: 8),
                       _DetailInfoRow(
@@ -344,6 +388,27 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('equipment_detail_edit_info_button'),
+                      onPressed: () => Navigator.pop(sheetCtx, 'edit_info'),
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      label: const Text(
+                        'Edit Info Alat',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1D4ED8),
+                        side: const BorderSide(color: Color(0xFFBFDBFE)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -353,6 +418,8 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     );
     if (action == 'edit_status' && mounted) {
       await _changeStatus(eq);
+    } else if (action == 'edit_info' && mounted) {
+      await _editEquipmentDetails(eq);
     }
   }
 
@@ -887,9 +954,12 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                                 label: 'Kondisi: ${eq.condition}',
                               ),
                               _MetaChip(
-                                icon: Icons.payments_outlined,
-                                label:
-                                    '${AppFormatters.rupiah(eq.dailyCost)}/hari',
+                                icon: eq.dailyCost > 0
+                                    ? Icons.payments_outlined
+                                    : Icons.inventory_2_outlined,
+                                label: eq.dailyCost > 0
+                                    ? '${AppFormatters.rupiah(eq.dailyCost)}/hari'
+                                    : 'Aset Internal',
                               ),
                             ],
                           ),
@@ -1137,7 +1207,9 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Tarif: ${AppFormatters.rupiah(r.dailyCostSnapshot)}/hari',
+                                  r.dailyCostSnapshot > 0
+                                      ? 'Tarif: ${AppFormatters.rupiah(r.dailyCostSnapshot)}/hari'
+                                      : 'Aset Internal',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1148,11 +1220,15 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                AppFormatters.rupiah(r.totalCost),
-                                style: const TextStyle(
-                                  fontSize: 13.5,
+                                r.totalCost > 0
+                                    ? AppFormatters.rupiah(r.totalCost)
+                                    : 'Pemakaian Internal',
+                                style: TextStyle(
+                                  fontSize: r.totalCost > 0 ? 13.5 : 12,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFF1D4ED8),
+                                  color: r.totalCost > 0
+                                      ? const Color(0xFF1D4ED8)
+                                      : AppColors.muted,
                                 ),
                               ),
                             ],
@@ -1514,10 +1590,12 @@ class _EquipmentsEmptyState extends StatelessWidget {
 
 class _EquipmentCreateSheet extends StatefulWidget {
   final CreateEquipmentUseCase createUseCase;
+  final String suggestedCode;
   final InputDecoration Function(String, {Widget? labelWidget}) decoBuilder;
 
   const _EquipmentCreateSheet({
     required this.createUseCase,
+    required this.suggestedCode,
     required this.decoBuilder,
   });
 
@@ -1530,7 +1608,6 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
   final _nameCtrl = TextEditingController();
   final _brandCtrl = TextEditingController();
   final _qtyCtrl = TextEditingController(text: '1');
-  final _costCtrl = TextEditingController();
   String _initialStatus = 'tersedia';
   String _condition = 'Baik';
   bool _saving = false;
@@ -1547,7 +1624,6 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
     _nameCtrl.dispose();
     _brandCtrl.dispose();
     _qtyCtrl.dispose();
-    _costCtrl.dispose();
     super.dispose();
   }
 
@@ -1560,12 +1636,13 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
     final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 1;
     final brand = _brandCtrl.text.trim();
     final payload = <String, dynamic>{
+      'code': widget.suggestedCode,
       'name': _nameCtrl.text.trim(),
       if (brand.isNotEmpty) 'brand': brand,
       'quantity': qty < 1 ? 1 : (qty > 50 ? 50 : qty),
       'status': _initialStatus,
       'condition': _condition,
-      'daily_cost': parseFlexibleAmount(_costCtrl.text),
+      'daily_cost': 0,
     };
     try {
       final msg = await widget.createUseCase(payload);
@@ -1638,37 +1715,31 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
                 ],
               ),
               const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
+              TextFormField(
+                key: const Key('equipment_create_code_field'),
+                initialValue: widget.suggestedCode,
+                enabled: false,
+                readOnly: true,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF475569),
+                  letterSpacing: 0.6,
                 ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFBFDBFE)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.qr_code_2_rounded,
-                      size: 16,
-                      color: Color(0xFF1D4ED8),
-                    ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Kode inventaris (ALT-XXXX) dibuat otomatis oleh sistem.',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1E40AF),
-                        ),
+                decoration: widget
+                    .decoBuilder('Kode Inventaris (Otomatis)')
+                    .copyWith(
+                      filled: true,
+                      fillColor: const Color(0xFFF1F5F9),
+                      prefixIcon: const Icon(
+                        Icons.lock_outline_rounded,
+                        size: 17,
+                        color: Color(0xFF64748B),
                       ),
+                      helperText:
+                          'Kode dibuat otomatis berurutan (EQ-0001, dst.) dan tidak dapat diubah.',
+                      helperMaxLines: 2,
                     ),
-                  ],
-                ),
               ),
               const SizedBox(height: 10),
               TextFormField(
@@ -1749,26 +1820,9 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
                 }).toList(),
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('equipment_create_cost_field'),
-                controller: _costCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  RupiahInputFormatter(),
-                ],
-                decoration: widget
-                    .decoBuilder(
-                      'Biaya Sewa / Hari (Rp)',
-                      labelWidget: const _RequiredLabel(
-                        'Biaya Sewa / Hari (Rp)',
-                      ),
-                    )
-                    .copyWith(prefixText: 'Rp '),
-                validator: (v) {
-                  if ((v ?? '').trim().isEmpty) return 'Wajib diisi';
-                  return null;
-                },
+              const Text(
+                'Alat baru didaftarkan sebagai Aset Internal (tanpa tarif sewa). Tarif sewa harian dapat diatur saat alat dipinjam ke proyek.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
               if (_errorText != null) ...[
                 const SizedBox(height: 12),
@@ -1875,15 +1929,23 @@ class _EquipmentStatusSheet extends StatefulWidget {
 
 class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
   final _notesCtrl = TextEditingController();
+  final _rateCtrl = TextEditingController();
   late final List<ProjectModel> _effectiveProjects;
   late String _status;
   int? _projectId;
+  bool _hasRate = false;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     final eq = widget.equipment;
+    _hasRate = eq.dailyCost > 0;
+    if (_hasRate) {
+      _rateCtrl.text = RupiahInputFormatter.formatDigits(
+        '${eq.dailyCost.round()}',
+      );
+    }
     final list = List<ProjectModel>.from(widget.projects);
     if (eq.currentProjectId != null &&
         !list.any((p) => p.id == eq.currentProjectId)) {
@@ -1926,6 +1988,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
   @override
   void dispose() {
     _notesCtrl.dispose();
+    _rateCtrl.dispose();
     super.dispose();
   }
 
@@ -1940,11 +2003,15 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
       return;
     }
     setState(() => _saving = true);
+    final double? borrowRate = _status == 'dipinjam'
+        ? (_hasRate ? parseFlexibleAmount(_rateCtrl.text) : 0.0)
+        : null;
     try {
       final msg = await widget.updateStatusUseCase(
         id: widget.equipment.id,
         status: _status,
         currentProjectId: _status == 'dipinjam' ? _projectId : null,
+        dailyCost: borrowRate,
         notes: _notesCtrl.text,
         allowWithoutDp: allowWithoutDp,
       );
@@ -2121,7 +2188,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
                           ),
                         ),
                       )
-                    else
+                    else ...[
                       DropdownButtonFormField<int?>(
                         initialValue: safeProject,
                         isExpanded: true,
@@ -2143,6 +2210,67 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
                             .toList(),
                         onChanged: (v) => setState(() => _projectId = v),
                       ),
+                      const SizedBox(height: 10),
+                      Material(
+                        color: const Color(0xFFF8FAFC),
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        child: SwitchListTile(
+                          key: const Key('equipment_status_rate_toggle'),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
+                          activeTrackColor: const Color(0xFF1D4ED8),
+                          title: const Text(
+                            'Kenakan Tarif Sewa Harian?',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Matikan jika pemakaian aset internal tanpa biaya sewa',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          value: _hasRate,
+                          onChanged: (v) => setState(() => _hasRate = v),
+                        ),
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: _hasRate
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: TextFormField(
+                                  key: const Key('equipment_status_rate_field'),
+                                  controller: _rateCtrl,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    RupiahInputFormatter(),
+                                  ],
+                                  decoration: widget
+                                      .decoBuilder('Tarif Sewa / Hari (Rp)')
+                                      .copyWith(
+                                        prefixText: 'Rp ',
+                                        helperText:
+                                            'Otomatis dibebankan ke kas proyek saat alat dipinjam & dikembalikan.',
+                                        helperMaxLines: 2,
+                                      ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
                   ],
                   if (closingActiveRental) ...[
                     const SizedBox(height: 10),
@@ -2205,6 +2333,250 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EquipmentEditSheet extends StatefulWidget {
+  final UpdateEquipmentDetailsUseCase updateDetailsUseCase;
+  final EquipmentEntity equipment;
+  final InputDecoration Function(String, {Widget? labelWidget}) decoBuilder;
+
+  const _EquipmentEditSheet({
+    required this.updateDetailsUseCase,
+    required this.equipment,
+    required this.decoBuilder,
+  });
+
+  @override
+  State<_EquipmentEditSheet> createState() => _EquipmentEditSheetState();
+}
+
+class _EquipmentEditSheetState extends State<_EquipmentEditSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _brandCtrl;
+  late final TextEditingController _rateCtrl;
+  late String _condition;
+  late bool _hasRate;
+  bool _saving = false;
+  String? _errorText;
+
+  static const _conditionOptions = ['Baik', 'Perlu Perhatian', 'Rusak Ringan'];
+
+  @override
+  void initState() {
+    super.initState();
+    final eq = widget.equipment;
+    _nameCtrl = TextEditingController(text: eq.name);
+    _brandCtrl = TextEditingController(text: eq.brand ?? '');
+    _hasRate = eq.dailyCost > 0;
+    _rateCtrl = TextEditingController(
+      text: _hasRate
+          ? RupiahInputFormatter.formatDigits('${eq.dailyCost.round()}')
+          : '',
+    );
+    _condition = _conditionOptions.contains(eq.condition)
+        ? eq.condition
+        : 'Baik';
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _brandCtrl.dispose();
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    final brand = _brandCtrl.text.trim();
+    final payload = <String, dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'brand': brand.isNotEmpty ? brand : null,
+      'code': widget.equipment.code,
+      'condition': _condition,
+      'daily_cost': _hasRate ? parseFlexibleAmount(_rateCtrl.text) : 0,
+    };
+    try {
+      final msg = await widget.updateDetailsUseCase(
+        id: widget.equipment.id,
+        payload: payload,
+      );
+      if (!mounted) return;
+      Navigator.pop(
+        context,
+        msg.isNotEmpty ? msg : 'Detail alat berhasil diperbarui.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorText = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Edit Info Alat — ${widget.equipment.code}',
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: widget.decoBuilder(
+                  'Nama Alat / Aset',
+                  labelWidget: const _RequiredLabel('Nama Alat / Aset'),
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _brandCtrl,
+                decoration: widget
+                    .decoBuilder('Merk (opsional)')
+                    .copyWith(hintText: 'Mis. Komatsu, Honda'),
+              ),
+              const SizedBox(height: 12),
+              const _RequiredLabel('Kondisi Fisik'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _conditionOptions.map((c) {
+                  return _FilterPillButton(
+                    label: c,
+                    selected: _condition == c,
+                    onTap: () => setState(() => _condition = c),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              Material(
+                color: const Color(0xFFF8FAFC),
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 2,
+                  ),
+                  activeTrackColor: const Color(0xFF1D4ED8),
+                  title: const Text(
+                    'Kenakan Tarif Sewa Harian?',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  value: _hasRate,
+                  onChanged: (v) => setState(() => _hasRate = v),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: _hasRate
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: TextFormField(
+                          controller: _rateCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            RupiahInputFormatter(),
+                          ],
+                          decoration: widget
+                              .decoBuilder('Tarif Sewa / Hari (Rp)')
+                              .copyWith(prefixText: 'Rp '),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    _errorText!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.danger,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1D4ED8),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    _saving ? 'Menyimpan...' : 'Simpan Detail',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
