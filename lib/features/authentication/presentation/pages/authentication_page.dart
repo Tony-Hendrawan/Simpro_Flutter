@@ -703,4 +703,11 @@ class _UnconfiguredAuthRepository implements AuthenticationRepository {
     String? name,
   }) async =>
       const Left('Layanan belum siap.');
+
+  @override
+  Future<Either<String, Authentication>> updateProfile({
+    required String name,
+    String? email,
+  }) async =>
+      const Left('Layanan belum siap.');
 }
