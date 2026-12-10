@@ -3,7 +3,7 @@ class UserAccountEntity {
   final String name;
   final String username;
   final String
-  role; // 'owner','admin','logistik','keuangan','pengawas','konsultan','administrasi','marketing'
+  role; // 'owner','admin','logistik','keuangan','pengawas','konsultan','survei','administrasi','marketing'
   final String joinDate;
   final String roleLabel;
   final bool isOwner;
