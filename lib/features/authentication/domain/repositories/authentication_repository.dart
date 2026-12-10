@@ -15,6 +15,11 @@ abstract interface class AuthenticationRepository {
     String? name,
   });
 
+  Future<Either<String, Authentication>> updateProfile({
+    required String name,
+    String? email,
+  });
+
   Future<Either<String, String>> updatePassword({
     required String currentPassword,
     required String newPassword,
