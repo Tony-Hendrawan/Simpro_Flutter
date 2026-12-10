@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../../../core/di/app_services.dart';
@@ -6,6 +7,16 @@ import '../../../../core/network/api_exception.dart';
 import '../../domain/entities/document_entity.dart';
 import '../../domain/repositories/documents_repository_contract.dart';
 import '../models/document_model.dart';
+
+class DocumentOfflineQueuedException implements Exception {
+  final String message;
+  const DocumentOfflineQueuedException([
+    this.message =
+        'Koneksi terputus. Dokumen disimpan di perangkat & akan otomatis diunggah saat online.',
+  ]);
+  @override
+  String toString() => message;
+}
 
 class DocumentsRepository implements DocumentsRepositoryContract {
   @override
@@ -32,26 +43,70 @@ class DocumentsRepository implements DocumentsRepositoryContract {
       if (category == 'semua' && search.trim().isEmpty) {
         await services.db.writeCache(cacheKey, response.dataList);
       }
+      final serverDocs = response.dataList
+          .whereType<Map>()
+          .map(
+            (item) => DocumentModel.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList();
+      final pending = tab == 'active' ? await _pendingOutboxDocs() : const <DocumentEntity>[];
       return (
-        documents: response.dataList
-            .whereType<Map>()
-            .map(
-              (item) => DocumentModel.fromJson(Map<String, dynamic>.from(item)),
-            )
-            .toList(),
+        documents: [...pending, ...serverDocs],
         fromCache: false,
       );
     } on ApiException catch (error) {
       if (!error.isRetryable) rethrow;
       final cached = await services.db.readCacheList(cacheKey);
-      if (cached == null) rethrow;
+      if (cached == null) {
+        final pending = tab == 'active' ? await _pendingOutboxDocs() : const <DocumentEntity>[];
+        if (pending.isNotEmpty) {
+          return (documents: pending, fromCache: true);
+        }
+        rethrow;
+      }
       final docs = cached
           .whereType<Map>()
           .map(
             (item) => DocumentModel.fromJson(Map<String, dynamic>.from(item)),
           )
           .toList();
-      return (documents: docs, fromCache: true);
+      final pending = tab == 'active' ? await _pendingOutboxDocs() : const <DocumentEntity>[];
+      return (documents: [...pending, ...docs], fromCache: true);
+    }
+  }
+
+  Future<List<DocumentEntity>> _pendingOutboxDocs() async {
+    try {
+      final rows = await AppServices.instance.db.pendingOutbox();
+      final pending = <DocumentEntity>[];
+      for (final row in rows) {
+        if (row.kind != 'document' || row.method != 'POST' || row.path != '/documents') {
+          continue;
+        }
+        final decoded = jsonDecode(row.payloadJson);
+        final fields = decoded is Map
+            ? Map<String, dynamic>.from(decoded)
+            : const <String, dynamic>{};
+        pending.add(
+          DocumentEntity(
+            id: -row.id,
+            name: fields['name']?.toString() ?? row.label,
+            category: fields['category']?.toString() ?? 'lainnya',
+            projectName: 'Menunggu Sinkronisasi',
+            projectId: int.tryParse('${fields['project_id'] ?? ''}'),
+            size: 'Antrean Offline',
+            uploadedBy: 'Anda (Offline)',
+            isArchived: false,
+            createdAt: row.createdAt,
+            externalUrl: fields['external_url']?.toString(),
+            hasSystemFile: false,
+            isPendingSync: true,
+          ),
+        );
+      }
+      return pending;
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -60,11 +115,33 @@ class DocumentsRepository implements DocumentsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
+    final services = AppServices.instance;
     final action = document.isArchived ? 'restore' : 'archive';
-    final response = await AppServices.instance.apiClient.patch(
-      '/documents/${document.id}/$action',
-    );
-    return response.message;
+    final online = await services.connectivity.checkOnline();
+    if (!online) {
+      await services.outbox.enqueueOnly(
+        kind: 'document',
+        label: '${document.isArchived ? 'Pulihkan' : 'Arsipkan'}: ${document.name}',
+        method: 'PATCH',
+        path: '/documents/${document.id}/$action',
+      );
+      return 'Offline: aksi arsip disimpan & akan otomatis sinkron saat terhubung.';
+    }
+    try {
+      final response = await services.apiClient.patch(
+        '/documents/${document.id}/$action',
+      );
+      return response.message;
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+      await services.outbox.enqueueOnly(
+        kind: 'document',
+        label: '${document.isArchived ? 'Pulihkan' : 'Arsipkan'}: ${document.name}',
+        method: 'PATCH',
+        path: '/documents/${document.id}/$action',
+      );
+      return 'Koneksi terganggu: aksi arsip masuk antrean & akan sinkron otomatis.';
+    }
   }
 
   @override
@@ -84,6 +161,67 @@ class DocumentsRepository implements DocumentsRepositoryContract {
     String? path,
     Uint8List? bytes,
     String? filename,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final services = AppServices.instance;
+    final hasFile = path != null || bytes != null;
+    final files = hasFile
+        ? [
+            ApiFile(
+              field: 'document_file',
+              path: path ?? '',
+              filename: filename,
+              bytes: bytes,
+            ),
+          ]
+        : const <ApiFile>[];
+
+    final online = await services.connectivity.checkOnline();
+    if (!online) {
+      await services.outbox.enqueueOnly(
+        kind: 'document',
+        label: 'Unggah Dokumen: ${fields['name'] ?? 'Dokumen'}',
+        method: 'POST',
+        path: '/documents',
+        payload: fields,
+        files: files,
+      );
+      throw const DocumentOfflineQueuedException();
+    }
+
+    try {
+      await services.apiClient.request(
+        'POST',
+        '/documents',
+        body: fields,
+        files: files,
+        onProgress: onProgress,
+      );
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+      await services.outbox.enqueueOnly(
+        kind: 'document',
+        label: 'Unggah Dokumen: ${fields['name'] ?? 'Dokumen'}',
+        method: 'POST',
+        path: '/documents',
+        payload: fields,
+        files: files,
+      );
+      throw const DocumentOfflineQueuedException();
+    }
+  }
+
+  @override
+  Future<void> updateDocument(
+    int id, {
+    required Map<String, dynamic> fields,
+    String? path,
+    Uint8List? bytes,
+    String? filename,
+    void Function(int sent, int total)? onProgress,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -91,7 +229,7 @@ class DocumentsRepository implements DocumentsRepositoryContract {
     final hasFile = path != null || bytes != null;
     await AppServices.instance.apiClient.request(
       'POST',
-      '/documents',
+      '/documents/$id',
       body: fields,
       files: hasFile
           ? [
@@ -103,6 +241,7 @@ class DocumentsRepository implements DocumentsRepositoryContract {
               ),
             ]
           : const [],
+      onProgress: onProgress,
     );
   }
 }
