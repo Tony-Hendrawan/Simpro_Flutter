@@ -18,6 +18,7 @@ import 'features/progress/presentation/pages/progress_history_page.dart';
 import 'features/progress/presentation/pages/progress_report_page.dart';
 import 'features/projects/presentation/pages/projects_page.dart';
 import 'features/reports/presentation/pages/reports_export_page.dart';
+import 'features/settings/presentation/pages/database_backup_page.dart';
 import 'features/settings/presentation/pages/system_settings_page.dart';
 import 'features/surveys/presentation/pages/survey_approvals_page.dart';
 import 'features/surveys/presentation/pages/survey_submission_page.dart';
@@ -148,6 +149,10 @@ class SimproApp extends StatelessWidget {
             permission: AppPermissions.settingsView,
             settingsAccess: true,
             child: SystemSettingsPage(),
+          ),
+      DatabaseBackupPage.routeName: (_) => const PermissionGuard(
+            settingsAccess: true,
+            child: DatabaseBackupPage(),
           ),
       ClientsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.clientsView,
