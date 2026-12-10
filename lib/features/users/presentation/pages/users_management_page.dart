@@ -227,6 +227,83 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     );
   }
 
+  (Color color, IconData icon, String label) _roleVisual(
+    String role,
+    String? customLabel,
+  ) {
+    final normalized = role.trim().toLowerCase();
+    final base = switch (normalized) {
+      'owner' => (
+        const Color(0xFF1D4ED8),
+        Icons.verified_user_rounded,
+        'Owner / Direktur',
+      ),
+      'admin' => (
+        const Color(0xFF4338CA),
+        Icons.admin_panel_settings_rounded,
+        'Administrator Sistem',
+      ),
+      'administrasi' => (
+        const Color(0xFF0369A1),
+        Icons.folder_shared_rounded,
+        'Administrasi Proyek',
+      ),
+      'konsultan' => (
+        const Color(0xFF7C3AED),
+        Icons.engineering_rounded,
+        'Konsultan Teknik',
+      ),
+      'survei' => (
+        const Color(0xFF0F766E),
+        Icons.fact_check_rounded,
+        'Tim Survei Lapangan',
+      ),
+      'pengawas' => (
+        const Color(0xFF0E7490),
+        Icons.construction_rounded,
+        'Pengawas Lapangan',
+      ),
+      'logistik' => (
+        const Color(0xFFD97706),
+        Icons.inventory_2_rounded,
+        'Logistik & Gudang',
+      ),
+      'keuangan' => (
+        const Color(0xFF047857),
+        Icons.account_balance_wallet_rounded,
+        'Keuangan & Kas',
+      ),
+      'marketing' => (
+        const Color(0xFF475569),
+        Icons.campaign_rounded,
+        'Pemasaran / Klien',
+      ),
+      _ => (
+        const Color(0xFF1D4ED8),
+        Icons.person_outline_rounded,
+        normalized.isEmpty ? 'Pengguna' : normalized,
+      ),
+    };
+    final displayLabel =
+        (customLabel != null && customLabel.trim().isNotEmpty)
+            ? customLabel.trim()
+            : base.$3;
+    return (base.$1, base.$2, displayLabel);
+  }
+
+  String _initials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
+
   Widget _buildUsersList(bool canEdit) {
     return RefreshIndicator(
       onRefresh: _load,
@@ -268,100 +345,230 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               ),
             )
           else
-            ..._users.map(
-              (u) => Container(
-                margin: const EdgeInsets.only(bottom: 10),
+            ..._users.map((u) {
+              final roleInfo = _roleVisual(u.role, u.roleLabel);
+              final roleColor = roleInfo.$1;
+              final roleIcon = roleInfo.$2;
+              final roleLabel = roleInfo.$3;
+
+              return Container(
+                key: Key('user_card_${u.id}'),
+                margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.border),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x080F172A),
+                      blurRadius: 8,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: roleColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: roleColor.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          alignment: Alignment.center,
                           child: Text(
-                            u.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.ink,
+                            _initials(u.name),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: roleColor,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              u.roleLabel.isNotEmpty ? u.roleLabel : u.role,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primary,
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                u.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '@${u.username} · Bergabung ${u.joinDate}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '@${u.username} · Bergabung ${u.joinDate}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.muted,
-                      ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: roleColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: roleColor.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(roleIcon, size: 13.5, color: roleColor),
+                              const SizedBox(width: 5),
+                              Text(
+                                roleLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: roleColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFFA7F3D0),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 7,
+                                color: Color(0xFF047857),
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Aktif',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF047857),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                     if (canEdit || (u.canManagePermissions && !u.isOwner)) ...[
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Wrap(
-                          spacing: 4,
-                          alignment: WrapAlignment.end,
-                          children: [
-                            if (u.canManagePermissions && !u.isOwner)
-                              TextButton.icon(
+                      const Divider(height: 18, color: Color(0xFFE2E8F0)),
+                      Row(
+                        children: [
+                          if (u.canManagePermissions && !u.isOwner)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: Key('user_perms_btn_${u.id}'),
                                 onPressed: () => _openPermissionsModal(u),
-                                icon: const Icon(Icons.tune_rounded, size: 15),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF1D4ED8),
+                                  side: const BorderSide(
+                                    color: Color(0xFFBFDBFE),
+                                  ),
+                                  backgroundColor: const Color(0xFFEFF6FF),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.shield_outlined,
+                                  size: 15,
+                                ),
                                 label: const Text(
                                   'Izin & Dashboard',
-                                  style: TextStyle(fontSize: 12),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            if (canEdit)
-                              TextButton(
+                            ),
+                          if (canEdit &&
+                              u.canManagePermissions &&
+                              !u.isOwner)
+                            const SizedBox(width: 8),
+                          if (canEdit)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                key: Key('user_edit_btn_${u.id}'),
                                 onPressed: () => _openUserForm(u),
-                                child: const Text(
-                                  'Edit',
-                                  style: TextStyle(fontSize: 12),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF047857),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Edit Akun',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ],
                   ],
                 ),
-              ),
-            ),
+              );
+            }),
         ],
       ),
     );
@@ -401,30 +608,48 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               ),
             )
           else
-            ..._rolesList.map(
-              (r) => Container(
+            ..._rolesList.map((r) {
+              final roleName = '${r['name'] ?? ''}';
+              final roleInfo = _roleVisual(roleName, r['label']?.toString());
+              final roleColor = roleInfo.$1;
+              final roleIcon = roleInfo.$2;
+              final roleLabel = roleInfo.$3;
+
+              return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
                   children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: roleColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(roleIcon, size: 19, color: roleColor),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${r['label'] ?? r['name']}',
+                            roleLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             '${(r['permissions'] as List? ?? const []).length} izin aktif · ${r['users_count'] ?? 0} akun',
                             style: const TextStyle(
@@ -435,15 +660,33 @@ class _UsersManagementPageState extends State<UsersManagementPage>
                         ],
                       ),
                     ),
-                    if (r['name'] != 'owner')
-                      TextButton(
+                    if (roleName != 'owner')
+                      OutlinedButton.icon(
                         onPressed: () => _openRoleForm(r),
-                        child: const Text('Atur'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF1D4ED8),
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
+                        icon: const Icon(Icons.tune_rounded, size: 14),
+                        label: const Text(
+                          'Atur Role',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                   ],
                 ),
-              ),
-            ),
+              );
+            }),
         ],
       ),
     );
@@ -497,7 +740,16 @@ class _UserFormSheetState extends State<_UserFormSheet> {
 
   List<String> get _roles => widget.availableRoles.isNotEmpty
       ? widget.availableRoles
-      : const ['admin', 'pengawas', 'logistik', 'keuangan'];
+      : const [
+          'admin',
+          'administrasi',
+          'konsultan',
+          'survei',
+          'pengawas',
+          'logistik',
+          'keuangan',
+          'marketing',
+        ];
 
   @override
   void initState() {
@@ -813,10 +1065,11 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                   (entry) => ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     title: Text(
-                      entry.key.toUpperCase(),
+                      UserPermissionConfigData.moduleLabel(entry.key),
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
+                        color: AppColors.ink,
                       ),
                     ),
                     children: entry.value
@@ -825,8 +1078,11 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                             dense: true,
                             controlAffinity: ListTileControlAffinity.leading,
                             title: Text(
-                              perm,
-                              style: const TextStyle(fontSize: 12),
+                              UserPermissionConfigData.describe(perm),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.ink,
+                              ),
                             ),
                             value: _selectedPerms.contains(perm),
                             onChanged: (checked) {
@@ -986,20 +1242,50 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  ...widget.allPermissions.map(
-                    (p) => CheckboxListTile(
-                      dense: true,
-                      title: Text(p, style: const TextStyle(fontSize: 12)),
-                      value: _perms.contains(p),
-                      onChanged: (v) => setState(() {
-                        if (v == true) {
-                          _perms.add(p);
-                        } else {
-                          _perms.remove(p);
-                        }
-                      }),
-                    ),
-                  ),
+                  ...(() {
+                    final grouped = <String, List<String>>{};
+                    for (final p in widget.allPermissions) {
+                      final mod = p.contains('.') ? p.split('.').first : 'umum';
+                      grouped.putIfAbsent(mod, () => []).add(p);
+                    }
+                    return grouped.entries.map(
+                      (entry) => ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(
+                          UserPermissionConfigData.moduleLabel(entry.key),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        children: entry.value
+                            .map(
+                              (p) => CheckboxListTile(
+                                dense: true,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Text(
+                                  UserPermissionConfigData.describe(p),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                value: _perms.contains(p),
+                                onChanged: (v) => setState(() {
+                                  if (v == true) {
+                                    _perms.add(p);
+                                  } else {
+                                    _perms.remove(p);
+                                  }
+                                }),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    );
+                  })(),
                 ],
               ),
             ),
