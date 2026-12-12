@@ -1079,7 +1079,15 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final startDt = AppFormatters.parseIndoDate(_startCtrl.text);
     final endDt = AppFormatters.parseIndoDate(_endCtrl.text);
     if (startDt == null || endDt == null) return;
