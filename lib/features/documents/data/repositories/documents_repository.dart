@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../domain/entities/document_entity.dart';
 import '../../domain/repositories/documents_repository_contract.dart';
 import '../models/document_model.dart';
@@ -49,16 +50,17 @@ class DocumentsRepository implements DocumentsRepositoryContract {
             (item) => DocumentModel.fromJson(Map<String, dynamic>.from(item)),
           )
           .toList();
-      final pending = tab == 'active' ? await _pendingOutboxDocs() : const <DocumentEntity>[];
-      return (
-        documents: [...pending, ...serverDocs],
-        fromCache: false,
-      );
+      final pending = tab == 'active'
+          ? await _pendingOutboxDocs()
+          : const <DocumentEntity>[];
+      return (documents: [...pending, ...serverDocs], fromCache: false);
     } on ApiException catch (error) {
       if (!error.isRetryable) rethrow;
       final cached = await services.db.readCacheList(cacheKey);
       if (cached == null) {
-        final pending = tab == 'active' ? await _pendingOutboxDocs() : const <DocumentEntity>[];
+        final pending = tab == 'active'
+            ? await _pendingOutboxDocs()
+            : const <DocumentEntity>[];
         if (pending.isNotEmpty) {
           return (documents: pending, fromCache: true);
         }
@@ -70,7 +72,9 @@ class DocumentsRepository implements DocumentsRepositoryContract {
             (item) => DocumentModel.fromJson(Map<String, dynamic>.from(item)),
           )
           .toList();
-      final pending = tab == 'active' ? await _pendingOutboxDocs() : const <DocumentEntity>[];
+      final pending = tab == 'active'
+          ? await _pendingOutboxDocs()
+          : const <DocumentEntity>[];
       return (documents: [...pending, ...docs], fromCache: true);
     }
   }
@@ -80,7 +84,9 @@ class DocumentsRepository implements DocumentsRepositoryContract {
       final rows = await AppServices.instance.db.pendingOutbox();
       final pending = <DocumentEntity>[];
       for (final row in rows) {
-        if (row.kind != 'document' || row.method != 'POST' || row.path != '/documents') {
+        if (row.kind != 'document' ||
+            row.method != 'POST' ||
+            row.path != '/documents') {
           continue;
         }
         final decoded = jsonDecode(row.payloadJson);
@@ -121,7 +127,8 @@ class DocumentsRepository implements DocumentsRepositoryContract {
     if (!online) {
       await services.outbox.enqueueOnly(
         kind: 'document',
-        label: '${document.isArchived ? 'Pulihkan' : 'Arsipkan'}: ${document.name}',
+        label:
+            '${document.isArchived ? 'Pulihkan' : 'Arsipkan'}: ${document.name}',
         method: 'PATCH',
         path: '/documents/${document.id}/$action',
       );
@@ -136,7 +143,8 @@ class DocumentsRepository implements DocumentsRepositoryContract {
       if (!e.isRetryable) rethrow;
       await services.outbox.enqueueOnly(
         kind: 'document',
-        label: '${document.isArchived ? 'Pulihkan' : 'Arsipkan'}: ${document.name}',
+        label:
+            '${document.isArchived ? 'Pulihkan' : 'Arsipkan'}: ${document.name}',
         method: 'PATCH',
         path: '/documents/${document.id}/$action',
       );
@@ -149,10 +157,19 @@ class DocumentsRepository implements DocumentsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final response = await AppServices.instance.apiClient.delete(
-      '/documents/$id',
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'document.delete',
+      entityType: 'document',
+      operation: 'delete',
+      serverEntityId: '$id',
+      label: 'Hapus dokumen proyek',
+      method: 'DELETE',
+      path: '/documents/$id',
     );
-    return response.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
