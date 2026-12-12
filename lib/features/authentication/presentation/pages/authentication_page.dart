@@ -122,7 +122,11 @@ class _AuthenticationViewState extends State<_AuthenticationView>
 
     if (state is AuthFailure) {
       _feedbackVisible = true;
-      final status = await LoginThrottleService.recordFailure();
+      final isCredentialFailure =
+          state.error.kind == AuthErrorKind.invalidCredentials;
+      final status = isCredentialFailure
+          ? await LoginThrottleService.recordFailure()
+          : await LoginThrottleService.getStatus();
       if (!context.mounted) {
         _feedbackVisible = false;
         return;
@@ -130,7 +134,9 @@ class _AuthenticationViewState extends State<_AuthenticationView>
       await AuthFeedbackDialogs.showFailure(
         context,
         error: state.error,
-        remainingAttempts: status.isLocked ? null : status.remainingAttempts,
+        remainingAttempts: isCredentialFailure && !status.isLocked
+            ? status.remainingAttempts
+            : null,
         lockDuration: status.isLocked ? status.remainingLockDuration : null,
       );
       _feedbackVisible = false;
