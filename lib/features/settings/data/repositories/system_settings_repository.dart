@@ -170,9 +170,8 @@ class SystemSettingsRepository implements SystemSettingsRepositoryContract {
     }
   }
 
-  Future<({String message, DatabaseBackupStatusData? status})> saveBackupSchedule(
-    String schedule,
-  ) async {
+  Future<({String message, DatabaseBackupStatusData? status})>
+  saveBackupSchedule(String schedule) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
@@ -202,11 +201,32 @@ class SystemSettingsRepository implements SystemSettingsRepositoryContract {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    final res = await services.apiClient.post('/backup/drive-now');
-    await services.db.writeCache(_cacheBackupKey, res.dataMap);
+    final outcome = await services.outbox.submitOrQueue(
+      kind: 'backup.drive_now',
+      entityType: 'backup',
+      operation: 'create',
+      label: 'Jalankan backup database',
+      method: 'POST',
+      path: '/backup/drive-now',
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    if (outcome.status == EnqueueStatus.syncedImmediately) {
+      try {
+        final latest = await fetchBackupStatus();
+        return (message: outcome.message, status: latest);
+      } catch (_) {}
+    }
+    final cached = await services.db.readCacheMap(_cacheBackupKey);
     return (
-      message: res.message,
-      status: DatabaseBackupStatusData.fromMap(res.dataMap),
+      message: outcome.message,
+      status: cached == null
+          ? const DatabaseBackupStatusData(lastStatus: 'pending')
+          : DatabaseBackupStatusData.fromMap({
+              ...cached,
+              'last_status': 'pending',
+            }),
     );
   }
 }
