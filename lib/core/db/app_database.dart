@@ -245,7 +245,7 @@ class AppDatabase extends _$AppDatabase {
       var active = 0;
       var failed = 0;
       for (final row in rows) {
-        if (row.status == 'failed') {
+        if (row.status == 'failed' || row.status == 'conflict') {
           failed++;
         } else {
           active++;
@@ -282,6 +282,17 @@ class AppDatabase extends _$AppDatabase {
       "UPDATE outbox_items SET status = 'failed', attempts = attempts + 1, last_error = ? WHERE id = ?",
       variables: [Variable<String>(error), Variable<int>(id)],
       updates: {outboxItems},
+    );
+  }
+
+  Future<void> markOutboxConflict(int id, String error, {String? payload}) {
+    return (update(outboxItems)..where((t) => t.id.equals(id))).write(
+      OutboxItemsCompanion(
+        status: const Value('conflict'),
+        attempts: const Value.absent(),
+        lastError: Value(error),
+        conflictPayload: Value(payload),
+      ),
     );
   }
 
