@@ -522,30 +522,32 @@ class OfflineSyncBanner extends StatelessWidget {
                   fg = const Color(0xFF92400E);
                   icon = Icons.wifi_off_rounded;
                   title = activeCount > 0
-                      ? 'Mode Offline · $activeCount data menunggu sinyal'
+                      ? '$activeCount data menunggu dikirim'
                       : (failedCount > 0
-                          ? 'Mode Offline · $failedCount data gagal sinkron'
-                          : 'Mode Offline · Menampilkan data cache lokal');
+                          ? '$failedCount data perlu diperiksa'
+                          : 'Offline · Menampilkan data terakhir tersimpan');
                 } else if (syncing) {
                   bg = AppColors.primarySoft;
                   border = const Color(0xFFBFDBFE);
                   fg = AppColors.primary;
                   icon = Icons.cloud_sync_outlined;
-                  title = 'Mengunggah $activeCount data ke server...';
+                  title = activeCount > 0
+                      ? 'Menyinkronkan $activeCount data...'
+                      : 'Menyegarkan data...';
                 } else if (activeCount > 0) {
                   bg = AppColors.primarySoft;
                   border = const Color(0xFFBFDBFE);
                   fg = AppColors.primary;
                   icon = Icons.cloud_upload_outlined;
                   title = failedCount > 0
-                      ? '$activeCount menunggu, $failedCount perlu perbaikan'
-                      : '$activeCount data offline siap disinkronkan';
+                      ? '$activeCount menunggu · $failedCount perlu diperiksa'
+                      : '$activeCount data siap dikirim';
                 } else {
                   bg = AppColors.dangerSoft;
                   border = const Color(0xFFFECDD3);
                   fg = AppColors.danger;
                   icon = Icons.error_outline_rounded;
-                  title = '$failedCount data gagal sinkron — ketuk untuk tinjau';
+                  title = '$failedCount data belum tersinkron';
                 }
 
                 return Material(
