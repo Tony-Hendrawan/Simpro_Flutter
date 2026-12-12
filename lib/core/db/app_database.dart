@@ -16,6 +16,13 @@ class CacheEntries extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+class EntityIdMappings extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entityType => text()();
+  TextColumn get localId => text()();
+  TextColumn get serverId => text()();
+}
+
 /// Antrean sinkronisasi offline -> server untuk laporan lapangan & pengajuan material.
 class OutboxItems extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -50,14 +57,14 @@ class OutboxItems extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-@DriftDatabase(tables: [CacheEntries, OutboxItems])
+@DriftDatabase(tables: [CacheEntries, OutboxItems, EntityIdMappings])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   factory AppDatabase.open() => createPlatformDatabase();
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -72,6 +79,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(outboxItems, outboxItems.priority);
         await m.addColumn(outboxItems, outboxItems.conflictPayload);
         await m.addColumn(outboxItems, outboxItems.responsePayload);
+      }
+      if (from < 3) {
+        await m.createTable(entityIdMappings);
       }
     },
   );
@@ -125,6 +135,42 @@ class AppDatabase extends _$AppDatabase {
       (delete(cacheEntries)..where((t) => t.key.equals(key))).go();
 
   Future<void> clearCache() => delete(cacheEntries).go();
+
+  // ── Local/server ID mapping ──
+
+  Future<void> saveEntityIdMapping({
+    required String entityType,
+    required String localId,
+    required String serverId,
+  }) async {
+    final existing =
+        await (select(entityIdMappings)
+              ..where((t) => t.entityType.equals(entityType))
+              ..where((t) => t.localId.equals(localId)))
+            .getSingleOrNull();
+    if (existing == null) {
+      await into(entityIdMappings).insert(
+        EntityIdMappingsCompanion.insert(
+          entityType: entityType,
+          localId: localId,
+          serverId: serverId,
+        ),
+      );
+    } else {
+      await (update(entityIdMappings)..where((t) => t.id.equals(existing.id)))
+          .write(EntityIdMappingsCompanion(serverId: Value(serverId)));
+    }
+  }
+
+  Future<String?> resolveEntityId(String localId) async {
+    final row = await (select(
+      entityIdMappings,
+    )..where((t) => t.localId.equals(localId))).getSingleOrNull();
+    return row?.serverId;
+  }
+
+  Future<List<EntityIdMapping>> allEntityIdMappings() =>
+      select(entityIdMappings).get();
 
   // ── Outbox Helpers ──
 
