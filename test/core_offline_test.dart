@@ -208,6 +208,49 @@ void main() {
       },
     );
 
+    test('stores local/server ID mapping', () async {
+      await db.saveEntityIdMapping(
+        entityType: 'client',
+        localId: '-100',
+        serverId: '42',
+      );
+      expect(await db.resolveEntityId('-100'), '42');
+      expect((await db.allEntityIdMappings()).single.serverId, '42');
+    });
+
+    test('marks server conflict and local projection as conflict', () async {
+      final conn = _FakeConnectivityService(true);
+      final mockHttp = MockClient(
+        (_) async => http.Response(
+          jsonEncode({'success': false, 'message': 'Data berubah di server.'}),
+          409,
+        ),
+      );
+      final outbox = OutboxService(
+        db: db,
+        apiClient: ApiClient(client: mockHttp, tokenReader: tokenStore.read),
+        connectivity: conn,
+        enableWorkmanager: false,
+      );
+      await outbox.enqueueOnly(
+        kind: 'finance.transaction.update',
+        entityType: 'finance_transaction',
+        operation: 'update',
+        serverEntityId: '10',
+        label: 'Ubah transaksi',
+        method: 'PATCH',
+        path: '/finance/transactions/10',
+        payload: {'amount': 100},
+      );
+      final result = await outbox.flushPending();
+      expect(result.failedCount, 1);
+      expect((await db.allOutbox()).single.status, 'conflict');
+      expect(
+        (await db.localEntity('finance_transaction', '10'))?.status,
+        'conflict',
+      );
+    });
+
     test(
       'queues offline write then automatically uploads when online',
       () async {
