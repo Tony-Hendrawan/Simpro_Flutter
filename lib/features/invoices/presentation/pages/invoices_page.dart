@@ -201,6 +201,10 @@ class _InvoicesPageState extends State<InvoicesPage> {
       if (!mounted) return;
       _showSnack(res.message, isSuccess: true);
       await _load();
+    } on InvoiceOfflineQueuedException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message, isSuccess: true);
+      await _load();
     } catch (e) {
       if (!mounted) return;
       _showSnack(e.toString(), isSuccess: false);
@@ -232,6 +236,10 @@ class _InvoicesPageState extends State<InvoicesPage> {
       );
       if (!mounted) return;
       _showSnack(res.message, isSuccess: true);
+      await _load();
+    } on InvoiceOfflineQueuedException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message, isSuccess: true);
       await _load();
     } catch (e) {
       if (!mounted) return;
