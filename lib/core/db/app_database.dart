@@ -16,6 +16,17 @@ class CacheEntries extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+class LocalEntities extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entityType => text()();
+  TextColumn get localId => text()();
+  TextColumn get serverId => text().nullable()();
+  TextColumn get status => text().withDefault(const Constant('synced'))();
+  TextColumn get payloadJson => text().withDefault(const Constant('{}'))();
+  TextColumn get lastError => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
 class EntityIdMappings extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get entityType => text()();
@@ -57,14 +68,16 @@ class OutboxItems extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-@DriftDatabase(tables: [CacheEntries, OutboxItems, EntityIdMappings])
+@DriftDatabase(
+  tables: [CacheEntries, OutboxItems, EntityIdMappings, LocalEntities],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   factory AppDatabase.open() => createPlatformDatabase();
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -82,6 +95,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.createTable(entityIdMappings);
+      }
+      if (from < 4) {
+        await m.createTable(localEntities);
       }
     },
   );
@@ -135,6 +151,53 @@ class AppDatabase extends _$AppDatabase {
       (delete(cacheEntries)..where((t) => t.key.equals(key))).go();
 
   Future<void> clearCache() => delete(cacheEntries).go();
+
+  // ── Generic local entity projection ──
+
+  Future<void> upsertLocalEntity({
+    required String entityType,
+    required String localId,
+    String? serverId,
+    required String status,
+    required Map<String, dynamic> payload,
+    String? lastError,
+  }) async {
+    final existing =
+        await (select(localEntities)
+              ..where((t) => t.entityType.equals(entityType))
+              ..where((t) => t.localId.equals(localId)))
+            .getSingleOrNull();
+    final companion = LocalEntitiesCompanion(
+      entityType: Value(entityType),
+      localId: Value(localId),
+      serverId: Value(serverId),
+      status: Value(status),
+      payloadJson: Value(jsonEncode(payload)),
+      lastError: Value(lastError),
+      updatedAt: Value(DateTime.now()),
+    );
+    if (existing == null) {
+      await into(localEntities).insert(companion);
+    } else {
+      await (update(
+        localEntities,
+      )..where((t) => t.id.equals(existing.id))).write(companion);
+    }
+  }
+
+  Future<List<LocalEntity>> localEntitiesByType(String entityType) {
+    return (select(localEntities)
+          ..where((t) => t.entityType.equals(entityType))
+          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+        .get();
+  }
+
+  Future<LocalEntity?> localEntity(String entityType, String localId) {
+    return (select(localEntities)
+          ..where((t) => t.entityType.equals(entityType))
+          ..where((t) => t.localId.equals(localId)))
+        .getSingleOrNull();
+  }
 
   // ── Local/server ID mapping ──
 
