@@ -225,10 +225,19 @@ class SurveysRepository implements SurveysRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.delete(
-      '/site-surveys/$id',
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'survey.delete',
+      entityType: 'survey',
+      operation: 'delete',
+      serverEntityId: '$id',
+      label: 'Hapus survei lokasi',
+      method: 'DELETE',
+      path: '/site-surveys/$id',
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -240,14 +249,24 @@ class SurveysRepository implements SurveysRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/site-surveys/$id/review',
-      body: {
-        'action': action,
-        if (reviewerNotes != null && reviewerNotes.trim().isNotEmpty)
-          'reviewer_notes': reviewerNotes.trim(),
-      },
+    final payload = <String, dynamic>{
+      'action': action,
+      if (reviewerNotes != null && reviewerNotes.trim().isNotEmpty)
+        'reviewer_notes': reviewerNotes.trim(),
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'survey.review',
+      entityType: 'survey',
+      operation: 'review',
+      serverEntityId: '$id',
+      label: 'Tinjau survei lokasi',
+      method: 'POST',
+      path: '/site-surveys/$id/review',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }
