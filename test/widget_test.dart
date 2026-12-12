@@ -415,7 +415,7 @@ void main() {
     await tester.tap(find.text('TriggerFail'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('Login Gagal'), findsOneWidget);
+    expect(find.text('Data Login Tidak Sesuai'), findsOneWidget);
     expect(find.text('Coba Lagi'), findsOneWidget);
   });
 
@@ -1045,7 +1045,7 @@ void main() {
 
       // Header + cache fallback banner (auto-refresh berjalan diam-diam tanpa tombol Muat Ulang manual)
       expect(find.text('logistik'), findsOneWidget);
-      expect(find.text('Menampilkan Data API Sebelumnya'), findsOneWidget);
+      expect(find.text('Menampilkan data terakhir tersimpan'), findsOneWidget);
       expect(find.textContaining('28 Nov 2026, 17:10'), findsOneWidget);
 
       // Floating summary bar shows Logistics mode, no Live API/Data Cache pill, and hides Executive Finance
@@ -1655,6 +1655,7 @@ void main() {
         expect(find.byType(SwitchListTile), findsOneWidget);
         expect(tester.takeException(), isNull);
 
+        await tester.ensureVisible(find.byType(SwitchListTile));
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
 
