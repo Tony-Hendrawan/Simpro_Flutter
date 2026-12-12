@@ -1,15 +1,24 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
-import '../../data/models/equipment_model.dart';
 import '../../data/repositories/equipments_repository.dart';
+import '../../domain/entities/equipment_entity.dart';
+import '../../domain/entities/equipment_rental_entity.dart';
+import '../../domain/use_cases/create_equipment_use_case.dart';
+import '../../domain/use_cases/get_equipment_rentals_use_case.dart';
+import '../../domain/use_cases/get_equipments_use_case.dart';
+import '../../domain/use_cases/update_equipment_details_use_case.dart';
+import '../../domain/use_cases/update_equipment_status_use_case.dart';
+import '../blocs/equipments_bloc.dart';
 
 class EquipmentsPage extends StatefulWidget {
   const EquipmentsPage({super.key});
@@ -26,10 +35,14 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   final _repo = EquipmentsRepository();
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
+  late final EquipmentsBloc _bloc;
 
-  List<EquipmentModel> _equipments = const [];
-  List<EquipmentRentalModel> _rentals = const [];
+  Timer? _searchDebounce;
+  List<EquipmentEntity> _equipments = const [];
+  List<EquipmentEntity> _allEquipmentsSnapshot = const [];
+  List<EquipmentRentalEntity> _rentals = const [];
   String _statusFilter = '';
+  String _rentalStatusFilter = '';
   bool _loading = true;
   bool _fromCache = false;
   String? _error;
@@ -39,13 +52,19 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
+    _bloc = EquipmentsBloc(
+      getEquipmentsUseCase: GetEquipmentsUseCase(_repo),
+      getRentalsUseCase: GetEquipmentRentalsUseCase(_repo),
+    );
     _load();
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _tabCtrl.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
@@ -55,52 +74,66 @@ class _EquipmentsPageState extends State<EquipmentsPage>
       _error = null;
       _rentalsError = null;
     });
-    EquipmentsFetchResult? eqRes;
-    Object? eqErr;
-    try {
-      eqRes = await _repo.fetchEquipments(
-        status: _statusFilter,
-        search: _searchCtrl.text,
-      );
-    } catch (e) {
-      eqErr = e;
-    }
-
-    List<EquipmentRentalModel>? rentalRes;
-    Object? rentalErr;
-    try {
-      rentalRes = await _repo.fetchRentals();
-    } catch (e) {
-      rentalErr = e;
-    }
-
+    final result = await _bloc.load(
+      status: _statusFilter,
+      search: _searchCtrl.text,
+    );
     if (!mounted) return;
     setState(() {
-      if (eqRes != null) {
-        _equipments = eqRes.equipments;
-        _fromCache = eqRes.fromCache;
-      } else if (eqErr != null) {
-        _error = eqErr.toString();
+      _equipments = result.equipments;
+      if (_statusFilter.isEmpty && _searchCtrl.text.trim().isEmpty) {
+        _allEquipmentsSnapshot = result.equipments;
+      } else if (_allEquipmentsSnapshot.isEmpty &&
+          result.equipments.isNotEmpty) {
+        _allEquipmentsSnapshot = result.equipments;
       }
-      if (rentalRes != null) {
-        _rentals = rentalRes;
-      } else if (rentalErr != null) {
-        _rentalsError = rentalErr.toString();
-      }
-      _loading = false;
+      _rentals = result.rentals;
+      _fromCache = result.fromCache;
+      _error = result.error;
+      _rentalsError = result.rentalsError;
+      _loading = result.loading;
     });
   }
 
+  void _onSearchChanged(String value) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) {
+        unawaited(_load());
+      }
+    });
+  }
+
+  String _computeNextEquipmentCode() {
+    final source = _allEquipmentsSnapshot.isNotEmpty
+        ? _allEquipmentsSnapshot
+        : _equipments;
+    var maxSeq = 0;
+    final pattern = RegExp(r'^EQ-(\d+)$', caseSensitive: false);
+    for (final eq in source) {
+      final m = pattern.firstMatch(eq.code.trim());
+      if (m != null) {
+        final numVal = int.tryParse(m.group(1)!) ?? 0;
+        if (numVal > maxSeq) maxSeq = numVal;
+      }
+    }
+    final nextNum = maxSeq + 1;
+    return 'EQ-${nextNum.toString().padLeft(4, '0')}';
+  }
+
   Future<void> _openCreateModal() async {
+    final nextCode = _computeNextEquipmentCode();
     final msg = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => _EquipmentCreateSheet(
-        repo: _repo,
+        createUseCase: CreateEquipmentUseCase(_repo),
+        suggestedCode: nextCode,
         decoBuilder: _deco,
       ),
     );
@@ -112,7 +145,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     }
   }
 
-  Future<void> _changeStatus(EquipmentModel eq) async {
+  Future<void> _changeStatus(EquipmentEntity eq) async {
     List<ProjectModel> projects = const [];
     try {
       projects = (await _projectsRepo.fetchProjects()).projects;
@@ -126,10 +159,10 @@ class _EquipmentsPageState extends State<EquipmentsPage>
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => _EquipmentStatusSheet(
-        repo: _repo,
+        updateStatusUseCase: UpdateEquipmentStatusUseCase(_repo),
         equipment: eq,
         projects: projects,
         decoBuilder: _deco,
@@ -143,224 +176,872 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     }
   }
 
+  Future<void> _editEquipmentDetails(EquipmentEntity eq) async {
+    final msg = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _EquipmentEditSheet(
+        updateDetailsUseCase: UpdateEquipmentDetailsUseCase(_repo),
+        equipment: eq,
+        decoBuilder: _deco,
+      ),
+    );
+    if (msg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.success),
+      );
+      unawaited(_load());
+    }
+  }
+
+  List<EquipmentEntity> get _visibleEquipments {
+    final query = _searchCtrl.text.trim().toLowerCase();
+    return _equipments.where((eq) {
+      if (_statusFilter.isNotEmpty &&
+          eq.status.toLowerCase() != _statusFilter) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      return eq.name.toLowerCase().contains(query) ||
+          (eq.brand ?? '').toLowerCase().contains(query) ||
+          eq.code.toLowerCase().contains(query) ||
+          (eq.projectName ?? '').toLowerCase().contains(query);
+    }).toList();
+  }
+
+  List<EquipmentRentalEntity> get _visibleRentals {
+    final query = _searchCtrl.text.trim().toLowerCase();
+    return _rentals.where((r) {
+      final isReturned = _isRentalReturned(r);
+      if (_rentalStatusFilter == 'active' && isReturned) return false;
+      if (_rentalStatusFilter == 'returned' && !isReturned) return false;
+      if (query.isEmpty) return true;
+      return r.equipmentName.toLowerCase().contains(query) ||
+          r.equipmentCode.toLowerCase().contains(query) ||
+          r.projectName.toLowerCase().contains(query);
+    }).toList();
+  }
+
+  bool _isRentalReturned(EquipmentRentalEntity r) {
+    final status = r.returnStatus.trim().toLowerCase();
+    return status.contains('kembali') ||
+        status.contains('return') ||
+        status.contains('selesai') ||
+        (r.returnedAt ?? '').trim().isNotEmpty;
+  }
+
+  _EquipmentStatusStyle _statusStyle(String rawStatus) {
+    switch (rawStatus.trim().toLowerCase()) {
+      case 'tersedia':
+        return const _EquipmentStatusStyle(
+          label: 'Tersedia',
+          textColor: Color(0xFF059669),
+          bgColor: Color(0xFFECFDF5),
+          borderColor: Color(0xFFA7F3D0),
+        );
+      case 'dipinjam':
+        return const _EquipmentStatusStyle(
+          label: 'Dipinjam',
+          textColor: Color(0xFF1D4ED8),
+          bgColor: Color(0xFFEFF6FF),
+          borderColor: Color(0xFFBFDBFE),
+        );
+      default:
+        return const _EquipmentStatusStyle(
+          label: 'Dalam Servis',
+          textColor: Color(0xFFD97706),
+          bgColor: Color(0xFFFFFBEB),
+          borderColor: Color(0xFFFDE68A),
+        );
+    }
+  }
+
+  Future<void> _openEquipmentDetailSheet(
+    EquipmentEntity eq,
+    bool canEdit,
+  ) async {
+    final st = _statusStyle(eq.status);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Text(
+                        eq.code,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    _StatusPill(style: st),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  eq.name,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    children: [
+                      if ((eq.brand ?? '').trim().isNotEmpty) ...[
+                        _DetailInfoRow(label: 'Merk / Tipe', value: eq.brand!),
+                        const SizedBox(height: 8),
+                      ],
+                      _DetailInfoRow(label: 'Kondisi Fisik', value: eq.condition),
+                      const SizedBox(height: 8),
+                      _DetailInfoRow(
+                        label: 'Tarif Harian',
+                        value: eq.dailyCost > 0
+                            ? '${AppFormatters.rupiah(eq.dailyCost)} / hari'
+                            : 'Aset Internal (Tanpa Tarif Sewa)',
+                      ),
+                      const SizedBox(height: 8),
+                      _DetailInfoRow(
+                        label: 'Proyek Saat Ini',
+                        value: (eq.projectName ?? '').isNotEmpty
+                            ? eq.projectName!
+                            : 'Tidak sedang dipinjam proyek',
+                      ),
+                      if ((eq.projectLocation ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _DetailInfoRow(
+                          label: 'Lokasi Proyek',
+                          value: eq.projectLocation!,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (canEdit) ...[
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.pop(sheetCtx, 'edit_status'),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text(
+                        'Ubah Status / Lokasi Proyek',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1D4ED8),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('equipment_detail_edit_info_button'),
+                      onPressed: () => Navigator.pop(sheetCtx, 'edit_info'),
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      label: const Text(
+                        'Edit Info Alat',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1D4ED8),
+                        side: const BorderSide(color: Color(0xFFBFDBFE)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (action == 'edit_status' && mounted) {
+      await _changeStatus(eq);
+    } else if (action == 'edit_info' && mounted) {
+      await _editEquipmentDetails(eq);
+    }
+  }
+
+  Future<void> _openRentalDetailSheet(EquipmentRentalEntity r) async {
+    final returned = _isRentalReturned(r);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Text(
+                        r.equipmentCode,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    _StatusPill(
+                      style: returned
+                          ? const _EquipmentStatusStyle(
+                              label: 'Sudah Dikembalikan',
+                              textColor: Color(0xFF059669),
+                              bgColor: Color(0xFFECFDF5),
+                              borderColor: Color(0xFFA7F3D0),
+                            )
+                          : const _EquipmentStatusStyle(
+                              label: 'Sedang Dipakai',
+                              textColor: Color(0xFF1D4ED8),
+                              bgColor: Color(0xFFEFF6FF),
+                              borderColor: Color(0xFFBFDBFE),
+                            ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  r.equipmentName,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    children: [
+                      _DetailInfoRow(label: 'Proyek', value: r.projectName),
+                      const SizedBox(height: 8),
+                      _DetailInfoRow(
+                        label: 'Mulai Dipinjam',
+                        value: AppFormatters.dateTimeIso(r.borrowedAt),
+                      ),
+                      const SizedBox(height: 8),
+                      _DetailInfoRow(
+                        label: 'Tanggal Kembali',
+                        value: (r.returnedAt ?? '').trim().isNotEmpty
+                            ? AppFormatters.dateTimeIso(r.returnedAt)
+                            : 'Masih aktif digunakan',
+                      ),
+                      const SizedBox(height: 8),
+                      _DetailInfoRow(
+                        label: 'Durasi Ditagih',
+                        value: '${r.daysBilled} hari',
+                      ),
+                      const SizedBox(height: 8),
+                      _DetailInfoRow(
+                        label: 'Tarif Harian',
+                        value:
+                            '${AppFormatters.rupiah(r.dailyCostSnapshot)} / hari',
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      ),
+                      _DetailInfoRow(
+                        label: 'Total Biaya Sewa',
+                        value: AppFormatters.rupiah(r.totalCost),
+                        boldValue: true,
+                      ),
+                      if ((r.notes ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        _DetailInfoRow(label: 'Catatan', value: r.notes!.trim()),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.equipmentsCreate);
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.equipmentsCreate,
+    );
     final canEdit = AccessControl.canPermission(AppPermissions.equipmentsEdit);
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Alat Berat & Aset',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        actions: [
-          if (canCreate)
-            IconButton(
-              icon: const Icon(Icons.add_rounded, color: AppColors.primary),
-              tooltip: 'Tambah Alat',
-              onPressed: () => _openCreateModal(),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Alat Berat & Aset',
+              backButtonKey: const Key('equipments_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: canCreate
+                  ? Material(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(99),
+                      child: InkWell(
+                        onTap: _openCreateModal,
+                        borderRadius: BorderRadius.circular(99),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: 16,
+                                color: Color(0xFF1D4ED8),
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Tambah',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1D4ED8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
             ),
-        ],
-        bottom: TabBar(
-          controller: _tabCtrl,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.muted,
-          indicatorColor: AppColors.primary,
-          labelStyle: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
-          tabs: const [
-            Tab(text: 'Inventaris Alat'),
-            Tab(text: 'Riwayat Sewa'),
+            const OfflineSyncBanner(),
+            _buildKpiStrip(),
+            _buildSegmentedTabs(),
+            Expanded(
+              child: TabBarView(
+                controller: _tabCtrl,
+                children: [_buildListTab(canEdit), _buildRentalsTab()],
+              ),
+            ),
           ],
         ),
       ),
-      body: Column(
+    );
+  }
+
+  Widget _buildKpiStrip() {
+    final source = _allEquipmentsSnapshot.isNotEmpty
+        ? _allEquipmentsSnapshot
+        : _equipments;
+    final total = source.length;
+    final available = source
+        .where((e) => e.status.toLowerCase() == 'tersedia')
+        .length;
+    final borrowed = source
+        .where((e) => e.status.toLowerCase() == 'dipinjam')
+        .length;
+    final serviced = source
+        .where((e) => e.status.toLowerCase() == 'diservis')
+        .length;
+
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      child: Row(
         children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: TabBarView(
-              controller: _tabCtrl,
-              children: [
-                _buildListTab(canEdit),
-                _buildRentalsTab(),
-              ],
-            ),
+          _KpiMiniCard(
+            label: 'Total',
+            value: '$total',
+            textColor: const Color(0xFF1E293B),
+            bgColor: const Color(0xFFF8FAFC),
+            borderColor: const Color(0xFFE2E8F0),
+          ),
+          const SizedBox(width: 8),
+          _KpiMiniCard(
+            label: 'Tersedia',
+            value: '$available',
+            textColor: const Color(0xFF059669),
+            bgColor: const Color(0xFFECFDF5),
+            borderColor: const Color(0xFFA7F3D0),
+          ),
+          const SizedBox(width: 8),
+          _KpiMiniCard(
+            label: 'Dipinjam',
+            value: '$borrowed',
+            textColor: const Color(0xFF1D4ED8),
+            bgColor: const Color(0xFFEFF6FF),
+            borderColor: const Color(0xFFBFDBFE),
+          ),
+          const SizedBox(width: 8),
+          _KpiMiniCard(
+            label: 'Servis',
+            value: '$serviced',
+            textColor: const Color(0xFFD97706),
+            bgColor: const Color(0xFFFFFBEB),
+            borderColor: const Color(0xFFFDE68A),
           ),
         ],
       ),
     );
   }
 
+  Widget _buildSegmentedTabs() {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: AnimatedBuilder(
+          animation: _tabCtrl.animation ?? _tabCtrl,
+          builder: (context, _) {
+            final current =
+                (_tabCtrl.animation?.value ?? _tabCtrl.index.toDouble()).round();
+            return Row(
+              children: [
+                _SegmentedTabItem(
+                  label: 'Inventaris Alat',
+                  selected: current == 0,
+                  onTap: () => _tabCtrl.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                  ),
+                ),
+                _SegmentedTabItem(
+                  label: 'Riwayat Sewa',
+                  selected: current == 1,
+                  onTap: () => _tabCtrl.animateTo(
+                    1,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchField({required String hint}) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A0F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: TextField(
+        controller: _searchCtrl,
+        onChanged: _onSearchChanged,
+        onSubmitted: (_) => _load(),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            size: 19,
+            color: Color(0xFF64748B),
+          ),
+          suffixIcon: _searchCtrl.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    setState(() {});
+                    _load();
+                  },
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+
   Widget _buildListTab(bool canEdit) {
+    final items = _visibleEquipments;
+    final source = _allEquipmentsSnapshot.isNotEmpty
+        ? _allEquipmentsSnapshot
+        : _equipments;
+    final counts = <String, int>{
+      '': source.length,
+      'tersedia': source
+          .where((e) => e.status.toLowerCase() == 'tersedia')
+          .length,
+      'dipinjam': source
+          .where((e) => e.status.toLowerCase() == 'dipinjam')
+          .length,
+      'diservis': source
+          .where((e) => e.status.toLowerCase() == 'diservis')
+          .length,
+    };
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(
-            controller: _searchCtrl,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _load(),
-            decoration: _deco('Cari nama atau kode alat...').copyWith(
-              prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              suffixIcon: _searchCtrl.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.close, size: 16),
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        setState(() {});
-                        _load();
-                      },
-                    )
-                  : null,
-            ),
-          ),
+          _buildSearchField(hint: 'Cari nama, kode alat, atau proyek...'),
           const SizedBox(height: 10),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                ('', 'Semua'),
-                ('tersedia', 'Tersedia'),
-                ('dipinjam', 'Dipinjam'),
-                ('diservis', 'Diservis'),
-              ].map((f) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(f.$2, style: const TextStyle(fontSize: 11.5)),
-                    selected: _statusFilter == f.$1,
-                    onSelected: (_) {
-                      setState(() => _statusFilter = f.$1);
-                      _load();
-                    },
-                  ),
-                );
-              }).toList(),
+              children:
+                  const [
+                    ('', 'Semua'),
+                    ('tersedia', 'Tersedia'),
+                    ('dipinjam', 'Dipinjam'),
+                    ('diservis', 'Diservis'),
+                  ].map((f) {
+                    final selected = _statusFilter == f.$1;
+                    final count = counts[f.$1] ?? 0;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _FilterPillButton(
+                        label: '${f.$2} ($count)',
+                        selected: selected,
+                        onTap: () {
+                          setState(() => _statusFilter = f.$1);
+                          unawaited(_load());
+                        },
+                      ),
+                    );
+                  }).toList(),
             ),
           ),
           if (_fromCache)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                'Menampilkan daftar tersimpan (offline)',
-                style: TextStyle(fontSize: 11, color: AppColors.warning),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.cloud_off_rounded,
+                      size: 14,
+                      color: Color(0xFFD97706),
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'Menampilkan daftar tersimpan (offline)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFB45309),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           const SizedBox(height: 12),
-          if (_loading && _equipments.isEmpty)
+          if (_loading && items.isEmpty)
             const AppLoadingSkeleton(itemCount: 4)
-          else if (_error != null && _equipments.isEmpty)
+          else if (_error != null && items.isEmpty)
             AppErrorCard(message: _error!, onRetry: _load)
+          else if (items.isEmpty)
+            _EquipmentsEmptyState(
+              icon: Icons.construction_rounded,
+              title: _statusFilter.isNotEmpty || _searchCtrl.text.isNotEmpty
+                  ? 'Tidak ada alat yang cocok'
+                  : 'Belum ada data alat berat & aset',
+              subtitle: _statusFilter.isNotEmpty || _searchCtrl.text.isNotEmpty
+                  ? 'Coba ubah kata kunci pencarian atau reset filter status.'
+                  : 'Tambahkan inventaris alat baru untuk mulai memantau pemakaian di proyek.',
+              onReset: (_statusFilter.isNotEmpty || _searchCtrl.text.isNotEmpty)
+                  ? () {
+                      _searchCtrl.clear();
+                      setState(() => _statusFilter = '');
+                      unawaited(_load());
+                    }
+                  : null,
+            )
           else
-            ..._equipments.map((eq) {
-              final Color color = switch (eq.status) {
-                'tersedia' => AppColors.success,
-                'dipinjam' => AppColors.primary,
-                _ => AppColors.warning,
-              };
+            ...items.map((eq) {
+              final st = _statusStyle(eq.status);
               return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            eq.code,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _openEquipmentDetailSheet(eq, canEdit),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: Text(
+                                  eq.code,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                              ),
+                              const Spacer(),
+                              _StatusPill(style: st),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            eq.name,
                             style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          fit: FlexFit.loose,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              eq.status.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: color,
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if ((eq.brand ?? '').trim().isNotEmpty)
+                                _MetaChip(
+                                  icon: Icons.sell_outlined,
+                                  label: 'Merk: ${eq.brand}',
+                                ),
+                              _MetaChip(
+                                icon: Icons.verified_outlined,
+                                label: 'Kondisi: ${eq.condition}',
+                              ),
+                              _MetaChip(
+                                icon: eq.dailyCost > 0
+                                    ? Icons.payments_outlined
+                                    : Icons.inventory_2_outlined,
+                                label: eq.dailyCost > 0
+                                    ? '${AppFormatters.rupiah(eq.dailyCost)}/hari'
+                                    : 'Aset Internal',
+                              ),
+                            ],
+                          ),
+                          if ((eq.projectName ?? '').isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFFBFDBFE),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.apartment_rounded,
+                                    size: 14,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      (eq.projectLocation ?? '').isNotEmpty
+                                          ? '${eq.projectName} · ${eq.projectLocation}'
+                                          : 'Dipakai proyek: ${eq.projectName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1E40AF),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      eq.name,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.ink,
+                          ],
+                          if (canEdit) ...[
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _changeStatus(eq),
+                                icon: const Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Ubah Status / Lokasi',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF1D4ED8),
+                                  side: const BorderSide(
+                                    color: Color(0xFFBFDBFE),
+                                  ),
+                                  backgroundColor: const Color(0xFFF8FAFC),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Kondisi: ${eq.condition} · Tarif: ${AppFormatters.rupiah(eq.dailyCost)}/hari',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    if ((eq.projectName ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Dipakai proyek: ${eq.projectName}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                    if (canEdit)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () => _changeStatus(eq),
-                          child: const Text(
-                            'Ubah Status / Lokasi',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               );
             }),
@@ -370,116 +1051,551 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   }
 
   Widget _buildRentalsTab() {
+    final rentals = _visibleRentals;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (_rentalsError != null && _rentals.isEmpty)
+          _buildSearchField(hint: 'Cari riwayat alat atau proyek...'),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children:
+                  const [
+                    ('', 'Semua'),
+                    ('active', 'Sedang Dipakai'),
+                    ('returned', 'Dikembalikan'),
+                  ].map((f) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _FilterPillButton(
+                        label: f.$2,
+                        selected: _rentalStatusFilter == f.$1,
+                        onTap: () => setState(() => _rentalStatusFilter = f.$1),
+                      ),
+                    );
+                  }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_loading && _rentals.isEmpty)
+            const AppLoadingSkeleton(itemCount: 3)
+          else if (_rentalsError != null && _rentals.isEmpty)
             AppErrorCard(message: _rentalsError!, onRetry: _load)
-          else if (_rentals.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Belum ada riwayat sewa/pemakaian alat.',
-                  style: TextStyle(color: AppColors.muted),
-                ),
-              ),
+          else if (rentals.isEmpty)
+            _EquipmentsEmptyState(
+              icon: Icons.history_rounded,
+              title: 'Belum ada riwayat sewa/pemakaian alat',
+              subtitle:
+                  (_rentalStatusFilter.isNotEmpty ||
+                      _searchCtrl.text.isNotEmpty)
+                  ? 'Tidak ditemukan riwayat yang sesuai filter saat ini.'
+                  : 'Riwayat pemakaian alat proyek akan tercatat otomatis di sini.',
+              onReset:
+                  (_rentalStatusFilter.isNotEmpty ||
+                      _searchCtrl.text.isNotEmpty)
+                  ? () {
+                      _searchCtrl.clear();
+                      setState(() => _rentalStatusFilter = '');
+                    }
+                  : null,
             )
           else
-            ..._rentals.map(
-              (r) => Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+            ...rentals.map((r) {
+              final returned = _isRentalReturned(r);
+              final badge = returned
+                  ? const _EquipmentStatusStyle(
+                      label: 'Dikembalikan',
+                      textColor: Color(0xFF059669),
+                      bgColor: Color(0xFFECFDF5),
+                      borderColor: Color(0xFFA7F3D0),
+                    )
+                  : const _EquipmentStatusStyle(
+                      label: 'Sedang Dipakai',
+                      textColor: Color(0xFF1D4ED8),
+                      bgColor: Color(0xFFEFF6FF),
+                      borderColor: Color(0xFFBFDBFE),
+                    );
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${r.equipmentName} (${r.equipmentCode})',
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Proyek: ${r.projectName}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${r.daysBilled} hari · ${r.returnStatus.isNotEmpty ? r.returnStatus : 'Aktif'}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.subtle,
-                            ),
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _openRentalDetailSheet(r),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: Text(
+                                  r.equipmentCode,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                              ),
+                              const Spacer(),
+                              _StatusPill(style: badge),
+                            ],
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          fit: FlexFit.loose,
-                          child: Text(
-                            AppFormatters.rupiah(r.totalCost),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          const SizedBox(height: 8),
+                          Text(
+                            r.equipmentName,
                             style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.ink,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 3),
+                          Text(
+                            'Proyek: ${r.projectName}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              _MetaChip(
+                                icon: Icons.date_range_rounded,
+                                label:
+                                    '${AppFormatters.dateTimeIso(r.borrowedAt)} – ${(r.returnedAt ?? '').trim().isNotEmpty ? AppFormatters.dateTimeIso(r.returnedAt) : 'Aktif'}',
+                              ),
+                              _MetaChip(
+                                icon: Icons.schedule_rounded,
+                                label: '${r.daysBilled} hari',
+                              ),
+                            ],
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 10),
+                            child: Divider(
+                              height: 1,
+                              color: Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  r.dailyCostSnapshot > 0
+                                      ? 'Tarif: ${AppFormatters.rupiah(r.dailyCostSnapshot)}/hari'
+                                      : 'Aset Internal',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.subtle,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                r.totalCost > 0
+                                    ? AppFormatters.rupiah(r.totalCost)
+                                    : 'Pemakaian Internal',
+                                style: TextStyle(
+                                  fontSize: r.totalCost > 0 ? 13.5 : 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: r.totalCost > 0
+                                      ? const Color(0xFF1D4ED8)
+                                      : AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
         ],
       ),
     );
   }
 
-  InputDecoration _deco(String label) {
+  InputDecoration _deco(String label, {Widget? labelWidget}) {
     return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(fontSize: 12.5),
+      labelText: labelWidget == null ? label : null,
+      label: labelWidget,
+      labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
       filled: true,
-      fillColor: AppColors.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      fillColor: const Color(0xFFF8FAFC),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.4),
+      ),
+    );
+  }
+}
+
+class _EquipmentStatusStyle {
+  final String label;
+  final Color textColor;
+  final Color bgColor;
+  final Color borderColor;
+
+  const _EquipmentStatusStyle({
+    required this.label,
+    required this.textColor,
+    required this.bgColor,
+    required this.borderColor,
+  });
+}
+
+class _StatusPill extends StatelessWidget {
+  final _EquipmentStatusStyle style;
+
+  const _StatusPill({required this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: style.bgColor,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: style.borderColor),
+      ),
+      child: Text(
+        style.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: style.textColor,
+        ),
+      ),
+    );
+  }
+}
+
+class _KpiMiniCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color textColor;
+  final Color bgColor;
+  final Color borderColor;
+
+  const _KpiMiniCard({
+    required this.label,
+    required this.value,
+    required this.textColor,
+    required this.bgColor,
+    required this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentedTabItem extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SegmentedTabItem({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF1D4ED8) : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.muted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterPillButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterPillButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? const Color(0xFF1D4ED8) : Colors.white,
+      borderRadius: BorderRadius.circular(99),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(99),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: selected
+                  ? const Color(0xFF1D4ED8)
+                  : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.ink,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _MetaChip({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: const Color(0xFF64748B)),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailInfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool boldValue;
+
+  const _DetailInfoRow({
+    required this.label,
+    required this.value,
+    this.boldValue = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 118,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+        ),
+        const Text(
+          ':  ',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: boldValue ? 13.5 : 12.5,
+              fontWeight: boldValue ? FontWeight.w800 : FontWeight.w600,
+              color: boldValue ? const Color(0xFF1D4ED8) : AppColors.ink,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EquipmentsEmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onReset;
+
+  const _EquipmentsEmptyState({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onReset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, size: 26, color: const Color(0xFF1D4ED8)),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          if (onReset != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: onReset,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF1D4ED8),
+                side: const BorderSide(color: Color(0xFFBFDBFE)),
+              ),
+              child: const Text('Reset Filter'),
+            ),
+          ],
+        ],
       ),
     );
   }
 }
 
 class _EquipmentCreateSheet extends StatefulWidget {
-  final EquipmentsRepository repo;
-  final InputDecoration Function(String) decoBuilder;
+  final CreateEquipmentUseCase createUseCase;
+  final String suggestedCode;
+  final InputDecoration Function(String, {Widget? labelWidget}) decoBuilder;
 
   const _EquipmentCreateSheet({
-    required this.repo,
+    required this.createUseCase,
+    required this.suggestedCode,
     required this.decoBuilder,
   });
 
@@ -490,31 +1606,54 @@ class _EquipmentCreateSheet extends StatefulWidget {
 class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _codeCtrl = TextEditingController();
-  final _condCtrl = TextEditingController(text: 'Baik');
-  final _costCtrl = TextEditingController(text: '0');
+  final _brandCtrl = TextEditingController();
+  final _qtyCtrl = TextEditingController(text: '1');
+  String _initialStatus = 'tersedia';
+  String _condition = 'Baik';
   bool _saving = false;
+  String? _errorText;
+
+  static const _initialStatusOptions = <(String, String)>[
+    ('tersedia', 'Tersedia di Gudang'),
+    ('diservis', 'Dalam Perbaikan (Servis)'),
+  ];
+  static const _conditionOptions = ['Baik', 'Perlu Perhatian', 'Rusak Ringan'];
 
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _codeCtrl.dispose();
-    _condCtrl.dispose();
-    _costCtrl.dispose();
+    _brandCtrl.dispose();
+    _qtyCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
-    final payload = {
-      'code': _codeCtrl.text.trim().toUpperCase(),
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 1;
+    final brand = _brandCtrl.text.trim();
+    final payload = <String, dynamic>{
+      'code': widget.suggestedCode,
       'name': _nameCtrl.text.trim(),
-      'condition': _condCtrl.text.trim(),
-      'daily_cost': num.tryParse(_costCtrl.text.trim()) ?? 0,
+      if (brand.isNotEmpty) 'brand': brand,
+      'quantity': qty < 1 ? 1 : (qty > 50 ? 50 : qty),
+      'status': _initialStatus,
+      'condition': _condition,
+      'daily_cost': 0,
     };
     try {
-      final msg = await widget.repo.createEquipment(payload);
+      final msg = await widget.createUseCase(payload);
       if (!mounted) return;
       Navigator.pop(
         context,
@@ -522,13 +1661,10 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      setState(() {
+        _saving = false;
+        _errorText = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
@@ -538,7 +1674,7 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 16,
+        top: 12,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -548,55 +1684,204 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Daftarkan Alat Berat',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _codeCtrl,
-                decoration: widget.decoBuilder('Kode Inventaris (mis. EXC-010)'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _nameCtrl,
-                decoration: widget.decoBuilder('Nama Alat / Aset'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
-              ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               Row(
                 children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _condCtrl,
-                      decoration: widget.decoBuilder('Kondisi Fisik'),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.construction_rounded,
+                      size: 18,
+                      color: Color(0xFF1D4ED8),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _costCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: widget.decoBuilder('Biaya Sewa / Hari (Rp)'),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Daftarkan Alat Berat Baru',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
+              TextFormField(
+                key: const Key('equipment_create_code_field'),
+                initialValue: widget.suggestedCode,
+                enabled: false,
+                readOnly: true,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF475569),
+                  letterSpacing: 0.6,
+                ),
+                decoration: widget
+                    .decoBuilder('Kode Inventaris (Otomatis)')
+                    .copyWith(
+                      filled: true,
+                      fillColor: const Color(0xFFF1F5F9),
+                      prefixIcon: const Icon(
+                        Icons.lock_outline_rounded,
+                        size: 17,
+                        color: Color(0xFF64748B),
+                      ),
+                      helperText:
+                          'Kode dibuat otomatis berurutan (EQ-0001, dst.) dan tidak dapat diubah.',
+                      helperMaxLines: 2,
+                    ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: widget.decoBuilder(
+                  'Nama Alat / Aset',
+                  labelWidget: const _RequiredLabel('Nama Alat / Aset'),
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextFormField(
+                      key: const Key('equipment_create_brand_field'),
+                      controller: _brandCtrl,
+                      decoration: widget
+                          .decoBuilder('Merk (opsional)')
+                          .copyWith(hintText: 'Mis. Komatsu, Honda'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: TextFormField(
+                      key: const Key('equipment_create_qty_field'),
+                      controller: _qtyCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: widget
+                          .decoBuilder(
+                            'Jumlah Unit',
+                            labelWidget: const _RequiredLabel('Jumlah Unit'),
+                          )
+                          .copyWith(hintText: '1 - 50'),
+                      validator: (v) {
+                        final n = int.tryParse((v ?? '').trim());
+                        if (n == null || n < 1) return 'Min. 1';
+                        if (n > 50) return 'Maks. 50';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const _RequiredLabel('Status Awal'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _initialStatusOptions.map((opt) {
+                  return _FilterPillButton(
+                    label: opt.$2,
+                    selected: _initialStatus == opt.$1,
+                    onTap: () => setState(() => _initialStatus = opt.$1),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              const _RequiredLabel('Kondisi Fisik'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _conditionOptions.map((c) {
+                  return _FilterPillButton(
+                    label: c,
+                    selected: _condition == c,
+                    onTap: () => setState(() => _condition = c),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Alat baru didaftarkan sebagai Aset Internal (tanpa tarif sewa). Tarif sewa harian dapat diatur saat alat dipinjam ke proyek.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        size: 16,
+                        color: AppColors.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorText!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: _saving ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: const Color(0xFF1D4ED8),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                  child: Text(_saving ? 'Menyimpan...' : 'Simpan Alat'),
+                  child: Text(
+                    _saving ? 'Menyimpan...' : 'Simpan Alat',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
             ],
@@ -607,14 +1892,40 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
   }
 }
 
+class _RequiredLabel extends StatelessWidget {
+  final String text;
+
+  const _RequiredLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return RichText(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        children: const [
+          TextSpan(
+            text: ' *',
+            style: TextStyle(color: AppColors.danger),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _EquipmentStatusSheet extends StatefulWidget {
-  final EquipmentsRepository repo;
-  final EquipmentModel equipment;
+  final UpdateEquipmentStatusUseCase updateStatusUseCase;
+  final EquipmentEntity equipment;
   final List<ProjectModel> projects;
-  final InputDecoration Function(String) decoBuilder;
+  final InputDecoration Function(String, {Widget? labelWidget}) decoBuilder;
 
   const _EquipmentStatusSheet({
-    required this.repo,
+    required this.updateStatusUseCase,
     required this.equipment,
     required this.projects,
     required this.decoBuilder,
@@ -626,15 +1937,23 @@ class _EquipmentStatusSheet extends StatefulWidget {
 
 class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
   final _notesCtrl = TextEditingController();
+  final _rateCtrl = TextEditingController();
   late final List<ProjectModel> _effectiveProjects;
   late String _status;
   int? _projectId;
+  bool _hasRate = false;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     final eq = widget.equipment;
+    _hasRate = eq.dailyCost > 0;
+    if (_hasRate) {
+      _rateCtrl.text = RupiahInputFormatter.formatDigits(
+        '${eq.dailyCost.round()}',
+      );
+    }
     final list = List<ProjectModel>.from(widget.projects);
     if (eq.currentProjectId != null &&
         !list.any((p) => p.id == eq.currentProjectId)) {
@@ -677,6 +1996,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
   @override
   void dispose() {
     _notesCtrl.dispose();
+    _rateCtrl.dispose();
     super.dispose();
   }
 
@@ -691,11 +2011,15 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
       return;
     }
     setState(() => _saving = true);
+    final double? borrowRate = _status == 'dipinjam'
+        ? (_hasRate ? parseFlexibleAmount(_rateCtrl.text) : 0.0)
+        : null;
     try {
-      final msg = await widget.repo.updateStatus(
+      final msg = await widget.updateStatusUseCase(
         id: widget.equipment.id,
         status: _status,
         currentProjectId: _status == 'dipinjam' ? _projectId : null,
+        dailyCost: borrowRate,
         notes: _notesCtrl.text,
         allowWithoutDp: allowWithoutDp,
       );
@@ -717,9 +2041,18 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
         final proceed = await showDialog<bool>(
           context: context,
           builder: (dCtx) => AlertDialog(
-            title: const Text('Konfirmasi Owner'),
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            title: const Text(
+              'Konfirmasi Peminjaman Tanpa DP',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
             content: Text(
               '${e.message}\n\nLanjutkan peminjaman alat tanpa DP proyek?',
+              style: const TextStyle(fontSize: 13, color: AppColors.ink),
             ),
             actions: [
               TextButton(
@@ -728,6 +2061,11 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
               ),
               ElevatedButton(
                 onPressed: () => Navigator.pop(dCtx, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1D4ED8),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                ),
                 child: const Text('Lanjutkan'),
               ),
             ],
@@ -746,7 +2084,10 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -758,7 +2099,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
     final statusOptions = <(String, String)>[
       ('tersedia', 'Tersedia'),
       if (canBorrow) ('dipinjam', 'Dipinjam Proyek'),
-      ('diservis', 'Dalam Perawatan / Servis'),
+      ('diservis', 'Dalam Servis'),
     ];
     final safeStatus = safeDropdownValue<String>(
       _status,
@@ -770,12 +2111,14 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
       _effectiveProjects.map((p) => p.id),
       fallback: _effectiveProjects.firstOrNull?.id,
     );
+    final closingActiveRental =
+        eq.status.toLowerCase() == 'dipinjam' && safeStatus != 'dipinjam';
 
     return Padding(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 16,
+        top: 12,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -783,71 +2126,473 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
             Text(
               'Ubah Status — ${eq.name}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: safeStatus,
-              decoration: widget.decoBuilder('Status'),
-              items: statusOptions
-                  .map(
-                    (opt) => DropdownMenuItem(
-                      value: opt.$1,
-                      child: Text(
-                        opt.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 4),
+            Text(
+              '${eq.code} · Tarif ${AppFormatters.rupiah(eq.dailyCost)}/hari',
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Pilih Status Alat',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: statusOptions.map((opt) {
+                return _FilterPillButton(
+                  label: opt.$2,
+                  selected: safeStatus == opt.$1,
+                  onTap: () => setState(() => _status = opt.$1),
+                );
+              }).toList(),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (safeStatus == 'dipinjam') ...[
+                    const SizedBox(height: 12),
+                    if (_effectiveProjects.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: const Text(
+                          'Belum ada proyek aktif yang tersedia untuk peminjaman alat.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      )
+                    else ...[
+                      DropdownButtonFormField<int?>(
+                        initialValue: safeProject,
+                        isExpanded: true,
+                        decoration: widget.decoBuilder(
+                          'Proyek Peminjam',
+                          labelWidget: const _RequiredLabel('Proyek Peminjam'),
+                        ),
+                        items: _effectiveProjects
+                            .map(
+                              (p) => DropdownMenuItem<int?>(
+                                value: p.id,
+                                child: Text(
+                                  '${p.code} — ${p.name}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() => _projectId = v),
                       ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setState(() => _status = v);
-              },
-            ),
-            if (_status == 'dipinjam' && _effectiveProjects.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int?>(
-                initialValue: safeProject,
-                isExpanded: true,
-                decoration: widget.decoBuilder('Proyek Peminjam'),
-                items: _effectiveProjects
-                    .map(
-                      (p) => DropdownMenuItem<int?>(
-                        value: p.id,
-                        child: Text(
-                          '${p.code} — ${p.name}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      const SizedBox(height: 10),
+                      Material(
+                        color: const Color(0xFFF8FAFC),
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        child: SwitchListTile(
+                          key: const Key('equipment_status_rate_toggle'),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
+                          activeTrackColor: const Color(0xFF1D4ED8),
+                          title: const Text(
+                            'Kenakan Tarif Sewa Harian?',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Matikan jika pemakaian aset internal tanpa biaya sewa',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          value: _hasRate,
+                          onChanged: (v) => setState(() => _hasRate = v),
                         ),
                       ),
-                    )
-                    .toList(),
-                onChanged: (v) => setState(() => _projectId = v),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: _hasRate
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: TextFormField(
+                                  key: const Key('equipment_status_rate_field'),
+                                  controller: _rateCtrl,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    RupiahInputFormatter(),
+                                  ],
+                                  decoration: widget
+                                      .decoBuilder('Tarif Sewa / Hari (Rp)')
+                                      .copyWith(
+                                        prefixText: 'Rp ',
+                                        helperText:
+                                            'Otomatis dibebankan ke kas proyek saat alat dipinjam & dikembalikan.',
+                                        helperMaxLines: 2,
+                                      ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
+                  if (closingActiveRental) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Mengubah status ini akan menutup peminjaman proyek aktif dan mencatat tanggal kembali alat.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xFF1E40AF),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ],
-            const SizedBox(height: 10),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _notesCtrl,
               decoration: widget.decoBuilder('Catatan (opsional)'),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: _saving ? null : () => _submit(),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: const Color(0xFF1D4ED8),
                   foregroundColor: Colors.white,
                   elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                child: Text(_saving ? 'Memperbarui...' : 'Perbarui Status'),
+                child: Text(
+                  _saving ? 'Memperbarui...' : 'Perbarui Status',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EquipmentEditSheet extends StatefulWidget {
+  final UpdateEquipmentDetailsUseCase updateDetailsUseCase;
+  final EquipmentEntity equipment;
+  final InputDecoration Function(String, {Widget? labelWidget}) decoBuilder;
+
+  const _EquipmentEditSheet({
+    required this.updateDetailsUseCase,
+    required this.equipment,
+    required this.decoBuilder,
+  });
+
+  @override
+  State<_EquipmentEditSheet> createState() => _EquipmentEditSheetState();
+}
+
+class _EquipmentEditSheetState extends State<_EquipmentEditSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _brandCtrl;
+  late final TextEditingController _rateCtrl;
+  late String _condition;
+  late bool _hasRate;
+  bool _saving = false;
+  String? _errorText;
+
+  static const _conditionOptions = ['Baik', 'Perlu Perhatian', 'Rusak Ringan'];
+
+  @override
+  void initState() {
+    super.initState();
+    final eq = widget.equipment;
+    _nameCtrl = TextEditingController(text: eq.name);
+    _brandCtrl = TextEditingController(text: eq.brand ?? '');
+    _hasRate = eq.dailyCost > 0;
+    _rateCtrl = TextEditingController(
+      text: _hasRate
+          ? RupiahInputFormatter.formatDigits('${eq.dailyCost.round()}')
+          : '',
+    );
+    _condition = _conditionOptions.contains(eq.condition)
+        ? eq.condition
+        : 'Baik';
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _brandCtrl.dispose();
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    final brand = _brandCtrl.text.trim();
+    final payload = <String, dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'brand': brand.isNotEmpty ? brand : null,
+      'code': widget.equipment.code,
+      'condition': _condition,
+      'daily_cost': _hasRate ? parseFlexibleAmount(_rateCtrl.text) : 0,
+    };
+    try {
+      final msg = await widget.updateDetailsUseCase(
+        id: widget.equipment.id,
+        payload: payload,
+      );
+      if (!mounted) return;
+      Navigator.pop(
+        context,
+        msg.isNotEmpty ? msg : 'Detail alat berhasil diperbarui.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorText = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Edit Info Alat — ${widget.equipment.code}',
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: widget.decoBuilder(
+                  'Nama Alat / Aset',
+                  labelWidget: const _RequiredLabel('Nama Alat / Aset'),
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _brandCtrl,
+                decoration: widget
+                    .decoBuilder('Merk (opsional)')
+                    .copyWith(hintText: 'Mis. Komatsu, Honda'),
+              ),
+              const SizedBox(height: 12),
+              const _RequiredLabel('Kondisi Fisik'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _conditionOptions.map((c) {
+                  return _FilterPillButton(
+                    label: c,
+                    selected: _condition == c,
+                    onTap: () => setState(() => _condition = c),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              Material(
+                color: const Color(0xFFF8FAFC),
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 2,
+                  ),
+                  activeTrackColor: const Color(0xFF1D4ED8),
+                  title: const Text(
+                    'Kenakan Tarif Sewa Harian?',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  value: _hasRate,
+                  onChanged: (v) => setState(() => _hasRate = v),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: _hasRate
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: TextFormField(
+                          controller: _rateCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            RupiahInputFormatter(),
+                          ],
+                          decoration: widget
+                              .decoBuilder('Tarif Sewa / Hari (Rp)')
+                              .copyWith(prefixText: 'Rp '),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    _errorText!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.danger,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1D4ED8),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    _saving ? 'Menyimpan...' : 'Simpan Detail',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

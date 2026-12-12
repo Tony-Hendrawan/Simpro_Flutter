@@ -13,6 +13,13 @@ abstract interface class AuthenticationRemoteDataSource {
 
   Future<AuthenticationModel> updateUsername({
     required String username,
+    String? name,
+    required String currentToken,
+  });
+
+  Future<AuthenticationModel> updateProfile({
+    required String name,
+    String? email,
     required String currentToken,
   });
 

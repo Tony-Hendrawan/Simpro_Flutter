@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
@@ -11,6 +11,7 @@ import '../db/app_database.dart';
 import '../network/api_client.dart';
 import '../network/api_exception.dart';
 import '../network/connectivity_service.dart';
+import '../notifications/local_notification_service.dart';
 import '../platform/platform_io.dart';
 import '../storage/token_store.dart';
 
@@ -44,6 +45,15 @@ void simproOutboxDispatcher() {
 
     try {
       final result = await service.flushPending();
+      final localNotifs = LocalNotificationService(
+        db: db,
+        apiClient: apiClient,
+        connectivity: connectivity,
+        canCheck: () async => true,
+        enableSystemNotifications: true,
+      );
+      await localNotifs.init(startForegroundPolling: false);
+      await localNotifs.checkAndNotifyUnread();
       return !result.hasRetryableError;
     } catch (_) {
       return false;
@@ -69,22 +79,14 @@ class OutboxFlushResult {
   });
 }
 
-enum EnqueueStatus {
-  syncedImmediately,
-  queuedOffline,
-  rejectedByServer,
-}
+enum EnqueueStatus { syncedImmediately, queuedOffline, rejectedByServer }
 
 class EnqueueOutcome {
   final EnqueueStatus status;
   final String message;
   final int? statusCode;
 
-  const EnqueueOutcome(
-    this.status,
-    this.message, {
-    this.statusCode,
-  });
+  const EnqueueOutcome(this.status, this.message, {this.statusCode});
 
   bool get isPayloadTooLarge =>
       statusCode == 413 || ApiException.looksLikeTooLargeMessage(message);
@@ -161,6 +163,12 @@ class OutboxService {
     required String path,
     Map<String, dynamic> payload = const {},
     List<ApiFile> files = const [],
+    String entityType = 'generic',
+    String operation = 'request',
+    String? localEntityId,
+    String? serverEntityId,
+    int? dependsOn,
+    int priority = 100,
   }) async {
     final online = await connectivity.checkOnline();
     if (online) {
@@ -172,7 +180,10 @@ class OutboxService {
           files: files,
         );
         onItemSynced?.call(kind);
-        return EnqueueOutcome(EnqueueStatus.syncedImmediately, response.message);
+        return EnqueueOutcome(
+          EnqueueStatus.syncedImmediately,
+          response.message,
+        );
       } on ApiException catch (e) {
         if (!e.isRetryable) {
           return EnqueueOutcome(
@@ -193,7 +204,23 @@ class OutboxService {
       path: path,
       payload: payload,
       files: persistedFiles.map((f) => f.toJson()).toList(),
+      entityType: entityType,
+      operation: operation,
+      localEntityId: localEntityId,
+      serverEntityId: serverEntityId,
+      dependsOn: dependsOn,
+      priority: priority,
     );
+    final queuedLocalId = localEntityId ?? serverEntityId;
+    if (queuedLocalId != null) {
+      await db.upsertLocalEntity(
+        entityType: entityType,
+        localId: queuedLocalId,
+        serverId: serverEntityId,
+        status: 'pending',
+        payload: payload,
+      );
+    }
     await _scheduleBackgroundSync();
 
     return const EnqueueOutcome(
@@ -203,7 +230,6 @@ class OutboxService {
   }
 
   /// Simpan paksa ke antrean lokal (mis. saat mode offline dipilih atau draft lokal).
-  @visibleForTesting
   Future<int> enqueueOnly({
     required String kind,
     required String label,
@@ -211,6 +237,12 @@ class OutboxService {
     required String path,
     Map<String, dynamic> payload = const {},
     List<ApiFile> files = const [],
+    String entityType = 'generic',
+    String operation = 'request',
+    String? localEntityId,
+    String? serverEntityId,
+    int? dependsOn,
+    int priority = 100,
   }) async {
     final persistedFiles = await _persistFilesForOutbox(files);
     final id = await db.enqueueOutbox(
@@ -220,7 +252,23 @@ class OutboxService {
       path: path,
       payload: payload,
       files: persistedFiles.map((f) => f.toJson()).toList(),
+      entityType: entityType,
+      operation: operation,
+      localEntityId: localEntityId,
+      serverEntityId: serverEntityId,
+      dependsOn: dependsOn,
+      priority: priority,
     );
+    final queuedLocalId = localEntityId ?? serverEntityId;
+    if (queuedLocalId != null) {
+      await db.upsertLocalEntity(
+        entityType: entityType,
+        localId: queuedLocalId,
+        serverId: serverEntityId,
+        status: 'pending',
+        payload: payload,
+      );
+    }
     await _scheduleBackgroundSync();
     return id;
   }
@@ -258,16 +306,30 @@ class OutboxService {
 
       for (final item in items) {
         await db.markOutboxSyncing(item.id);
-        final payload = _decodePayload(item.payloadJson);
+        final payload = await _rewriteMappedIds(
+          _decodePayload(item.payloadJson),
+        );
         final files = _decodeFiles(item.filesJson);
 
         try {
-          await apiClient.request(
+          final response = await apiClient.request(
             item.method,
             item.path,
             body: payload,
             files: files,
+            idempotencyKey: 'simpro-outbox-${item.id}',
           );
+          await _recordServerMapping(item, response.dataMap);
+          final localId = item.localEntityId ?? item.serverEntityId;
+          if (localId != null) {
+            await db.upsertLocalEntity(
+              entityType: item.entityType,
+              localId: localId,
+              serverId: _findId(response.dataMap) ?? item.serverEntityId,
+              status: item.operation == 'delete' ? 'deleted' : 'synced',
+              payload: response.dataMap,
+            );
+          }
           await db.deleteOutbox(item.id);
           await _cleanupOutboxFiles(files);
           synced++;
@@ -285,8 +347,28 @@ class OutboxService {
             hasRetryable = true;
             break; // Tunggu koneksi stabil pada percobaan berikutnya
           }
-          // 422 / 403 / 404 (validasi / konflik server): tandai gagal agar user bisa koreksi
-          await db.markOutboxFailed(item.id, e.message);
+          // Konflik server perlu ditinjau user, bukan diulang otomatis.
+          if (e.statusCode == 409) {
+            await db.markOutboxConflict(
+              item.id,
+              e.message,
+              payload: item.payloadJson,
+            );
+          } else {
+            // 422 / 403 / 404: tandai gagal agar user bisa koreksi.
+            await db.markOutboxFailed(item.id, e.message);
+          }
+          final localId = item.localEntityId ?? item.serverEntityId;
+          if (localId != null) {
+            await db.upsertLocalEntity(
+              entityType: item.entityType,
+              localId: localId,
+              serverId: item.serverEntityId,
+              status: e.statusCode == 409 ? 'conflict' : 'failed',
+              payload: payload,
+              lastError: e.message,
+            );
+          }
           failed++;
         } catch (e) {
           await db.markOutboxPendingRetry(item.id, e.toString());
@@ -319,6 +401,52 @@ class OutboxService {
     final files = _decodeFiles(item.filesJson);
     await db.deleteOutbox(item.id);
     await _cleanupOutboxFiles(files);
+  }
+
+  Future<Map<String, dynamic>> _rewriteMappedIds(
+    Map<String, dynamic> payload,
+  ) async {
+    final mappings = await db.allEntityIdMappings();
+    if (mappings.isEmpty) return payload;
+    final values = <String, String>{
+      for (final mapping in mappings) mapping.localId: mapping.serverId,
+    };
+
+    dynamic rewrite(dynamic value) {
+      if (value is Map) {
+        return value.map((key, child) => MapEntry(key, rewrite(child)));
+      }
+      if (value is List) return value.map(rewrite).toList();
+      final mapped = values[value.toString()];
+      if (mapped == null) return value;
+      final number = int.tryParse(mapped);
+      return value is num && number != null ? number : mapped;
+    }
+
+    return Map<String, dynamic>.from(rewrite(payload) as Map);
+  }
+
+  Future<void> _recordServerMapping(
+    OutboxItem item,
+    Map<String, dynamic> response,
+  ) async {
+    final localId = item.localEntityId;
+    if (localId == null || localId.isEmpty) return;
+    final serverId = _findId(response);
+    if (serverId == null || serverId.isEmpty) return;
+    await db.saveEntityIdMapping(
+      entityType: item.entityType,
+      localId: localId,
+      serverId: serverId,
+    );
+  }
+
+  String? _findId(Map<String, dynamic> value) {
+    final direct = value['id'] ?? value['server_id'];
+    if (direct != null) return direct.toString();
+    final data = value['data'];
+    if (data is Map) return _findId(Map<String, dynamic>.from(data));
+    return null;
   }
 
   Future<void> _scheduleBackgroundSync() async {

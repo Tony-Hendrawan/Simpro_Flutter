@@ -16,12 +16,40 @@ class CacheEntries extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+class LocalEntities extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entityType => text()();
+  TextColumn get localId => text()();
+  TextColumn get serverId => text().nullable()();
+  TextColumn get status => text().withDefault(const Constant('synced'))();
+  TextColumn get payloadJson => text().withDefault(const Constant('{}'))();
+  TextColumn get lastError => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
+class EntityIdMappings extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entityType => text()();
+  TextColumn get localId => text()();
+  TextColumn get serverId => text()();
+}
+
 /// Antrean sinkronisasi offline -> server untuk laporan lapangan & pengajuan material.
 class OutboxItems extends Table {
   IntColumn get id => integer().autoIncrement()();
 
   /// `progress.create`, `material_request.create`, `survey.draft`, `survey.submit`.
   TextColumn get kind => text()();
+
+  /// Metadata operasi agar antrean dapat diproses lintas modul dan lintas versi aplikasi.
+  TextColumn get entityType => text().withDefault(const Constant('generic'))();
+  TextColumn get operation => text().withDefault(const Constant('request'))();
+  TextColumn get localEntityId => text().nullable()();
+  TextColumn get serverEntityId => text().nullable()();
+  IntColumn get dependsOn => integer().nullable()();
+  IntColumn get priority => integer().withDefault(const Constant(100))();
+  TextColumn get conflictPayload => text().nullable()();
+  TextColumn get responsePayload => text().nullable()();
 
   /// Label ringkas yang ditampilkan kepada user pada halaman Antrean Sinkronisasi.
   TextColumn get label => text()();
@@ -40,20 +68,46 @@ class OutboxItems extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-@DriftDatabase(tables: [CacheEntries, OutboxItems])
+@DriftDatabase(
+  tables: [CacheEntries, OutboxItems, EntityIdMappings, LocalEntities],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   factory AppDatabase.open() => createPlatformDatabase();
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 4;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(outboxItems, outboxItems.entityType);
+        await m.addColumn(outboxItems, outboxItems.operation);
+        await m.addColumn(outboxItems, outboxItems.localEntityId);
+        await m.addColumn(outboxItems, outboxItems.serverEntityId);
+        await m.addColumn(outboxItems, outboxItems.dependsOn);
+        await m.addColumn(outboxItems, outboxItems.priority);
+        await m.addColumn(outboxItems, outboxItems.conflictPayload);
+        await m.addColumn(outboxItems, outboxItems.responsePayload);
+      }
+      if (from < 3) {
+        await m.createTable(entityIdMappings);
+      }
+      if (from < 4) {
+        await m.createTable(localEntities);
+      }
+    },
+  );
 
   // ── Cache Helpers ──
 
   Future<Map<String, dynamic>?> readCacheMap(String key) async {
-    final row = await (select(cacheEntries)..where((t) => t.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (select(
+      cacheEntries,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
     if (row == null) return null;
     try {
       final decoded = jsonDecode(row.json);
@@ -64,8 +118,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<dynamic>?> readCacheList(String key) async {
-    final row = await (select(cacheEntries)..where((t) => t.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (select(
+      cacheEntries,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
     if (row == null) return null;
     try {
       final decoded = jsonDecode(row.json);
@@ -76,8 +131,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<DateTime?> cacheFetchedAt(String key) async {
-    final row = await (select(cacheEntries)..where((t) => t.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (select(
+      cacheEntries,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
     return row?.fetchedAt;
   }
 
@@ -96,6 +152,89 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> clearCache() => delete(cacheEntries).go();
 
+  // ── Generic local entity projection ──
+
+  Future<void> upsertLocalEntity({
+    required String entityType,
+    required String localId,
+    String? serverId,
+    required String status,
+    required Map<String, dynamic> payload,
+    String? lastError,
+  }) async {
+    final existing =
+        await (select(localEntities)
+              ..where((t) => t.entityType.equals(entityType))
+              ..where((t) => t.localId.equals(localId)))
+            .getSingleOrNull();
+    final companion = LocalEntitiesCompanion(
+      entityType: Value(entityType),
+      localId: Value(localId),
+      serverId: Value(serverId),
+      status: Value(status),
+      payloadJson: Value(jsonEncode(payload)),
+      lastError: Value(lastError),
+      updatedAt: Value(DateTime.now()),
+    );
+    if (existing == null) {
+      await into(localEntities).insert(companion);
+    } else {
+      await (update(
+        localEntities,
+      )..where((t) => t.id.equals(existing.id))).write(companion);
+    }
+  }
+
+  Future<List<LocalEntity>> localEntitiesByType(String entityType) {
+    return (select(localEntities)
+          ..where((t) => t.entityType.equals(entityType))
+          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+        .get();
+  }
+
+  Future<LocalEntity?> localEntity(String entityType, String localId) {
+    return (select(localEntities)
+          ..where((t) => t.entityType.equals(entityType))
+          ..where((t) => t.localId.equals(localId)))
+        .getSingleOrNull();
+  }
+
+  // ── Local/server ID mapping ──
+
+  Future<void> saveEntityIdMapping({
+    required String entityType,
+    required String localId,
+    required String serverId,
+  }) async {
+    final existing =
+        await (select(entityIdMappings)
+              ..where((t) => t.entityType.equals(entityType))
+              ..where((t) => t.localId.equals(localId)))
+            .getSingleOrNull();
+    if (existing == null) {
+      await into(entityIdMappings).insert(
+        EntityIdMappingsCompanion.insert(
+          entityType: entityType,
+          localId: localId,
+          serverId: serverId,
+        ),
+      );
+    } else {
+      await (update(entityIdMappings)..where((t) => t.id.equals(existing.id)))
+          .write(EntityIdMappingsCompanion(serverId: Value(serverId)));
+    }
+  }
+
+  Future<String?> resolveEntityId(String localId) async {
+    final row = await (select(
+      entityIdMappings,
+    )..where((t) => t.localId.equals(localId))).getSingleOrNull();
+    return row?.serverId;
+  }
+
+  Future<List<EntityIdMapping>> allEntityIdMappings() =>
+      select(entityIdMappings).get();
+
   // ── Outbox Helpers ──
 
   Future<int> enqueueOutbox({
@@ -105,10 +244,22 @@ class AppDatabase extends _$AppDatabase {
     required String path,
     Map<String, dynamic> payload = const {},
     List<Map<String, String>> files = const [],
+    String entityType = 'generic',
+    String operation = 'request',
+    String? localEntityId,
+    String? serverEntityId,
+    int? dependsOn,
+    int priority = 100,
   }) {
     return into(outboxItems).insert(
       OutboxItemsCompanion.insert(
         kind: kind,
+        entityType: Value(entityType),
+        operation: Value(operation),
+        localEntityId: Value(localEntityId),
+        serverEntityId: Value(serverEntityId),
+        dependsOn: Value(dependsOn),
+        priority: Value(priority),
         label: label,
         method: method.toUpperCase(),
         path: path,
@@ -119,22 +270,37 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Future<List<OutboxItem>> pendingOutbox() {
-    return (select(outboxItems)
-          ..where((t) => t.status.equals('pending'))
-          ..orderBy([(t) => OrderingTerm.asc(t.id)]))
-        .get();
+  Future<List<OutboxItem>> pendingOutbox() async {
+    final rows =
+        await (select(outboxItems)
+              ..where((t) => t.status.equals('pending'))
+              ..orderBy([
+                (t) => OrderingTerm.asc(t.priority),
+                (t) => OrderingTerm.asc(t.id),
+              ]))
+            .get();
+    final existingIds = (await select(
+      outboxItems,
+    ).get()).map((row) => row.id).toSet();
+    return rows
+        .where(
+          (row) =>
+              row.dependsOn == null || !existingIds.contains(row.dependsOn),
+        )
+        .toList();
   }
 
   Future<List<OutboxItem>> allOutbox() {
-    return (select(outboxItems)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    return (select(
+      outboxItems,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
   }
 
   Stream<int> watchOutboxCount() {
     final count = outboxItems.id.count();
-    return (selectOnly(outboxItems)..addColumns([count]))
-        .watchSingle()
-        .map((row) => row.read(count) ?? 0);
+    return (selectOnly(
+      outboxItems,
+    )..addColumns([count])).watchSingle().map((row) => row.read(count) ?? 0);
   }
 
   Stream<({int active, int failed})> watchOutboxCounts() {
@@ -142,7 +308,7 @@ class AppDatabase extends _$AppDatabase {
       var active = 0;
       var failed = 0;
       for (final row in rows) {
-        if (row.status == 'failed') {
+        if (row.status == 'failed' || row.status == 'conflict') {
           failed++;
         } else {
           active++;
@@ -153,8 +319,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Stream<List<OutboxItem>> watchOutbox() {
-    return (select(outboxItems)..orderBy([(t) => OrderingTerm.asc(t.id)]))
-        .watch();
+    return (select(
+      outboxItems,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).watch();
   }
 
   Future<void> clearOutbox() => delete(outboxItems).go();
@@ -181,10 +348,20 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Future<void> resetStuckSyncing() {
-    return (update(outboxItems)..where((t) => t.status.equals('syncing'))).write(
-      const OutboxItemsCompanion(status: Value('pending')),
+  Future<void> markOutboxConflict(int id, String error, {String? payload}) {
+    return (update(outboxItems)..where((t) => t.id.equals(id))).write(
+      OutboxItemsCompanion(
+        status: const Value('conflict'),
+        attempts: const Value.absent(),
+        lastError: Value(error),
+        conflictPayload: Value(payload),
+      ),
     );
+  }
+
+  Future<void> resetStuckSyncing() {
+    return (update(outboxItems)..where((t) => t.status.equals('syncing')))
+        .write(const OutboxItemsCompanion(status: Value('pending')));
   }
 
   Future<void> retryOutbox(int id) {

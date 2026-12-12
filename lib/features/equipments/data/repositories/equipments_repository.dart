@@ -1,23 +1,17 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
+import '../../domain/entities/equipments_fetch_result.dart' as domain;
+import '../../domain/repositories/equipments_repository_contract.dart';
 import '../models/equipment_model.dart';
 
-class EquipmentsFetchResult {
-  final List<EquipmentModel> equipments;
-  final Map<String, dynamic> stats;
-  final bool fromCache;
+typedef EquipmentsFetchResult = domain.EquipmentsFetchResult;
 
-  const EquipmentsFetchResult({
-    required this.equipments,
-    this.stats = const {},
-    this.fromCache = false,
-  });
-}
-
-class EquipmentsRepository {
+class EquipmentsRepository implements EquipmentsRepositoryContract {
   static const _cacheEquipments = 'equipments.list';
   static const _cacheRentals = 'equipments.rentals';
 
+  @override
   Future<EquipmentsFetchResult> fetchEquipments({
     String status = '',
     String search = '',
@@ -85,6 +79,7 @@ class EquipmentsRepository {
     }
   }
 
+  @override
   Future<List<EquipmentRentalModel>> fetchRentals() async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -99,8 +94,7 @@ class EquipmentsRepository {
       return res.dataList
           .whereType<Map>()
           .map(
-            (e) =>
-                EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
+            (e) => EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
           )
           .toList();
     } on ApiException catch (e) {
@@ -110,9 +104,8 @@ class EquipmentsRepository {
           return raw
               .whereType<Map>()
               .map(
-                (e) => EquipmentRentalModel.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (e) =>
+                    EquipmentRentalModel.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList();
         }
@@ -121,38 +114,84 @@ class EquipmentsRepository {
     }
   }
 
+  @override
   Future<String> createEquipment(Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/equipments',
-      body: payload,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'equipment.create',
+      entityType: 'equipment',
+      operation: 'create',
+      label: 'Tambah peralatan',
+      method: 'POST',
+      path: '/equipments',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
+  @override
   Future<String> updateStatus({
     required int id,
     required String status,
     int? currentProjectId,
     String? condition,
+    double? dailyCost,
     String? notes,
     bool allowWithoutDp = false,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.patch(
-      '/equipments/$id/status',
-      body: {
-        'status': status,
-        'current_project_id': ?currentProjectId,
-        'condition': ?condition,
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
-        if (allowWithoutDp) 'allow_without_dp': true,
-      },
+    final payload = <String, dynamic>{
+      'status': status,
+      'current_project_id': ?currentProjectId,
+      'condition': ?condition,
+      'daily_cost': ?dailyCost,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      if (allowWithoutDp) 'allow_without_dp': true,
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'equipment.status',
+      entityType: 'equipment',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui status peralatan',
+      method: 'PATCH',
+      path: '/equipments/$id/status',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
+  }
+
+  @override
+  Future<String> updateDetails({
+    required int id,
+    required Map<String, dynamic> payload,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'equipment.update',
+      entityType: 'equipment',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui peralatan',
+      method: 'PUT',
+      path: '/equipments/$id/details',
+      payload: payload,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }

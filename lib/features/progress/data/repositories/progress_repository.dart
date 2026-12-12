@@ -2,18 +2,24 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
+import '../../domain/entities/progress_fetch_result.dart';
+import '../../domain/repositories/progress_repository_contract.dart';
+import '../data_sources/progress_local_data_source.dart';
+import '../data_sources/progress_remote_data_source.dart';
 import '../models/progress_report_model.dart';
 
-class ProgressFetchResult {
-  final List<ProgressReportModel> reports;
-  final bool fromCache;
+class ProgressRepository implements ProgressRepositoryContract {
+  final ProgressRemoteDataSource _remoteDataSource;
+  final ProgressLocalDataSource _localDataSource;
 
-  const ProgressFetchResult({required this.reports, this.fromCache = false});
-}
+  ProgressRepository({
+    ProgressRemoteDataSource remoteDataSource =
+        const ProgressRemoteDataSource(),
+    ProgressLocalDataSource localDataSource = const ProgressLocalDataSource(),
+  }) : _remoteDataSource = remoteDataSource,
+       _localDataSource = localDataSource;
 
-class ProgressRepository {
-  static const _cacheKey = 'progress.list.all';
-
+  @override
   Future<ProgressFetchResult> fetchReports({
     int? projectId,
     String search = '',
@@ -21,28 +27,25 @@ class ProgressRepository {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final services = AppServices.instance;
     final filtered = projectId != null || search.trim().isNotEmpty;
     try {
-      final res = await services.apiClient.get(
-        '/progress',
-        query: {
-          'project_id': ?projectId,
-          if (search.trim().isNotEmpty) 'search': search.trim(),
-          'per_page': 30,
-        },
+      final raw = await _remoteDataSource.fetchReports(
+        projectId: projectId,
+        search: search,
       );
-      final items = res.dataList
+      final items = raw
           .whereType<Map>()
-          .map((e) => ProgressReportModel.fromJson(Map<String, dynamic>.from(e)))
+          .map(
+            (e) => ProgressReportModel.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
       if (!filtered) {
-        await services.db.writeCache(_cacheKey, res.dataList);
+        await _localDataSource.cacheReports(raw);
       }
       return ProgressFetchResult(reports: items);
     } on ApiException catch (e) {
       if (e.isRetryable) {
-        final raw = await services.db.readCacheList(_cacheKey);
+        final raw = await _localDataSource.readCachedReports();
         if (raw != null) {
           var items = raw
               .whereType<Map>()
@@ -90,20 +93,17 @@ class ProgressRepository {
     final files = photoFiles.isNotEmpty
         ? photoFiles.take(5).toList()
         : photoPaths
-            .where((p) => p.trim().isNotEmpty)
-            .take(5)
-            .map((p) => ApiFile(field: 'photos[]', path: p))
-            .toList();
+              .where((p) => p.trim().isNotEmpty)
+              .take(5)
+              .map((p) => ApiFile(field: 'photos[]', path: p))
+              .toList();
 
     return AppServices.instance.outbox.submitOrQueue(
       kind: 'progress.create',
       label: 'Progres $newProgress% — $projectName',
       method: 'POST',
       path: '/projects/$projectId/progress',
-      payload: {
-        'progress': newProgress,
-        'notes': notes.trim(),
-      },
+      payload: {'progress': newProgress, 'notes': notes.trim()},
       files: files,
     );
   }

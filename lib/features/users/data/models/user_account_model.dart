@@ -2,18 +2,14 @@ import '../../../../core/ui/app_formatters.dart';
 import '../../domain/entities/user_account_entity.dart';
 
 class UserAccountModel extends UserAccountEntity {
-  final String roleLabel;
-  final bool isOwner;
-  final bool canManagePermissions;
-
   const UserAccountModel({
     required super.id,
     required super.name,
     required super.username,
     required super.role,
-    this.roleLabel = '',
-    this.isOwner = false,
-    this.canManagePermissions = false,
+    super.roleLabel = '',
+    super.isOwner = false,
+    super.canManagePermissions = false,
     required super.joinDate,
   });
 

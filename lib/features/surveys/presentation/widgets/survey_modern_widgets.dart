@@ -6,9 +6,8 @@ import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
-import '../../data/models/survey_model.dart';
-import '../../data/repositories/surveys_repository.dart';
 import '../../domain/entities/survey_entity.dart';
+import '../../domain/use_cases/fetch_survey_detail_use_case.dart';
 
 /// Parse input angka survei (mendukung format Indonesia `1.500`, `12,5`, maupun unit seperti `m2` / `mdpl`).
 double? parseSurveyMetric(String raw) {
@@ -48,68 +47,69 @@ String formatSurveyMetric(
       .toStringAsFixed(2)
       .substring(2)
       .replaceFirst(RegExp(r'0+$'), '');
-  final numText =
-      fractionDigits.isEmpty ? formattedWhole : '$formattedWhole,$fractionDigits';
+  final numText = fractionDigits.isEmpty
+      ? formattedWhole
+      : '$formattedWhole,$fractionDigits';
   return unit.isEmpty ? numText : '$numText $unit';
 }
 
 /// Kartu ringkas spesifikasi fisik lahan (Luas Lahan, Elevasi, Jenis Tanah, Kontur).
 class SurveyLandSpecsBox extends StatelessWidget {
-  final SurveyModel survey;
+  final SurveyEntity survey;
 
   const SurveyLandSpecsBox({super.key, required this.survey});
 
   @override
   Widget build(BuildContext context) {
     Widget cell(IconData icon, String label, String value) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: const Color(0xFFD6E3F4)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(icon, size: 13, color: const Color(0xFF1E3A8A)),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
+              Icon(icon, size: 13, color: AppColors.primary),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.muted,
                   ),
-                ],
-              ),
-              const SizedBox(height: 3),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
                 ),
               ),
             ],
           ),
-        );
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+        ],
+      ),
+    );
 
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F8FF),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFDCE6F4)),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         children: [
@@ -168,28 +168,60 @@ class SurveyLandSpecsBox extends StatelessWidget {
 
 /// Warna status survei yang dipakai bersama halaman Survei Lokasi & Validasi Survei.
 Color surveyStatusColor(String status) => switch (status.trim().toLowerCase()) {
-      'approved' || 'accepted' => AppColors.success,
-      'rejected' => AppColors.danger,
-      'review' => const Color(0xFF1D4ED8),
-      'pending' => AppColors.warning,
-      _ => AppColors.muted,
-    };
+  'approved' || 'accepted' => AppColors.success,
+  'rejected' => AppColors.danger,
+  'review' => const Color(0xFF1D4ED8),
+  'pending' => AppColors.warning,
+  _ => AppColors.muted,
+};
 
 /// Label status survei dalam Bahasa Indonesia untuk lencana & ringkasan status.
-String surveyStatusLabel(String status) => switch (status.trim().toLowerCase()) {
+String surveyStatusLabel(String status) =>
+    switch (status.trim().toLowerCase()) {
       'draft' => 'Draf',
       'pending' => 'Menunggu',
       'review' => 'Sedang Ditinjau',
       'approved' || 'accepted' => 'Diterima',
       'rejected' => 'Ditolak',
-      final other => other.isEmpty
-          ? '-'
-          : '${other[0].toUpperCase()}${other.substring(1)}',
+      final other =>
+        other.isEmpty ? '-' : '${other[0].toUpperCase()}${other.substring(1)}',
     };
 
 /// Dekorasi input modern untuk form & dropdown survei.
-InputDecoration surveyInputDecoration(String label, {IconData? icon}) =>
-    appModernInputDecoration(label, icon: icon);
+InputDecoration surveyInputDecoration(
+  String label, {
+  IconData? icon,
+  bool required = false,
+}) {
+  final base = appModernInputDecoration(label, icon: icon);
+  if (!required) return base;
+  return InputDecoration(
+    label: Text.rich(
+      TextSpan(
+        text: label,
+        children: const [
+          TextSpan(
+            text: ' *',
+            style: TextStyle(
+              color: AppColors.danger,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    ),
+    labelStyle: base.labelStyle,
+    prefixIcon: base.prefixIcon,
+    filled: base.filled,
+    fillColor: base.fillColor,
+    contentPadding: base.contentPadding,
+    border: base.border,
+    enabledBorder: base.enabledBorder,
+    focusedBorder: base.focusedBorder,
+    errorBorder: base.errorBorder,
+    focusedErrorBorder: base.focusedErrorBorder,
+  );
+}
 
 /// Dropdown modern bergaya kartu untuk memilih satu nilai dari daftar tetap.
 class SurveyDropdownField<T> extends StatelessWidget {
@@ -223,7 +255,7 @@ class SurveyDropdownField<T> extends StatelessWidget {
   }
 }
 
-/// Wadah kartu survei bergaya minimalis modern.
+/// Wadah baris survei putih datar bersih (#FFFFFF).
 class SurveyCardShell extends StatelessWidget {
   final Widget child;
 
@@ -231,27 +263,17 @@ class SurveyCardShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFD6E3F4)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A1E3A8A),
-            blurRadius: 14,
-            offset: Offset(0, 4),
-          ),
-        ],
+    return ColoredBox(
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: child,
       ),
-      child: child,
     );
   }
 }
 
-/// Lencana status survei berbahasa Indonesia (Draf, Menunggu, Sedang Ditinjau, Diterima, Ditolak).
+/// Teks status survei berwarna semantik lembut (tanpa pill penuh).
 class SurveyStatusBadge extends StatelessWidget {
   final String status;
 
@@ -260,27 +282,20 @@ class SurveyStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = surveyStatusColor(status);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Text(
-        surveyStatusLabel(status),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w800,
-          color: color,
-        ),
+    return Text(
+      surveyStatusLabel(status),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        color: color,
       ),
     );
   }
 }
 
-/// Panel kaca berisi pencarian + chip filter status, dipakai bersama oleh halaman Survei & Validasi.
+/// Panel pencarian pill putih + tab garis bawah (underline), dipakai bersama oleh halaman Survei & Validasi.
 class SurveyFilterPanel extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
@@ -307,23 +322,140 @@ class SurveyFilterPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppModernFilterPanel(
-      controller: controller,
-      hint: hint,
-      filters: filters,
-      selected: selected,
-      onTextChanged: onTextChanged,
-      onSubmit: onSubmit,
-      onClear: onClear,
-      onSelect: onSelect,
-      footer: footer,
+    return ColoredBox(
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x0A0F172A),
+                    blurRadius: 12,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: TextField(
+                controller: controller,
+                onChanged: (_) => onTextChanged(),
+                onSubmitted: (_) => onSubmit(),
+                style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.subtle,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: AppColors.muted,
+                  ),
+                  suffixIcon: controller.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Hapus pencarian',
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
+                          onPressed: onClear,
+                        ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF1D4ED8),
+                      width: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (filters.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: List.generate(filters.length, (index) {
+                  final f = filters[index];
+                  final isSelected = selected == f.$1;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      right: index == filters.length - 1 ? 0 : 20,
+                    ),
+                    child: InkWell(
+                      onTap: () => onSelect(f.$1),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              f.$2,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: isSelected
+                                    ? const Color(0xFF1D4ED8)
+                                    : AppColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              height: 2.5,
+                              width: isSelected ? 26 : 0,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1D4ED8),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ?footer,
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+        ],
+      ),
     );
   }
 }
 
 /// Deretan lampiran survei: foto dapat diketuk (pratinjau zoom), dokumen non-foto dapat diunduh bila [onOpenDocument] diberikan.
 class SurveyDocumentsStrip extends StatelessWidget {
-  final SurveyModel survey;
+  final SurveyEntity survey;
   final ValueChanged<SurveyDocumentItem>? onOpenDocument;
 
   const SurveyDocumentsStrip({
@@ -404,7 +536,7 @@ class SurveyDocumentsStrip extends StatelessWidget {
       color: const Color(0xFFF4F8FF),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: Color(0xFFD6E3F4)),
+        side: const BorderSide(color: AppColors.border),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -419,7 +551,7 @@ class SurveyDocumentsStrip extends StatelessWidget {
                     ? Icons.picture_as_pdf_outlined
                     : Icons.insert_drive_file_outlined,
                 size: 16,
-                color: const Color(0xFF1E3A8A),
+                color: AppColors.primary,
               ),
               const SizedBox(width: 6),
               ConstrainedBox(
@@ -431,7 +563,7 @@ class SurveyDocumentsStrip extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1E3A8A),
+                    color: AppColors.primary,
                   ),
                 ),
               ),
@@ -446,11 +578,11 @@ class SurveyDocumentsStrip extends StatelessWidget {
 /// Sheet detail survei yang otomatis memuat `GET /site-surveys/{id}` agar data & status baca notifikasi terbaru.
 Future<void> showSurveyDetailSheet(
   BuildContext context, {
-  required SurveyModel survey,
-  required SurveysRepository repo,
+  required SurveyEntity survey,
+  required FetchSurveyDetailUseCase fetchSurveyDetail,
   ValueChanged<SurveyDocumentItem>? onOpenDocument,
-  List<Widget> Function(BuildContext sheetContext, SurveyModel current)?
-      actionsBuilder,
+  List<Widget> Function(BuildContext sheetContext, SurveyEntity current)?
+  actionsBuilder,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -459,7 +591,7 @@ Future<void> showSurveyDetailSheet(
     barrierColor: const Color(0x66091020),
     builder: (ctx) => _SurveyDetailSheet(
       initialSurvey: survey,
-      repo: repo,
+      fetchSurveyDetail: fetchSurveyDetail,
       onOpenDocument: onOpenDocument,
       actionsBuilder: actionsBuilder,
     ),
@@ -467,15 +599,15 @@ Future<void> showSurveyDetailSheet(
 }
 
 class _SurveyDetailSheet extends StatefulWidget {
-  final SurveyModel initialSurvey;
-  final SurveysRepository repo;
+  final SurveyEntity initialSurvey;
+  final FetchSurveyDetailUseCase fetchSurveyDetail;
   final ValueChanged<SurveyDocumentItem>? onOpenDocument;
-  final List<Widget> Function(BuildContext sheetContext, SurveyModel current)?
-      actionsBuilder;
+  final List<Widget> Function(BuildContext sheetContext, SurveyEntity current)?
+  actionsBuilder;
 
   const _SurveyDetailSheet({
     required this.initialSurvey,
-    required this.repo,
+    required this.fetchSurveyDetail,
     this.onOpenDocument,
     this.actionsBuilder,
   });
@@ -485,7 +617,7 @@ class _SurveyDetailSheet extends StatefulWidget {
 }
 
 class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
-  late SurveyModel _survey = widget.initialSurvey;
+  late SurveyEntity _survey = widget.initialSurvey;
   bool _refreshing = false;
 
   @override
@@ -498,7 +630,7 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
     if (!AppServices.isInitialized || _survey.id <= 0) return;
     setState(() => _refreshing = true);
     try {
-      final latest = await widget.repo.fetchSurveyDetail(_survey.id);
+      final latest = await widget.fetchSurveyDetail(_survey.id);
       if (!mounted) return;
       setState(() {
         _survey = latest;
@@ -516,35 +648,35 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
     final actions = widget.actionsBuilder?.call(context, s) ?? const <Widget>[];
 
     Widget row(String label, String val) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 112,
-                child: Text(
-                  label,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  val,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
           ),
-        );
+          Expanded(
+            child: Text(
+              val,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       child: Container(
-        color: Colors.white,
+        color: AppColors.surface,
         padding: EdgeInsets.fromLTRB(
           20,
           10,
@@ -562,7 +694,7 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD6E3F4),
+                    color: AppColors.border,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -615,9 +747,9 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
+                  color: AppColors.background,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFDCE6F4)),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -687,11 +819,7 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
               ],
               if (actions.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: actions,
-                ),
+                Wrap(spacing: 8, runSpacing: 8, children: actions),
               ],
             ],
           ),

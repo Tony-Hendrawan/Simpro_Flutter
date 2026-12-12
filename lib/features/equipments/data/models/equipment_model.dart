@@ -1,32 +1,20 @@
 import '../../domain/entities/equipment_entity.dart';
+import '../../domain/entities/equipment_rental_entity.dart';
 
-class EquipmentRentalModel {
-  final int id;
-  final int equipmentId;
-  final String equipmentName;
-  final String equipmentCode;
-  final String projectName;
-  final String? borrowedAt;
-  final String? returnedAt;
-  final String returnStatus;
-  final int daysBilled;
-  final double dailyCostSnapshot;
-  final double totalCost;
-  final String? notes;
-
+class EquipmentRentalModel extends EquipmentRentalEntity {
   const EquipmentRentalModel({
-    required this.id,
-    required this.equipmentId,
-    required this.equipmentName,
-    required this.equipmentCode,
-    required this.projectName,
-    this.borrowedAt,
-    this.returnedAt,
-    required this.returnStatus,
-    this.daysBilled = 0,
-    this.dailyCostSnapshot = 0,
-    this.totalCost = 0,
-    this.notes,
+    required super.id,
+    required super.equipmentId,
+    required super.equipmentName,
+    required super.equipmentCode,
+    required super.projectName,
+    super.borrowedAt,
+    super.returnedAt,
+    required super.returnStatus,
+    super.daysBilled,
+    super.dailyCostSnapshot,
+    super.totalCost,
+    super.notes,
   });
 
   factory EquipmentRentalModel.fromJson(Map<String, dynamic> json) {
@@ -53,6 +41,7 @@ class EquipmentModel extends EquipmentEntity {
     required super.id,
     required super.code,
     required super.name,
+    super.brand,
     required super.status,
     required super.condition,
     required super.dailyCost,
@@ -65,10 +54,12 @@ class EquipmentModel extends EquipmentEntity {
     final project = json['project'] is Map
         ? Map<String, dynamic>.from(json['project'] as Map)
         : null;
+    final rawBrand = json['brand']?.toString().trim();
     return EquipmentModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
       code: json['code']?.toString() ?? '-',
       name: json['name']?.toString() ?? '-',
+      brand: (rawBrand != null && rawBrand.isNotEmpty) ? rawBrand : null,
       status: json['status']?.toString() ?? 'tersedia',
       condition: json['condition']?.toString() ?? 'Baik',
       dailyCost: (json['daily_cost'] as num?)?.toDouble() ?? 0.0,
