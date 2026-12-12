@@ -211,6 +211,16 @@ class OutboxService {
       dependsOn: dependsOn,
       priority: priority,
     );
+    final queuedLocalId = localEntityId ?? serverEntityId;
+    if (queuedLocalId != null) {
+      await db.upsertLocalEntity(
+        entityType: entityType,
+        localId: queuedLocalId,
+        serverId: serverEntityId,
+        status: 'pending',
+        payload: payload,
+      );
+    }
     await _scheduleBackgroundSync();
 
     return const EnqueueOutcome(
@@ -249,6 +259,16 @@ class OutboxService {
       dependsOn: dependsOn,
       priority: priority,
     );
+    final queuedLocalId = localEntityId ?? serverEntityId;
+    if (queuedLocalId != null) {
+      await db.upsertLocalEntity(
+        entityType: entityType,
+        localId: queuedLocalId,
+        serverId: serverEntityId,
+        status: 'pending',
+        payload: payload,
+      );
+    }
     await _scheduleBackgroundSync();
     return id;
   }
@@ -300,6 +320,16 @@ class OutboxService {
             idempotencyKey: 'simpro-outbox-${item.id}',
           );
           await _recordServerMapping(item, response.dataMap);
+          final localId = item.localEntityId ?? item.serverEntityId;
+          if (localId != null) {
+            await db.upsertLocalEntity(
+              entityType: item.entityType,
+              localId: localId,
+              serverId: _findId(response.dataMap) ?? item.serverEntityId,
+              status: item.operation == 'delete' ? 'deleted' : 'synced',
+              payload: response.dataMap,
+            );
+          }
           await db.deleteOutbox(item.id);
           await _cleanupOutboxFiles(files);
           synced++;
@@ -327,6 +357,17 @@ class OutboxService {
           } else {
             // 422 / 403 / 404: tandai gagal agar user bisa koreksi.
             await db.markOutboxFailed(item.id, e.message);
+          }
+          final localId = item.localEntityId ?? item.serverEntityId;
+          if (localId != null) {
+            await db.upsertLocalEntity(
+              entityType: item.entityType,
+              localId: localId,
+              serverId: item.serverEntityId,
+              status: e.statusCode == 409 ? 'conflict' : 'failed',
+              payload: payload,
+              lastError: e.message,
+            );
           }
           failed++;
         } catch (e) {
