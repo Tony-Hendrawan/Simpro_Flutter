@@ -1,5 +1,6 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../models/user_account_model.dart';
 import '../../domain/entities/user_permission_config.dart';
 import '../../domain/entities/users_fetch_result.dart';
@@ -87,11 +88,19 @@ class UsersRepository implements UsersRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/users',
-      body: payload,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'user.create',
+      entityType: 'user',
+      operation: 'create',
+      label: 'Tambah pengguna',
+      method: 'POST',
+      path: '/users',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -99,11 +108,20 @@ class UsersRepository implements UsersRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/users/$id',
-      body: payload,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'user.update',
+      entityType: 'user',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui pengguna',
+      method: 'PUT',
+      path: '/users/$id',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -167,14 +185,24 @@ class UsersRepository implements UsersRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/users/$id/permissions',
-      body: {
-        'permissions': permissions,
-        'dashboard_widgets': visibleDashboardWidgets,
-      },
+    final payload = {
+      'permissions': permissions,
+      'dashboard_widgets': visibleDashboardWidgets,
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'user.permissions.update',
+      entityType: 'user_permission',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui izin pengguna',
+      method: 'PUT',
+      path: '/users/$id/permissions',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -193,15 +221,20 @@ class UsersRepository implements UsersRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = id == null
-        ? await AppServices.instance.apiClient.post(
-            '/roles',
-            body: {'name': name, 'permissions': permissions},
-          )
-        : await AppServices.instance.apiClient.put(
-            '/roles/$id',
-            body: {'name': name, 'permissions': permissions},
-          );
-    return res.message;
+    final payload = {'name': name, 'permissions': permissions};
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: id == null ? 'role.create' : 'role.update',
+      entityType: 'role',
+      operation: id == null ? 'create' : 'update',
+      serverEntityId: id?.toString(),
+      label: id == null ? 'Tambah peran' : 'Perbarui peran',
+      method: id == null ? 'POST' : 'PUT',
+      path: id == null ? '/roles' : '/roles/$id',
+      payload: payload,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }
