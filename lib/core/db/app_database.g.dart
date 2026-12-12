@@ -1624,6 +1624,511 @@ class EntityIdMappingsCompanion extends UpdateCompanion<EntityIdMapping> {
   }
 }
 
+class $LocalEntitiesTable extends LocalEntities
+    with TableInfo<$LocalEntitiesTable, LocalEntity> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalEntitiesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localIdMeta = const VerificationMeta(
+    'localId',
+  );
+  @override
+  late final GeneratedColumn<String> localId = GeneratedColumn<String>(
+    'local_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('synced'),
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    entityType,
+    localId,
+    serverId,
+    status,
+    payloadJson,
+    lastError,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_entities';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LocalEntity> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('local_id')) {
+      context.handle(
+        _localIdMeta,
+        localId.isAcceptableOrUnknown(data['local_id']!, _localIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_localIdMeta);
+    }
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalEntity map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalEntity(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      localId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_id'],
+      )!,
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_id'],
+      ),
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $LocalEntitiesTable createAlias(String alias) {
+    return $LocalEntitiesTable(attachedDatabase, alias);
+  }
+}
+
+class LocalEntity extends DataClass implements Insertable<LocalEntity> {
+  final int id;
+  final String entityType;
+  final String localId;
+  final String? serverId;
+  final String status;
+  final String payloadJson;
+  final String? lastError;
+  final DateTime updatedAt;
+  const LocalEntity({
+    required this.id,
+    required this.entityType,
+    required this.localId,
+    this.serverId,
+    required this.status,
+    required this.payloadJson,
+    this.lastError,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['entity_type'] = Variable<String>(entityType);
+    map['local_id'] = Variable<String>(localId);
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<String>(serverId);
+    }
+    map['status'] = Variable<String>(status);
+    map['payload_json'] = Variable<String>(payloadJson);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  LocalEntitiesCompanion toCompanion(bool nullToAbsent) {
+    return LocalEntitiesCompanion(
+      id: Value(id),
+      entityType: Value(entityType),
+      localId: Value(localId),
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
+      status: Value(status),
+      payloadJson: Value(payloadJson),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory LocalEntity.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalEntity(
+      id: serializer.fromJson<int>(json['id']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      localId: serializer.fromJson<String>(json['localId']),
+      serverId: serializer.fromJson<String?>(json['serverId']),
+      status: serializer.fromJson<String>(json['status']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'entityType': serializer.toJson<String>(entityType),
+      'localId': serializer.toJson<String>(localId),
+      'serverId': serializer.toJson<String?>(serverId),
+      'status': serializer.toJson<String>(status),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'lastError': serializer.toJson<String?>(lastError),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  LocalEntity copyWith({
+    int? id,
+    String? entityType,
+    String? localId,
+    Value<String?> serverId = const Value.absent(),
+    String? status,
+    String? payloadJson,
+    Value<String?> lastError = const Value.absent(),
+    DateTime? updatedAt,
+  }) => LocalEntity(
+    id: id ?? this.id,
+    entityType: entityType ?? this.entityType,
+    localId: localId ?? this.localId,
+    serverId: serverId.present ? serverId.value : this.serverId,
+    status: status ?? this.status,
+    payloadJson: payloadJson ?? this.payloadJson,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  LocalEntity copyWithCompanion(LocalEntitiesCompanion data) {
+    return LocalEntity(
+      id: data.id.present ? data.id.value : this.id,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      localId: data.localId.present ? data.localId.value : this.localId,
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+      status: data.status.present ? data.status.value : this.status,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalEntity(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('localId: $localId, ')
+          ..write('serverId: $serverId, ')
+          ..write('status: $status, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('lastError: $lastError, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    entityType,
+    localId,
+    serverId,
+    status,
+    payloadJson,
+    lastError,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalEntity &&
+          other.id == this.id &&
+          other.entityType == this.entityType &&
+          other.localId == this.localId &&
+          other.serverId == this.serverId &&
+          other.status == this.status &&
+          other.payloadJson == this.payloadJson &&
+          other.lastError == this.lastError &&
+          other.updatedAt == this.updatedAt);
+}
+
+class LocalEntitiesCompanion extends UpdateCompanion<LocalEntity> {
+  final Value<int> id;
+  final Value<String> entityType;
+  final Value<String> localId;
+  final Value<String?> serverId;
+  final Value<String> status;
+  final Value<String> payloadJson;
+  final Value<String?> lastError;
+  final Value<DateTime> updatedAt;
+  const LocalEntitiesCompanion({
+    this.id = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.localId = const Value.absent(),
+    this.serverId = const Value.absent(),
+    this.status = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  LocalEntitiesCompanion.insert({
+    this.id = const Value.absent(),
+    required String entityType,
+    required String localId,
+    this.serverId = const Value.absent(),
+    this.status = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.lastError = const Value.absent(),
+    required DateTime updatedAt,
+  }) : entityType = Value(entityType),
+       localId = Value(localId),
+       updatedAt = Value(updatedAt);
+  static Insertable<LocalEntity> custom({
+    Expression<int>? id,
+    Expression<String>? entityType,
+    Expression<String>? localId,
+    Expression<String>? serverId,
+    Expression<String>? status,
+    Expression<String>? payloadJson,
+    Expression<String>? lastError,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entityType != null) 'entity_type': entityType,
+      if (localId != null) 'local_id': localId,
+      if (serverId != null) 'server_id': serverId,
+      if (status != null) 'status': status,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (lastError != null) 'last_error': lastError,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  LocalEntitiesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? entityType,
+    Value<String>? localId,
+    Value<String?>? serverId,
+    Value<String>? status,
+    Value<String>? payloadJson,
+    Value<String?>? lastError,
+    Value<DateTime>? updatedAt,
+  }) {
+    return LocalEntitiesCompanion(
+      id: id ?? this.id,
+      entityType: entityType ?? this.entityType,
+      localId: localId ?? this.localId,
+      serverId: serverId ?? this.serverId,
+      status: status ?? this.status,
+      payloadJson: payloadJson ?? this.payloadJson,
+      lastError: lastError ?? this.lastError,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (localId.present) {
+      map['local_id'] = Variable<String>(localId.value);
+    }
+    if (serverId.present) {
+      map['server_id'] = Variable<String>(serverId.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalEntitiesCompanion(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('localId: $localId, ')
+          ..write('serverId: $serverId, ')
+          ..write('status: $status, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('lastError: $lastError, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1632,6 +2137,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $EntityIdMappingsTable entityIdMappings = $EntityIdMappingsTable(
     this,
   );
+  late final $LocalEntitiesTable localEntities = $LocalEntitiesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1640,6 +2146,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cacheEntries,
     outboxItems,
     entityIdMappings,
+    localEntities,
   ];
 }
 
@@ -2487,6 +2994,270 @@ typedef $$EntityIdMappingsTableProcessedTableManager =
       EntityIdMapping,
       PrefetchHooks Function()
     >;
+typedef $$LocalEntitiesTableCreateCompanionBuilder =
+    LocalEntitiesCompanion Function({
+      Value<int> id,
+      required String entityType,
+      required String localId,
+      Value<String?> serverId,
+      Value<String> status,
+      Value<String> payloadJson,
+      Value<String?> lastError,
+      required DateTime updatedAt,
+    });
+typedef $$LocalEntitiesTableUpdateCompanionBuilder =
+    LocalEntitiesCompanion Function({
+      Value<int> id,
+      Value<String> entityType,
+      Value<String> localId,
+      Value<String?> serverId,
+      Value<String> status,
+      Value<String> payloadJson,
+      Value<String?> lastError,
+      Value<DateTime> updatedAt,
+    });
+
+class $$LocalEntitiesTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalEntitiesTable> {
+  $$LocalEntitiesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localId => $composableBuilder(
+    column: $table.localId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalEntitiesTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalEntitiesTable> {
+  $$LocalEntitiesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localId => $composableBuilder(
+    column: $table.localId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalEntitiesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalEntitiesTable> {
+  $$LocalEntitiesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get localId =>
+      $composableBuilder(column: $table.localId, builder: (column) => column);
+
+  GeneratedColumn<String> get serverId =>
+      $composableBuilder(column: $table.serverId, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$LocalEntitiesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalEntitiesTable,
+          LocalEntity,
+          $$LocalEntitiesTableFilterComposer,
+          $$LocalEntitiesTableOrderingComposer,
+          $$LocalEntitiesTableAnnotationComposer,
+          $$LocalEntitiesTableCreateCompanionBuilder,
+          $$LocalEntitiesTableUpdateCompanionBuilder,
+          (
+            LocalEntity,
+            BaseReferences<_$AppDatabase, $LocalEntitiesTable, LocalEntity>,
+          ),
+          LocalEntity,
+          PrefetchHooks Function()
+        > {
+  $$LocalEntitiesTableTableManager(_$AppDatabase db, $LocalEntitiesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalEntitiesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalEntitiesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalEntitiesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> localId = const Value.absent(),
+                Value<String?> serverId = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => LocalEntitiesCompanion(
+                id: id,
+                entityType: entityType,
+                localId: localId,
+                serverId: serverId,
+                status: status,
+                payloadJson: payloadJson,
+                lastError: lastError,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String entityType,
+                required String localId,
+                Value<String?> serverId = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                required DateTime updatedAt,
+              }) => LocalEntitiesCompanion.insert(
+                id: id,
+                entityType: entityType,
+                localId: localId,
+                serverId: serverId,
+                status: status,
+                payloadJson: payloadJson,
+                lastError: lastError,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LocalEntitiesTable, LocalEntity>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $LocalEntitiesTable,
+                    LocalEntity
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalEntitiesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalEntitiesTable,
+      LocalEntity,
+      $$LocalEntitiesTableFilterComposer,
+      $$LocalEntitiesTableOrderingComposer,
+      $$LocalEntitiesTableAnnotationComposer,
+      $$LocalEntitiesTableCreateCompanionBuilder,
+      $$LocalEntitiesTableUpdateCompanionBuilder,
+      (
+        LocalEntity,
+        BaseReferences<_$AppDatabase, $LocalEntitiesTable, LocalEntity>,
+      ),
+      LocalEntity,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2497,4 +3268,6 @@ class $AppDatabaseManager {
       $$OutboxItemsTableTableManager(_db, _db.outboxItems);
   $$EntityIdMappingsTableTableManager get entityIdMappings =>
       $$EntityIdMappingsTableTableManager(_db, _db.entityIdMappings);
+  $$LocalEntitiesTableTableManager get localEntities =>
+      $$LocalEntitiesTableTableManager(_db, _db.localEntities);
 }
