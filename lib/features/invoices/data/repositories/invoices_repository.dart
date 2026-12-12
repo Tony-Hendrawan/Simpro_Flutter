@@ -1,6 +1,7 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../domain/entities/company_document_entity.dart';
 import '../../domain/entities/invoice_project_autofill.dart';
 import '../../domain/entities/invoices_fetch_result.dart' as domain;
@@ -518,10 +519,19 @@ class InvoicesRepository implements InvoicesRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/invoices/$id/archive-to-project',
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'invoice.archive',
+      entityType: 'invoice',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Arsipkan dokumen invoice',
+      method: 'POST',
+      path: '/invoices/$id/archive-to-project',
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -550,7 +560,18 @@ class InvoicesRepository implements InvoicesRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.delete('/invoices/$id');
-    return res.message;
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'invoice.delete',
+      entityType: 'invoice',
+      operation: 'delete',
+      serverEntityId: '$id',
+      label: 'Hapus dokumen invoice',
+      method: 'DELETE',
+      path: '/invoices/$id',
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }
