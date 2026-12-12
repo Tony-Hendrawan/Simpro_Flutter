@@ -286,17 +286,20 @@ class OutboxService {
 
       for (final item in items) {
         await db.markOutboxSyncing(item.id);
-        final payload = _decodePayload(item.payloadJson);
+        final payload = await _rewriteMappedIds(
+          _decodePayload(item.payloadJson),
+        );
         final files = _decodeFiles(item.filesJson);
 
         try {
-          await apiClient.request(
+          final response = await apiClient.request(
             item.method,
             item.path,
             body: payload,
             files: files,
             idempotencyKey: 'simpro-outbox-${item.id}',
           );
+          await _recordServerMapping(item, response.dataMap);
           await db.deleteOutbox(item.id);
           await _cleanupOutboxFiles(files);
           synced++;
@@ -348,6 +351,52 @@ class OutboxService {
     final files = _decodeFiles(item.filesJson);
     await db.deleteOutbox(item.id);
     await _cleanupOutboxFiles(files);
+  }
+
+  Future<Map<String, dynamic>> _rewriteMappedIds(
+    Map<String, dynamic> payload,
+  ) async {
+    final mappings = await db.allEntityIdMappings();
+    if (mappings.isEmpty) return payload;
+    final values = <String, String>{
+      for (final mapping in mappings) mapping.localId: mapping.serverId,
+    };
+
+    dynamic rewrite(dynamic value) {
+      if (value is Map) {
+        return value.map((key, child) => MapEntry(key, rewrite(child)));
+      }
+      if (value is List) return value.map(rewrite).toList();
+      final mapped = values[value.toString()];
+      if (mapped == null) return value;
+      final number = int.tryParse(mapped);
+      return value is num && number != null ? number : mapped;
+    }
+
+    return Map<String, dynamic>.from(rewrite(payload) as Map);
+  }
+
+  Future<void> _recordServerMapping(
+    OutboxItem item,
+    Map<String, dynamic> response,
+  ) async {
+    final localId = item.localEntityId;
+    if (localId == null || localId.isEmpty) return;
+    final serverId = _findId(response);
+    if (serverId == null || serverId.isEmpty) return;
+    await db.saveEntityIdMapping(
+      entityType: item.entityType,
+      localId: localId,
+      serverId: serverId,
+    );
+  }
+
+  String? _findId(Map<String, dynamic> value) {
+    final direct = value['id'] ?? value['server_id'];
+    if (direct != null) return direct.toString();
+    final data = value['data'];
+    if (data is Map) return _findId(Map<String, dynamic>.from(data));
+    return null;
   }
 
   Future<void> _scheduleBackgroundSync() async {
