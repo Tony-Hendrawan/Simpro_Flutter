@@ -132,7 +132,7 @@ class DashboardApiCacheBanner extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Menampilkan Data API Sebelumnya',
+                            'Menampilkan data terakhir tersimpan',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -141,7 +141,7 @@ class DashboardApiCacheBanner extends StatelessWidget {
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            '${summary.cacheReason ?? 'Koneksi belum terhubung.'} · ${AppFormatters.dateTimeShort(summary.fetchedAt)}',
+                            'Koneksi ke server belum tersedia · diperbarui ${AppFormatters.dateTimeShort(summary.fetchedAt)} · ketuk untuk mencoba lagi',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
