@@ -1,5 +1,6 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../domain/entities/notification_entity.dart';
 import '../../domain/entities/notification_page_result.dart' as domain;
 import '../../domain/repositories/notification_repository_contract.dart';
@@ -97,23 +98,38 @@ class NotificationRepository implements NotificationRepositoryContract {
   @override
   Future<int?> markAsRead(String id) async {
     if (!AppServices.isInitialized) return null;
-    final res = await AppServices.instance.apiClient.post(
-      '/notifications/$id/read',
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'notification.read',
+      entityType: 'notification',
+      operation: 'update',
+      serverEntityId: id,
+      label: 'Tandai notifikasi telah dibaca',
+      method: 'POST',
+      path: '/notifications/$id/read',
     );
-    final serverUnread = (res.meta?['unread_count'] as num?)?.toInt();
-    await _syncCacheMarkAsRead(id: id, unreadCountOverride: serverUnread);
-    return serverUnread;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    await _syncCacheMarkAsRead(id: id);
+    return null;
   }
 
   @override
   Future<int> markAllAsRead() async {
     if (!AppServices.isInitialized) return 0;
-    final res = await AppServices.instance.apiClient.post(
-      '/notifications/mark-all-read',
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'notification.read_all',
+      entityType: 'notification',
+      operation: 'update',
+      label: 'Tandai semua notifikasi telah dibaca',
+      method: 'POST',
+      path: '/notifications/mark-all-read',
     );
-    final serverUnread = (res.meta?['unread_count'] as num?)?.toInt() ?? 0;
-    await _syncCacheMarkAllRead(unreadCount: serverUnread);
-    return serverUnread;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    await _syncCacheMarkAllRead(unreadCount: 0);
+    return 0;
   }
 
   Future<void> _syncCacheMarkAsRead({
