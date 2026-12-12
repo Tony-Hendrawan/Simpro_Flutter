@@ -1,6 +1,7 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../../material_requests/data/models/material_request_model.dart';
 import '../../domain/entities/material_attachment.dart';
 import '../../domain/entities/materials_catalog_result.dart';
@@ -185,14 +186,24 @@ class MaterialsRepository implements MaterialsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/materials/project-items/$materialRequestId/return-to-warehouse',
-      body: {
-        'quantity': quantity,
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
-      },
+    final payload = <String, dynamic>{
+      'quantity': quantity,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'material.leftover.return',
+      entityType: 'material_request',
+      operation: 'update',
+      serverEntityId: '$materialRequestId',
+      label: 'Kembalikan sisa material',
+      method: 'POST',
+      path: '/materials/project-items/$materialRequestId/return-to-warehouse',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -276,12 +287,19 @@ class MaterialsRepository implements MaterialsRepositoryContract {
               ? [ApiFile(field: 'delivery_order_path', path: deliveryOrderPath)]
               : const <ApiFile>[]);
 
-    final res = await AppServices.instance.apiClient.request(
-      'POST',
-      '/materials/transactions',
-      body: fields,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'material.transaction.create',
+      entityType: 'material_transaction',
+      operation: 'create',
+      label: 'Catat transaksi material',
+      method: 'POST',
+      path: '/materials/transactions',
+      payload: fields,
       files: files,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }
