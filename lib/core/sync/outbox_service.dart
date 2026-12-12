@@ -79,22 +79,14 @@ class OutboxFlushResult {
   });
 }
 
-enum EnqueueStatus {
-  syncedImmediately,
-  queuedOffline,
-  rejectedByServer,
-}
+enum EnqueueStatus { syncedImmediately, queuedOffline, rejectedByServer }
 
 class EnqueueOutcome {
   final EnqueueStatus status;
   final String message;
   final int? statusCode;
 
-  const EnqueueOutcome(
-    this.status,
-    this.message, {
-    this.statusCode,
-  });
+  const EnqueueOutcome(this.status, this.message, {this.statusCode});
 
   bool get isPayloadTooLarge =>
       statusCode == 413 || ApiException.looksLikeTooLargeMessage(message);
@@ -171,6 +163,12 @@ class OutboxService {
     required String path,
     Map<String, dynamic> payload = const {},
     List<ApiFile> files = const [],
+    String entityType = 'generic',
+    String operation = 'request',
+    String? localEntityId,
+    String? serverEntityId,
+    int? dependsOn,
+    int priority = 100,
   }) async {
     final online = await connectivity.checkOnline();
     if (online) {
@@ -182,7 +180,10 @@ class OutboxService {
           files: files,
         );
         onItemSynced?.call(kind);
-        return EnqueueOutcome(EnqueueStatus.syncedImmediately, response.message);
+        return EnqueueOutcome(
+          EnqueueStatus.syncedImmediately,
+          response.message,
+        );
       } on ApiException catch (e) {
         if (!e.isRetryable) {
           return EnqueueOutcome(
@@ -203,6 +204,12 @@ class OutboxService {
       path: path,
       payload: payload,
       files: persistedFiles.map((f) => f.toJson()).toList(),
+      entityType: entityType,
+      operation: operation,
+      localEntityId: localEntityId,
+      serverEntityId: serverEntityId,
+      dependsOn: dependsOn,
+      priority: priority,
     );
     await _scheduleBackgroundSync();
 
@@ -220,6 +227,12 @@ class OutboxService {
     required String path,
     Map<String, dynamic> payload = const {},
     List<ApiFile> files = const [],
+    String entityType = 'generic',
+    String operation = 'request',
+    String? localEntityId,
+    String? serverEntityId,
+    int? dependsOn,
+    int priority = 100,
   }) async {
     final persistedFiles = await _persistFilesForOutbox(files);
     final id = await db.enqueueOutbox(
@@ -229,6 +242,12 @@ class OutboxService {
       path: path,
       payload: payload,
       files: persistedFiles.map((f) => f.toJson()).toList(),
+      entityType: entityType,
+      operation: operation,
+      localEntityId: localEntityId,
+      serverEntityId: serverEntityId,
+      dependsOn: dependsOn,
+      priority: priority,
     );
     await _scheduleBackgroundSync();
     return id;
@@ -276,6 +295,7 @@ class OutboxService {
             item.path,
             body: payload,
             files: files,
+            idempotencyKey: 'simpro-outbox-${item.id}',
           );
           await db.deleteOutbox(item.id);
           await _cleanupOutboxFiles(files);
