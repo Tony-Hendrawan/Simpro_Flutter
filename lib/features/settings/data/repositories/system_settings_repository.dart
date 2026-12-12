@@ -201,6 +201,14 @@ class SystemSettingsRepository implements SystemSettingsRepositoryContract {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
+    if (await services.connectivity.checkOnline()) {
+      final response = await services.apiClient.post('/backup/drive-now');
+      await services.db.writeCache(_cacheBackupKey, response.dataMap);
+      return (
+        message: response.message,
+        status: DatabaseBackupStatusData.fromMap(response.dataMap),
+      );
+    }
     final outcome = await services.outbox.submitOrQueue(
       kind: 'backup.drive_now',
       entityType: 'backup',
@@ -211,12 +219,6 @@ class SystemSettingsRepository implements SystemSettingsRepositoryContract {
     );
     if (outcome.status == EnqueueStatus.rejectedByServer) {
       throw ApiException(outcome.message);
-    }
-    if (outcome.status == EnqueueStatus.syncedImmediately) {
-      try {
-        final latest = await fetchBackupStatus();
-        return (message: outcome.message, status: latest);
-      } catch (_) {}
     }
     final cached = await services.db.readCacheMap(_cacheBackupKey);
     return (
