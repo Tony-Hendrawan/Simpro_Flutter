@@ -161,7 +161,7 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
     if (Navigator.canPop(context)) {
       Navigator.pop(context, true);
     } else {
-      unawaited(Navigator.pushReplacementNamed(context, SurveysPage.routeName));
+      unawaited(Navigator.pushReplacementNamed(context, '/dashboard'));
     }
   }
 

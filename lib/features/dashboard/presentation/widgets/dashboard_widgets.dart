@@ -705,6 +705,7 @@ class AppModuleDestination {
   final String svgAsset;
   final Color accentColor;
   final String? permission;
+  final String? alternatePermission;
   final bool ownerOnly;
   final bool settingsAccess;
   final String route;
@@ -717,6 +718,7 @@ class AppModuleDestination {
     required this.svgAsset,
     this.accentColor = AppColors.primary,
     this.permission,
+    this.alternatePermission,
     this.ownerOnly = false,
     this.settingsAccess = false,
     required this.route,
@@ -724,11 +726,18 @@ class AppModuleDestination {
 
   bool isAccessibleBy(Object? roleOrUser) {
     return AccessControl.canAccessModule(
-      roleOrUser,
-      permission,
-      ownerOnly: ownerOnly,
-      settingsAccess: settingsAccess,
-    );
+          roleOrUser,
+          permission,
+          ownerOnly: ownerOnly,
+          settingsAccess: settingsAccess,
+        ) ||
+        (alternatePermission != null &&
+            AccessControl.canAccessModule(
+              roleOrUser,
+              alternatePermission,
+              ownerOnly: ownerOnly,
+              settingsAccess: settingsAccess,
+            ));
   }
 }
 
@@ -785,7 +794,8 @@ const List<AppModuleSection> appModuleCatalog = [
         icon: Icons.add_location_alt_rounded,
         svgAsset: 'assets/icons/surveys.svg',
         accentColor: Color(0xFF0284C7),
-        permission: AppPermissions.siteSurveysCreate,
+        permission: AppPermissions.siteSurveysRequestsCreate,
+        alternatePermission: AppPermissions.siteSurveysCreate,
         route: SurveySubmissionPage.routeName,
       ),
       AppModuleDestination(
@@ -850,8 +860,7 @@ const List<AppModuleSection> appModuleCatalog = [
         icon: Icons.assignment_turned_in_rounded,
         svgAsset: 'assets/icons/approvals.svg',
         accentColor: Color(0xFF10B981),
-        permission: AppPermissions.materialRequestsView,
-        ownerOnly: true,
+        permission: AppPermissions.materialRequestsApprove,
         route: MaterialRequestsPage.approvalsRouteName,
       ),
       AppModuleDestination(
