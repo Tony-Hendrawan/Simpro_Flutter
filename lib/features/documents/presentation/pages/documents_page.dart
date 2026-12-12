@@ -1685,7 +1685,15 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
 
   Future<void> _submit() async {
     if (!AppServices.isInitialized) return;
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final hasNewFile = _pickedPath != null || _pickedBytes != null;
     final hasExistingFile = _isEdit && (widget.initialDoc?.hasSystemFile ?? false);
     final hasExtUrl = _externalUrlCtrl.text.trim().isNotEmpty;
