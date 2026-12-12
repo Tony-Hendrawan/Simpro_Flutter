@@ -76,25 +76,25 @@ class AuthError extends Equatable {
         if (isTimeout) {
           return AuthError(
             kind: AuthErrorKind.networkTimeout,
-            title: 'Waktu Koneksi Habis',
-            message: error.message,
-            hint: 'Server membutuhkan waktu terlalu lama. Pastikan backend Laravel berjalan normal.',
+            title: 'Koneksi Terlalu Lama',
+            message: 'Sistem belum menerima jawaban dari layanan login.',
+            hint: 'Periksa koneksi internet Anda dan coba lagi beberapa saat kemudian.',
           );
         }
         return AuthError(
           kind: AuthErrorKind.networkOffline,
-          title: 'Tidak Dapat Terhubung ke Server',
-          message: error.message,
-          hint: 'Periksa koneksi internet/Wi-Fi Anda atau pastikan server API tujuan sedang aktif.',
+          title: 'Koneksi Belum Tersedia',
+          message: 'Layanan login belum dapat dihubungi.',
+          hint: 'Periksa koneksi internet atau jaringan lokal Anda, lalu coba lagi.',
         );
       }
 
       if (code == 401) {
         return AuthError(
           kind: AuthErrorKind.invalidCredentials,
-          title: 'Username atau Kata Sandi Salah',
-          message: error.message,
-          hint: 'Periksa kembali penulisan username (huruf kecil/besar) dan kata sandi Anda.',
+          title: 'Data Login Tidak Sesuai',
+          message: 'Username atau kata sandi yang Anda masukkan tidak sesuai.',
+          hint: 'Periksa kembali data login Anda lalu coba lagi.',
           statusCode: code,
         );
       }
@@ -102,9 +102,9 @@ class AuthError extends Equatable {
       if (code == 403) {
         return AuthError(
           kind: AuthErrorKind.forbidden,
-          title: 'Akses Ditolak',
-          message: error.message,
-          hint: 'Akun Anda tidak memiliki izin akses. Hubungi Administrator atau Owner.',
+          title: 'Akses Tidak Diizinkan',
+          message: 'Akun ini belum memiliki izin untuk masuk ke aplikasi.',
+          hint: 'Hubungi Administrator atau Owner untuk memeriksa hak akses akun.',
           statusCode: code,
         );
       }
@@ -112,9 +112,9 @@ class AuthError extends Equatable {
       if (code == 404) {
         return AuthError(
           kind: AuthErrorKind.endpointNotFound,
-          title: 'Layanan Tidak Ditemukan',
-          message: error.message,
-          hint: 'Layanan sedang dalam pembaruan atau tidak tersedia. Hubungi administrator jika masalah berlanjut.',
+          title: 'Layanan Login Tidak Tersedia',
+          message: 'Alamat layanan login belum tersedia.',
+          hint: 'Periksa konfigurasi alamat API atau hubungi administrator.',
           statusCode: code,
         );
       }
@@ -127,8 +127,8 @@ class AuthError extends Equatable {
         return const AuthError(
           kind: AuthErrorKind.rateLimited,
           title: 'Terlalu Banyak Percobaan',
-          message: 'Anda terlalu sering mencoba masuk dalam waktu singkat.',
-          hint: 'Demi keamanan akun, tunggu sekitar 1 menit sebelum mencoba masuk kembali.',
+          message: 'Jumlah percobaan login telah melewati batas sementara.',
+          hint: 'Tunggu sampai waktu yang ditampilkan berakhir sebelum mencoba lagi.',
           statusCode: 429,
         );
       }
@@ -137,26 +137,26 @@ class AuthError extends Equatable {
         if (code == 502 && error.message.toLowerCase().contains('token')) {
           return AuthError(
             kind: AuthErrorKind.invalidResponse,
-            title: 'Respons Server Tidak Valid',
-            message: error.message,
-            hint: 'Koneksi ke layanan sedang terganggu. Coba beberapa saat lagi.',
+            title: 'Respons Layanan Tidak Valid',
+            message: 'Layanan login mengirimkan jawaban yang tidak dapat diproses.',
+            hint: 'Coba lagi beberapa saat kemudian atau hubungi administrator.',
             statusCode: code,
           );
         }
         return AuthError(
           kind: AuthErrorKind.serverError,
-          title: 'Gangguan pada Server',
-          message: error.message,
-          hint: 'Server backend mengalami kendala sementara (HTTP $code). Coba beberapa saat lagi.',
+          title: 'Layanan Sedang Mengalami Gangguan',
+          message: 'Layanan login sedang mengalami gangguan sementara.',
+          hint: 'Coba lagi beberapa saat kemudian. Jika masalah berlanjut, hubungi administrator.',
           statusCode: code,
         );
       }
 
       return AuthError(
         kind: AuthErrorKind.unknown,
-        title: 'Gagal Masuk ke Sistem',
-        message: error.message,
-        hint: 'Coba ulangi kembali atau periksa konfigurasi koneksi server.',
+        title: 'Login Belum Berhasil',
+        message: 'Sistem belum dapat menyelesaikan proses login.',
+        hint: 'Coba lagi beberapa saat kemudian.',
         statusCode: code,
       );
     }
@@ -173,17 +173,17 @@ class AuthError extends Equatable {
     if (error is FormatException) {
       return const AuthError(
         kind: AuthErrorKind.invalidResponse,
-        title: 'Format Respons Tidak Dikenali',
-        message: 'Data yang diterima dari sistem tidak sesuai.',
-        hint: 'Periksa koneksi internet Anda atau coba beberapa saat lagi.',
+        title: 'Respons Layanan Tidak Valid',
+        message: 'Jawaban dari layanan login tidak dapat diproses.',
+        hint: 'Coba lagi beberapa saat kemudian atau hubungi administrator.',
       );
     }
 
     return AuthError(
       kind: AuthErrorKind.unknown,
-      title: 'Gagal Masuk ke Sistem',
-      message: 'Terjadi kesalahan tidak terduga: $error',
-      hint: 'Silakan tutup pesan ini dan coba masuk kembali.',
+      title: 'Login Belum Berhasil',
+      message: 'Sistem belum dapat menyelesaikan proses login.',
+      hint: 'Silakan coba lagi beberapa saat kemudian.',
     );
   }
 
