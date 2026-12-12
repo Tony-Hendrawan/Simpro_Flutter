@@ -243,22 +243,43 @@ class DocumentsRepository implements DocumentsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
+    final services = AppServices.instance;
     final hasFile = path != null || bytes != null;
-    await AppServices.instance.apiClient.request(
-      'POST',
-      '/documents/$id',
-      body: fields,
-      files: hasFile
-          ? [
-              ApiFile(
-                field: 'document_file',
-                path: path ?? '',
-                filename: filename,
-                bytes: bytes,
-              ),
-            ]
-          : const [],
-      onProgress: onProgress,
-    );
+    final files = hasFile
+        ? [
+            ApiFile(
+              field: 'document_file',
+              path: path ?? '',
+              filename: filename,
+              bytes: bytes,
+            ),
+          ]
+        : const <ApiFile>[];
+
+    try {
+      await services.apiClient.request(
+        'POST',
+        '/documents/$id',
+        body: fields,
+        files: files,
+        onProgress: onProgress,
+      );
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+      await services.outbox.enqueueOnly(
+        kind: 'document.update',
+        entityType: 'document',
+        operation: 'update',
+        serverEntityId: '$id',
+        label: 'Perbarui dokumen proyek',
+        method: 'POST',
+        path: '/documents/$id',
+        payload: fields,
+        files: files,
+      );
+      throw const DocumentOfflineQueuedException(
+        'Koneksi terganggu. Perubahan dokumen disimpan di perangkat dan akan otomatis diunggah saat online.',
+      );
+    }
   }
 }
