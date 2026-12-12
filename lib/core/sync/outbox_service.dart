@@ -317,8 +317,17 @@ class OutboxService {
             hasRetryable = true;
             break; // Tunggu koneksi stabil pada percobaan berikutnya
           }
-          // 422 / 403 / 404 (validasi / konflik server): tandai gagal agar user bisa koreksi
-          await db.markOutboxFailed(item.id, e.message);
+          // Konflik server perlu ditinjau user, bukan diulang otomatis.
+          if (e.statusCode == 409) {
+            await db.markOutboxConflict(
+              item.id,
+              e.message,
+              payload: item.payloadJson,
+            );
+          } else {
+            // 422 / 403 / 404: tandai gagal agar user bisa koreksi.
+            await db.markOutboxFailed(item.id, e.message);
+          }
           failed++;
         } catch (e) {
           await db.markOutboxPendingRetry(item.id, e.toString());
