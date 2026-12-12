@@ -11,6 +11,7 @@ class ClientModel extends ClientEntity {
     super.company,
     super.projectsCount,
     super.notes,
+    super.isPendingSync,
   });
 
   factory ClientModel.fromJson(Map<String, dynamic> json) {
@@ -24,6 +25,7 @@ class ClientModel extends ClientEntity {
       company: json['company']?.toString() ?? '',
       projectsCount: (json['projects_count'] as num?)?.toInt() ?? 0,
       notes: json['notes']?.toString() ?? '',
+      isPendingSync: json['is_pending_sync'] == true,
     );
   }
 }
