@@ -399,6 +399,11 @@ class InvoicesRepository implements InvoicesRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
+    if (!await AppServices.instance.connectivity.checkOnline()) {
+      throw const ApiException(
+        'Pembuatan invoice atau kwitansi memerlukan koneksi internet. Silakan sambungkan perangkat ke internet lalu coba lagi.',
+      );
+    }
     final hasFiles =
         (signatureFilePath != null && signatureFilePath.trim().isNotEmpty) ||
         (legalisirFilePath != null && legalisirFilePath.trim().isNotEmpty);
