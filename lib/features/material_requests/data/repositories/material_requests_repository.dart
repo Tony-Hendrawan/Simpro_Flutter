@@ -52,8 +52,7 @@ class MaterialRequestsFetchResult {
   });
 }
 
-class MaterialRequestsRepository
-    implements MaterialRequestsRepositoryContract {
+class MaterialRequestsRepository implements MaterialRequestsRepositoryContract {
   static const _cacheRequests = 'material_requests.list';
   static const _cacheOptions = 'materials.catalog_options';
 
@@ -66,7 +65,8 @@ class MaterialRequestsRepository
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    final filtered = search.trim().isNotEmpty ||
+    final filtered =
+        search.trim().isNotEmpty ||
         (status.trim().isNotEmpty && status != 'all');
     try {
       final res = await services.apiClient.get(
@@ -102,9 +102,8 @@ class MaterialRequestsRepository
           var items = (cached['items'] as List? ?? const [])
               .whereType<Map>()
               .map(
-                (e) => MaterialRequestModel.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (e) =>
+                    MaterialRequestModel.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList();
           if (status == 'needs_nota') {
@@ -224,25 +223,24 @@ class MaterialRequestsRepository
     final files = paymentProofFile != null
         ? [paymentProofFile]
         : ((paymentProofPath != null && paymentProofPath.isNotEmpty)
-            ? [ApiFile(field: 'payment_proof', path: paymentProofPath)]
-            : const <ApiFile>[]);
+              ? [ApiFile(field: 'payment_proof', path: paymentProofPath)]
+              : const <ApiFile>[]);
 
-    if (files.isNotEmpty) {
-      body['_method'] = 'PATCH';
-      final res = await AppServices.instance.apiClient.request(
-        'POST',
-        '/material-requests/$id/status',
-        body: body,
-        files: files,
-      );
-      return res.message;
-    }
-
-    final res = await AppServices.instance.apiClient.patch(
-      '/material-requests/$id/status',
-      body: body,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'material_request.status',
+      entityType: 'material_request',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui status pengajuan material',
+      method: 'PATCH',
+      path: '/material-requests/$id/status',
+      payload: body,
+      files: files,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   Future<String> uploadProof({
@@ -256,16 +254,23 @@ class MaterialRequestsRepository
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final resolved = proofFile ?? ApiFile(field: 'proof', path: filePath);
-    final res = await AppServices.instance.apiClient.request(
-      'POST',
-      '/material-requests/$id/upload-proof',
-      body: {
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'material_request.upload_proof',
+      entityType: 'material_request',
+      operation: 'upload',
+      serverEntityId: '$id',
+      label: 'Unggah bukti pembayaran material',
+      method: 'POST',
+      path: '/material-requests/$id/upload-proof',
+      payload: {
         if (paymentReference != null && paymentReference.trim().isNotEmpty)
           'payment_reference': paymentReference.trim(),
       },
       files: [resolved],
-      onProgress: onProgress,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }
