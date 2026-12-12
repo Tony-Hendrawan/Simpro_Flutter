@@ -127,11 +127,33 @@ class ProjectsRepository implements ProjectsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/projects',
-      body: _buildPayload(submission, includeProjectCode: true),
+    final services = AppServices.instance;
+    final payload = _buildPayload(submission, includeProjectCode: true);
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.post('/projects', body: payload);
+        final model = ProjectModel.fromJson(res.dataMap);
+        await _upsertCached(model);
+        return model;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+
+    final localId = -DateTime.now().microsecondsSinceEpoch;
+    final model = _localModel(localId, submission);
+    await services.outbox.submitOrQueue(
+      kind: 'project.create',
+      entityType: 'project',
+      operation: 'create',
+      localEntityId: localId.toString(),
+      label: 'Tambah proyek ${model.name}',
+      method: 'POST',
+      path: '/projects',
+      payload: payload,
     );
-    return ProjectModel.fromJson(res.dataMap);
+    await _upsertCached(model);
+    return model;
   }
 
   @override
@@ -142,11 +164,33 @@ class ProjectsRepository implements ProjectsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/projects/$id',
-      body: _buildPayload(submission, includeProjectCode: false),
+    final services = AppServices.instance;
+    final payload = _buildPayload(submission, includeProjectCode: false);
+    final path = '/projects/$id';
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.put(path, body: payload);
+        final model = ProjectModel.fromJson(res.dataMap);
+        await _upsertCached(model);
+        return model;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+
+    final model = _localModel(id, submission);
+    await services.outbox.submitOrQueue(
+      kind: 'project.update',
+      entityType: 'project',
+      operation: 'update',
+      serverEntityId: id.toString(),
+      label: 'Perbarui proyek ${model.name}',
+      method: 'PUT',
+      path: path,
+      payload: payload,
     );
-    return ProjectModel.fromJson(res.dataMap);
+    await _upsertCached(model);
+    return model;
   }
 
   Map<String, dynamic> _buildPayload(
@@ -178,7 +222,87 @@ class ProjectsRepository implements ProjectsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.delete('/projects/$id');
-    return res.message;
+    final services = AppServices.instance;
+    final path = '/projects/$id';
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.delete(path);
+        await _removeCached(id);
+        return res.message;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+    await services.outbox.submitOrQueue(
+      kind: 'project.delete',
+      entityType: 'project',
+      operation: 'delete',
+      serverEntityId: id.toString(),
+      label: 'Hapus proyek',
+      method: 'DELETE',
+      path: path,
+    );
+    await _removeCached(id);
+    return 'Penghapusan tersimpan di perangkat dan akan diproses saat internet tersedia.';
+  }
+
+  ProjectModel _localModel(int id, ProjectSubmission submission) {
+    return ProjectModel(
+      id: id,
+      code: submission.projectCode ?? 'LOCAL-$id',
+      name: submission.name,
+      location: submission.location,
+      clientId: submission.clientId,
+      clientName: submission.newClientName ?? '-',
+      contractValue: submission.contractValue.toDouble(),
+      budget: submission.budget.toDouble(),
+      progress: 0,
+      status: submission.status,
+      manager: submission.manager,
+      startDate: submission.startDate,
+      endDate: submission.endDate,
+    );
+  }
+
+  Future<void> _upsertCached(ProjectModel model) async {
+    final services = AppServices.instance;
+    final cached = await services.db.readCacheList(_cacheKey);
+    final items = (cached ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((e) => (e['id'] as num?)?.toInt() != model.id)
+        .toList();
+    items.add({
+      'id': model.id,
+      'project_code': model.code,
+      'name': model.name,
+      'location': model.location,
+      'client_id': model.clientId,
+      'client_name': model.clientName,
+      'contract_value': model.contractValue,
+      'budget': model.budget,
+      'spent': model.spent,
+      'remaining_budget': model.remainingBudget,
+      'progress': model.progress,
+      'status': model.status,
+      'status_label': model.statusLabel,
+      'manager': model.manager,
+      'start_date': model.startDate,
+      'end_date': model.endDate,
+    });
+    await services.db.writeCache(_cacheKey, items);
+  }
+
+  Future<void> _removeCached(int id) async {
+    final services = AppServices.instance;
+    final cached = await services.db.readCacheList(_cacheKey);
+    if (cached == null) return;
+    await services.db.writeCache(
+      _cacheKey,
+      cached
+          .whereType<Map>()
+          .where((e) => (e['id'] as num?)?.toInt() != id)
+          .toList(),
+    );
   }
 }
