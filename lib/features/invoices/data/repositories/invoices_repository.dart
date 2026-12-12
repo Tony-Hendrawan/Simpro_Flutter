@@ -9,6 +9,16 @@ import '../../domain/repositories/invoices_repository_contract.dart';
 
 typedef InvoicesFetchResult = domain.InvoicesFetchResult;
 
+class InvoiceOfflineQueuedException implements Exception {
+  final String message;
+  const InvoiceOfflineQueuedException([
+    this.message =
+        'Perubahan invoice disimpan di perangkat dan akan otomatis disinkronkan saat online.',
+  ]);
+  @override
+  String toString() => message;
+}
+
 class InvoicesRepository implements InvoicesRepositoryContract {
   static const _cacheKey = 'invoices.list';
 
@@ -510,9 +520,23 @@ class InvoicesRepository implements InvoicesRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.patch(
-      '/invoices/$id/toggle-paid',
-    );
+    final services = AppServices.instance;
+    if (!await services.connectivity.checkOnline()) {
+      final outcome = await services.outbox.submitOrQueue(
+        kind: 'invoice.toggle_paid',
+        entityType: 'invoice',
+        operation: 'update',
+        serverEntityId: '$id',
+        label: 'Ubah status pembayaran invoice',
+        method: 'PATCH',
+        path: '/invoices/$id/toggle-paid',
+      );
+      if (outcome.status == EnqueueStatus.rejectedByServer) {
+        throw ApiException(outcome.message);
+      }
+      throw const InvoiceOfflineQueuedException();
+    }
+    final res = await services.apiClient.patch('/invoices/$id/toggle-paid');
     return (
       document: CompanyDocumentEntity.fromJson(res.dataMap),
       message: res.message,
@@ -547,12 +571,30 @@ class InvoicesRepository implements InvoicesRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.patch(
+    final services = AppServices.instance;
+    final payload = <String, dynamic>{
+      if (reason != null && reason.trim().isNotEmpty)
+        'revocation_reason': reason.trim(),
+    };
+    if (!await services.connectivity.checkOnline()) {
+      final outcome = await services.outbox.submitOrQueue(
+        kind: 'invoice.revoke',
+        entityType: 'invoice',
+        operation: 'update',
+        serverEntityId: '$id',
+        label: 'Cabut invoice atau kwitansi',
+        method: 'PATCH',
+        path: '/invoices/$id/revoke',
+        payload: payload,
+      );
+      if (outcome.status == EnqueueStatus.rejectedByServer) {
+        throw ApiException(outcome.message);
+      }
+      throw const InvoiceOfflineQueuedException();
+    }
+    final res = await services.apiClient.patch(
       '/invoices/$id/revoke',
-      body: {
-        if (reason != null && reason.trim().isNotEmpty)
-          'revocation_reason': reason.trim(),
-      },
+      body: payload,
     );
     return (
       document: CompanyDocumentEntity.fromJson(res.dataMap),
