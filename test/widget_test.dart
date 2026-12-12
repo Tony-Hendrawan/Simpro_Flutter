@@ -84,7 +84,8 @@ class _FakeDashboardRepo implements DashboardRepository {
   _FakeDashboardRepo({required this.result, this.cached});
 
   @override
-  Future<Either<String, DashboardSummary>> getDashboardSummary() async => result;
+  Future<Either<String, DashboardSummary>> getDashboardSummary() async =>
+      result;
 
   @override
   Future<DashboardSummary?> getCachedDashboardSummary() async => cached;
@@ -324,40 +325,41 @@ class _FakeNotificationRepo implements NotificationRepository {
 }
 
 void main() {
-  testWidgets('Auth page shows Welcome intro then transitions smoothly to Login form', (
-    WidgetTester tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    expect(AppConfig.baseUrl, 'http://127.0.0.1:8080/api/v1');
+  testWidgets(
+    'Auth page shows Welcome intro then transitions smoothly to Login form',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      expect(AppConfig.baseUrl, 'http://127.0.0.1:8080/api/v1');
 
-    await tester.pumpWidget(const SimproApp());
-    await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpWidget(const SimproApp());
+      await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('SIMPRO'), findsOneWidget);
-    expect(find.text('Sistem Informasi Manajemen Proyek'), findsOneWidget);
-    expect(find.text('CV. Arthamas Graha'), findsOneWidget);
+      expect(find.text('SIMPRO'), findsOneWidget);
+      expect(find.text('Sistem Informasi Manajemen Proyek'), findsOneWidget);
+      expect(find.text('CV. Arthamas Graha'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 2200));
-    await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 2200));
+      await tester.pump(const Duration(milliseconds: 700));
 
-    expect(find.text('SIMPRO'), findsOneWidget);
-    expect(find.text('CV. Arthamas Graha Login'), findsOneWidget);
-    expect(find.text('USERNAME'), findsOneWidget);
-    expect(find.text('KATA SANDI'), findsOneWidget);
-    expect(find.text('MASUK'), findsOneWidget);
+      expect(find.text('SIMPRO'), findsOneWidget);
+      expect(find.text('CV. Arthamas Graha Login'), findsOneWidget);
+      expect(find.text('USERNAME'), findsOneWidget);
+      expect(find.text('KATA SANDI'), findsOneWidget);
+      expect(find.text('MASUK'), findsOneWidget);
 
-    await tester.tap(find.text('MASUK'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('MASUK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.text('Data Login Belum Valid'), findsOneWidget);
-    expect(find.text('Coba Lagi'), findsOneWidget);
+      expect(find.text('Data Login Belum Valid'), findsOneWidget);
+      expect(find.text('Coba Lagi'), findsOneWidget);
 
-    await tester.tap(find.text('Coba Lagi'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(find.text('Data Login Belum Valid'), findsNothing);
-  });
+      await tester.tap(find.text('Coba Lagi'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.text('Data Login Belum Valid'), findsNothing);
+    },
+  );
 
   testWidgets('AuthFeedbackDialogs shows animated Success and Failure popups', (
     WidgetTester tester,
@@ -420,815 +422,894 @@ void main() {
   });
 
   group('AuthError classification handles all API & network errors', () {
-    test('maps HTTP 401, 403, 404, 422, 429, 500, 502 token errors cleanly', () {
-      expect(
-        AuthError.fromException(const ApiException('Salah', statusCode: 401)).kind,
-        AuthErrorKind.invalidCredentials,
-      );
-      expect(
-        AuthError.fromException(const ApiException('Ditolak', statusCode: 403)).kind,
-        AuthErrorKind.forbidden,
-      );
-      final err404 = AuthError.fromException(
-        const ApiException('Not found', statusCode: 404),
-      );
-      expect(err404.kind, AuthErrorKind.endpointNotFound);
-      expect(err404.canAdjustServer, isTrue);
+    test(
+      'maps HTTP 401, 403, 404, 422, 429, 500, 502 token errors cleanly',
+      () {
+        expect(
+          AuthError.fromException(
+            const ApiException('Salah', statusCode: 401),
+          ).kind,
+          AuthErrorKind.invalidCredentials,
+        );
+        expect(
+          AuthError.fromException(
+            const ApiException('Ditolak', statusCode: 403),
+          ).kind,
+          AuthErrorKind.forbidden,
+        );
+        final err404 = AuthError.fromException(
+          const ApiException('Not found', statusCode: 404),
+        );
+        expect(err404.kind, AuthErrorKind.endpointNotFound);
+        expect(err404.canAdjustServer, isTrue);
 
-      expect(
-        AuthError.fromException(const ApiException('Invalid', statusCode: 422)).kind,
-        AuthErrorKind.validation,
-      );
-      expect(
-        AuthError.fromException(const ApiException('Throttle', statusCode: 429)).kind,
-        AuthErrorKind.rateLimited,
-      );
-      expect(
-        AuthError.fromException(const ApiException('ISE', statusCode: 500)).kind,
-        AuthErrorKind.serverError,
-      );
-      expect(
-        AuthError.fromException(
-          const ApiException('Respons login tidak valid (token kosong).', statusCode: 502),
-        ).kind,
-        AuthErrorKind.invalidResponse,
-      );
-    });
+        expect(
+          AuthError.fromException(
+            const ApiException('Invalid', statusCode: 422),
+          ).kind,
+          AuthErrorKind.validation,
+        );
+        expect(
+          AuthError.fromException(
+            const ApiException('Throttle', statusCode: 429),
+          ).kind,
+          AuthErrorKind.rateLimited,
+        );
+        expect(
+          AuthError.fromException(
+            const ApiException('ISE', statusCode: 500),
+          ).kind,
+          AuthErrorKind.serverError,
+        );
+        expect(
+          AuthError.fromException(
+            const ApiException(
+              'Respons login tidak valid (token kosong).',
+              statusCode: 502,
+            ),
+          ).kind,
+          AuthErrorKind.invalidResponse,
+        );
+      },
+    );
 
-    test('maps network timeout, offline, FormatException, and unknown errors', () {
-      final timeoutErr = AuthError.fromException(
-        ApiException.network('Koneksi ke server timeout.'),
-      );
-      expect(timeoutErr.kind, AuthErrorKind.networkTimeout);
-      expect(timeoutErr.canAdjustServer, isTrue);
+    test(
+      'maps network timeout, offline, FormatException, and unknown errors',
+      () {
+        final timeoutErr = AuthError.fromException(
+          ApiException.network('Koneksi ke server timeout.'),
+        );
+        expect(timeoutErr.kind, AuthErrorKind.networkTimeout);
+        expect(timeoutErr.canAdjustServer, isTrue);
 
-      final offlineErr = AuthError.fromException(ApiException.network());
-      expect(offlineErr.kind, AuthErrorKind.networkOffline);
-      expect(offlineErr.canAdjustServer, isTrue);
+        final offlineErr = AuthError.fromException(ApiException.network());
+        expect(offlineErr.kind, AuthErrorKind.networkOffline);
+        expect(offlineErr.canAdjustServer, isTrue);
 
-      expect(
-        AuthError.fromException(TimeoutException('timed out')).kind,
-        AuthErrorKind.networkTimeout,
-      );
-      expect(
-        AuthError.fromException(const FormatException('bad json')).kind,
-        AuthErrorKind.invalidResponse,
-      );
-      expect(
-        AuthError.fromException(StateError('unexpected')).kind,
-        AuthErrorKind.unknown,
-      );
-    });
+        expect(
+          AuthError.fromException(TimeoutException('timed out')).kind,
+          AuthErrorKind.networkTimeout,
+        );
+        expect(
+          AuthError.fromException(const FormatException('bad json')).kind,
+          AuthErrorKind.invalidResponse,
+        );
+        expect(
+          AuthError.fromException(StateError('unexpected')).kind,
+          AuthErrorKind.unknown,
+        );
+      },
+    );
   });
 
   group('Dynamic role DashboardPage UI', () {
-    testWidgets('Owner sees full dashboard header, regular date, 16:9 card, and finance/admin routes', (
-      WidgetTester tester,
-    ) async {
-      const owner = Authentication(
-        id: 1,
-        name: 'Pemilik Perusahaan',
-        username: 'owner',
-        role: 'owner',
-        roleLabel: 'Pemilik Sistem (Owner)',
-        isOwner: true,
-        token: 'tok-owner',
-      );
-      final bloc = DashboardBloc(
-        getDashboardUseCase: GetDashboardUseCase(
-          _FakeDashboardRepo(
-            result: Right(
-              const DashboardSummary(
-                activeProjects: 4,
-                finishedProjects: 2,
-                totalProjects: 6,
-                availableEquipmentsCount: 8,
-                borrowedEquipmentsCount: 1,
-                pendingSurveysCount: 3,
-                unreadNotificationsCount: 5,
-                totalBudgetValue: 800000000,
-                totalSpentValue: 320000000,
-                totalRemainingBudgetValue: 480000000,
-                totalRab: 'Rp 800.000.000',
-                realisasiBiaya: 'Rp 320.000.000',
-                sisaAnggaran: 'Rp 480.000.000',
-                realisasiPercent: 40.0,
-                budgetStatus: 'Aman',
-                capabilities: {
-                  'can_view_projects': true,
-                  'can_view_finance': true,
-                  'can_approve_surveys': true,
-                  'can_view_activities': true,
-                },
-                widgets: {
-                  'kpi_cards': true,
-                  'kpi_finance': true,
-                  'projects_progress': true,
-                  'budget_status': true,
-                  'expenses_category': true,
-                  'survey_approvals': true,
-                  'activities': true,
-                },
-                projectProgress: [
-                  ProjectProgressItem(
-                    id: 1,
-                    projectName: 'Apartemen Harmoni',
-                    progressFisik: 75,
-                    rab: 'Rp 500 Jt',
-                    realisasi: 'Rp 220 Jt',
-                    realisasiPercent: 44,
-                  ),
-                  ProjectProgressItem(
-                    id: 2,
-                    projectName: 'Proyek Dua',
-                    progressFisik: 60,
-                  ),
-                  ProjectProgressItem(
-                    id: 3,
-                    projectName: 'Proyek Tiga',
-                    progressFisik: 45,
-                  ),
-                  ProjectProgressItem(
-                    id: 4,
-                    projectName: 'Proyek Empat',
-                    progressFisik: 30,
-                  ),
-                  ProjectProgressItem(
-                    id: 5,
-                    projectName: 'Proyek Lima',
-                    progressFisik: 20,
-                  ),
-                ],
-                expenseCategories: [
-                  ExpenseCategoryItem(
-                    category: 'Material Bangunan',
-                    amount: 220000000,
-                    amountFormatted: 'Rp 220.000.000',
-                    color: Color(0xFF1D4ED8),
-                  ),
-                  ExpenseCategoryItem(
-                    category: 'Upah Pekerja',
-                    amount: 100000000,
-                    amountFormatted: 'Rp 100.000.000',
-                    color: Color(0xFF059669),
-                  ),
-                ],
-                recentActivities: [
-                  DashboardActivityItem(
-                    id: 1,
-                    user: 'Owner (Owner)',
-                    action: 'memperbarui progres fisik Apartemen Harmoni',
-                    target: 'Proyek',
-                    timeAgo: '5 minutes ago',
-                  ),
-                ],
+    testWidgets(
+      'Owner sees full dashboard header, regular date, 16:9 card, and finance/admin routes',
+      (WidgetTester tester) async {
+        const owner = Authentication(
+          id: 1,
+          name: 'Pemilik Perusahaan',
+          username: 'owner',
+          role: 'owner',
+          roleLabel: 'Pemilik Sistem (Owner)',
+          isOwner: true,
+          token: 'tok-owner',
+        );
+        final bloc = DashboardBloc(
+          getDashboardUseCase: GetDashboardUseCase(
+            _FakeDashboardRepo(
+              result: Right(
+                const DashboardSummary(
+                  activeProjects: 4,
+                  finishedProjects: 2,
+                  totalProjects: 6,
+                  availableEquipmentsCount: 8,
+                  borrowedEquipmentsCount: 1,
+                  pendingSurveysCount: 3,
+                  unreadNotificationsCount: 5,
+                  totalBudgetValue: 800000000,
+                  totalSpentValue: 320000000,
+                  totalRemainingBudgetValue: 480000000,
+                  totalRab: 'Rp 800.000.000',
+                  realisasiBiaya: 'Rp 320.000.000',
+                  sisaAnggaran: 'Rp 480.000.000',
+                  realisasiPercent: 40.0,
+                  budgetStatus: 'Aman',
+                  capabilities: {
+                    'can_view_projects': true,
+                    'can_view_finance': true,
+                    'can_approve_surveys': true,
+                    'can_view_activities': true,
+                  },
+                  widgets: {
+                    'kpi_cards': true,
+                    'kpi_finance': true,
+                    'projects_progress': true,
+                    'budget_status': true,
+                    'expenses_category': true,
+                    'survey_approvals': true,
+                    'activities': true,
+                  },
+                  projectProgress: [
+                    ProjectProgressItem(
+                      id: 1,
+                      projectName: 'Apartemen Harmoni',
+                      progressFisik: 75,
+                      rab: 'Rp 500 Jt',
+                      realisasi: 'Rp 220 Jt',
+                      realisasiPercent: 44,
+                    ),
+                    ProjectProgressItem(
+                      id: 2,
+                      projectName: 'Proyek Dua',
+                      progressFisik: 60,
+                    ),
+                    ProjectProgressItem(
+                      id: 3,
+                      projectName: 'Proyek Tiga',
+                      progressFisik: 45,
+                    ),
+                    ProjectProgressItem(
+                      id: 4,
+                      projectName: 'Proyek Empat',
+                      progressFisik: 30,
+                    ),
+                    ProjectProgressItem(
+                      id: 5,
+                      projectName: 'Proyek Lima',
+                      progressFisik: 20,
+                    ),
+                  ],
+                  expenseCategories: [
+                    ExpenseCategoryItem(
+                      category: 'Material Bangunan',
+                      amount: 220000000,
+                      amountFormatted: 'Rp 220.000.000',
+                      color: Color(0xFF1D4ED8),
+                    ),
+                    ExpenseCategoryItem(
+                      category: 'Upah Pekerja',
+                      amount: 100000000,
+                      amountFormatted: 'Rp 100.000.000',
+                      color: Color(0xFF059669),
+                    ),
+                  ],
+                  recentActivities: [
+                    DashboardActivityItem(
+                      id: 1,
+                      user: 'Owner (Owner)',
+                      action: 'memperbarui progres fisik Apartemen Harmoni',
+                      target: 'Proyek',
+                      timeAgo: '5 minutes ago',
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      )..add(const DashboardLoadRequested());
-      addTearDown(bloc.close);
+        )..add(const DashboardLoadRequested());
+        addTearDown(bloc.close);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DashboardPage(
-            dashboardBloc: bloc,
-            userOverride: owner,
-            currentDateOverride: DateTime(2026, 11, 28),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DashboardPage(
+              dashboardBloc: bloc,
+              userOverride: owner,
+              currentDateOverride: DateTime(2026, 11, 28),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Header ala Gojek: search bar mengambang, pill status, tombol notifikasi + badge, serta nama & peran + tanggal
-      final usernameFinder = find.text('owner');
-      expect(usernameFinder, findsOneWidget);
-      final usernameText = tester.widget<Text>(usernameFinder);
-      expect(usernameText.style?.fontWeight, FontWeight.w700);
-      expect(
-        find.textContaining('Pemilik Sistem (Owner) · Sabtu, 28 November 2026'),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('dashboard_home_search')), findsOneWidget);
-      expect(find.byKey(const Key('dashboard_status_pill')), findsNothing);
-      expect(find.byKey(const Key('dashboard_notif_button')), findsOneWidget);
-      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
-      expect(find.text('5'), findsWidgets);
+        // Header ala Gojek: search bar mengambang, pill status, tombol notifikasi + badge, serta nama & peran + tanggal
+        final usernameFinder = find.text('owner');
+        expect(usernameFinder, findsOneWidget);
+        final usernameText = tester.widget<Text>(usernameFinder);
+        expect(usernameText.style?.fontWeight, FontWeight.w700);
+        expect(
+          find.textContaining(
+            'Pemilik Sistem (Owner) · Sabtu, 28 November 2026',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('dashboard_home_search')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_status_pill')), findsNothing);
+        expect(find.byKey(const Key('dashboard_notif_button')), findsOneWidget);
+        expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+        expect(find.text('5'), findsWidgets);
 
-      // Kartu mengambang tengah (ala GoPay bar): Total RAB digit penuh + 3 tombol aksi cepat
-      final floatingBar = find.byKey(const Key('dashboard_floating_summary_bar'));
-      expect(floatingBar, findsOneWidget);
-      expect(find.text('Total RAB'), findsOneWidget);
-      expect(find.text('Rp 800.000.000'), findsWidgets);
-      expect(
-        find.descendant(of: floatingBar, matching: find.text('Keuangan')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: floatingBar, matching: find.text('Validasi')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: floatingBar, matching: find.text('Laporan')),
-        findsOneWidget,
-      );
-      expect(find.text('Live API'), findsNothing);
-      expect(find.text('Data Cache'), findsNothing);
+        // Kartu mengambang tengah (ala GoPay bar): Total RAB digit penuh + 3 tombol aksi cepat
+        final floatingBar = find.byKey(
+          const Key('dashboard_floating_summary_bar'),
+        );
+        expect(floatingBar, findsOneWidget);
+        expect(find.text('Total RAB'), findsOneWidget);
+        expect(find.text('Rp 800.000.000'), findsWidgets);
+        expect(
+          find.descendant(of: floatingBar, matching: find.text('Keuangan')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: floatingBar, matching: find.text('Validasi')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: floatingBar, matching: find.text('Laporan')),
+          findsOneWidget,
+        );
+        expect(find.text('Live API'), findsNothing);
+        expect(find.text('Data Cache'), findsNothing);
 
-      // Grid layanan 4x2 ala Gojek: 7 layanan teratas + slot ke-8 tombol bulat "Lainnya"
-      final scaffoldFinder = find.byType(DashboardAccessiblePagesScaffold);
-      expect(scaffoldFinder, findsOneWidget);
-      expect(find.text('OPERASIONAL PROYEK'), findsNothing);
-      expect(find.text('LOGISTIK & ASET'), findsNothing);
+        // Grid layanan 4x2 ala Gojek: 7 layanan teratas + slot ke-8 tombol bulat "Lainnya"
+        final scaffoldFinder = find.byType(DashboardAccessiblePagesScaffold);
+        expect(scaffoldFinder, findsOneWidget);
+        expect(find.text('OPERASIONAL PROYEK'), findsNothing);
+        expect(find.text('LOGISTIK & ASET'), findsNothing);
 
-      final homeGridFinder =
-          find.descendant(of: scaffoldFinder, matching: find.byType(GridView)).first;
-      final homeGrid = tester.widget<GridView>(homeGridFinder);
-      final gridDelegate =
-          homeGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
-      expect(gridDelegate.crossAxisCount, 4);
-      for (final expectedLabel in const [
-        'Proyek',
-        'Progres',
-        'Survei',
-        'Pengajuan Survei',
-        'Validasi Survei',
-        'Klien',
-        'Stok Gudang',
-        'Lainnya',
-      ]) {
+        final homeGridFinder = find
+            .descendant(of: scaffoldFinder, matching: find.byType(GridView))
+            .first;
+        final homeGrid = tester.widget<GridView>(homeGridFinder);
+        final gridDelegate =
+            homeGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+        expect(gridDelegate.crossAxisCount, 4);
+        for (final expectedLabel in const [
+          'Proyek',
+          'Progres',
+          'Survei',
+          'Pengajuan Survei',
+          'Validasi Survei',
+          'Klien',
+          'Stok Gudang',
+          'Lainnya',
+        ]) {
+          expect(
+            find.descendant(
+              of: homeGridFinder,
+              matching: find.text(expectedLabel),
+            ),
+            findsOneWidget,
+            reason:
+                'Owner harus melihat "$expectedLabel" langsung di grid 4x2 beranda',
+          );
+        }
         expect(
           find.descendant(
             of: homeGridFinder,
-            matching: find.text(expectedLabel),
+            matching: find.text('Pengaturan'),
+          ),
+          findsNothing,
+        );
+
+        // Strip info dinamis & seksi Proyek Sedang Berjalan horizontal (hanya progress bar & angka, tanpa RAB)
+        expect(
+          find.byKey(const Key('dashboard_dynamic_info_strip')),
+          findsOneWidget,
+        );
+        expect(find.text('Proyek Sedang Berjalan'), findsOneWidget);
+        final horizontalProjects = find.byType(
+          DashboardHorizontalProjectsStrip,
+        );
+        expect(
+          find.descendant(of: horizontalProjects, matching: find.text('75%')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: horizontalProjects,
+            matching: find.textContaining('RAB '),
+          ),
+          findsNothing,
+        );
+
+        // Ketuk search bar di Beranda -> tetap di Beranda & muncul UI search sheet
+        await tester.tap(find.byKey(const Key('dashboard_home_search')));
+        await tester.pumpAndSettle();
+        expect(find.byType(ModulesDirectoryBody), findsNothing);
+        expect(
+          find.byKey(const Key('dashboard_home_search_input')),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const Key('dashboard_home_search_input')),
+          'Keuangan',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Keuangan Proyek'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('dashboard_home_search_close')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('dashboard_home_search_input')),
+          findsNothing,
+        );
+
+        // Ketuk "Lainnya" -> muncul Scaffold ~3/4 layar tanpa menggeser background DashboardPage
+        final posBeforeSheet = tester.getTopLeft(find.byType(DashboardPage));
+        await tester.ensureVisible(
+          find.byKey(const Key('dashboard_see_all_pages')),
+        );
+        await tester.tap(find.byKey(const Key('dashboard_see_all_pages')));
+        await tester.pumpAndSettle();
+
+        expect(tester.getTopLeft(find.byType(DashboardPage)), posBeforeSheet);
+        final sheetFinder = find.byType(AllAccessiblePagesScreen);
+        expect(sheetFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: sheetFinder,
+            matching: find.byKey(const Key('all_pages_grid_view')),
           ),
           findsOneWidget,
-          reason: 'Owner harus melihat "$expectedLabel" langsung di grid 4x2 beranda',
         );
-      }
-      expect(
-        find.descendant(
-          of: homeGridFinder,
-          matching: find.text('Pengaturan'),
-        ),
-        findsNothing,
-      );
+        final gridWidget = tester.widget<GridView>(
+          find.byKey(const Key('all_pages_grid_view')),
+        );
+        final delegate =
+            gridWidget.gridDelegate
+                as SliverGridDelegateWithFixedCrossAxisCount;
+        expect(delegate.crossAxisCount, anyOf(4, 5));
+        expect(
+          find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
+          findsOneWidget,
+        );
 
-      // Strip info dinamis & seksi Proyek Sedang Berjalan horizontal (hanya progress bar & angka, tanpa RAB)
-      expect(find.byKey(const Key('dashboard_dynamic_info_strip')), findsOneWidget);
-      expect(find.text('Proyek Sedang Berjalan'), findsOneWidget);
-      final horizontalProjects = find.byType(DashboardHorizontalProjectsStrip);
-      expect(
-        find.descendant(of: horizontalProjects, matching: find.text('75%')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: horizontalProjects,
-          matching: find.textContaining('RAB '),
-        ),
-        findsNothing,
-      );
+        // Quick search filter & empty state reset inside 4xN grid sheet
+        await tester.enterText(
+          find.byKey(const Key('all_pages_search_input')),
+          'zzzz_tidak_ada',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Halaman tidak ditemukan'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const Key('all_pages_reset_search_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
+          findsOneWidget,
+        );
+        final fractionBox = tester.widget<FractionallySizedBox>(
+          find.descendant(
+            of: sheetFinder,
+            matching: find.byType(FractionallySizedBox),
+          ),
+        );
+        expect(fractionBox.heightFactor, closeTo(0.75, 0.05));
+        expect(find.text('Semua Halaman & Layanan'), findsOneWidget);
+        expect(
+          find.descendant(of: sheetFinder, matching: find.text('Keuangan')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: sheetFinder, matching: find.text('Pengguna')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
+          findsOneWidget,
+        );
 
-      // Ketuk search bar di Beranda -> tetap di Beranda & muncul UI search sheet
-      await tester.tap(find.byKey(const Key('dashboard_home_search')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ModulesDirectoryBody), findsNothing);
-      expect(find.byKey(const Key('dashboard_home_search_input')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('dashboard_home_search_input')),
-        'Keuangan',
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Keuangan Proyek'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('dashboard_home_search_close')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('dashboard_home_search_input')), findsNothing);
+        await tester.tap(find.byKey(const Key('all_pages_close_button')));
+        await tester.pumpAndSettle();
+        expect(find.byType(AllAccessiblePagesScreen), findsNothing);
 
-      // Ketuk "Lainnya" -> muncul Scaffold ~3/4 layar tanpa menggeser background DashboardPage
-      final posBeforeSheet = tester.getTopLeft(find.byType(DashboardPage));
-      await tester.ensureVisible(find.byKey(const Key('dashboard_see_all_pages')));
-      await tester.tap(find.byKey(const Key('dashboard_see_all_pages')));
-      await tester.pumpAndSettle();
-
-      expect(tester.getTopLeft(find.byType(DashboardPage)), posBeforeSheet);
-      final sheetFinder = find.byType(AllAccessiblePagesScreen);
-      expect(sheetFinder, findsOneWidget);
-      expect(
-        find.descendant(
-          of: sheetFinder,
-          matching: find.byKey(const Key('all_pages_grid_view')),
-        ),
-        findsOneWidget,
-      );
-      final gridWidget = tester.widget<GridView>(
-        find.byKey(const Key('all_pages_grid_view')),
-      );
-      final delegate =
-          gridWidget.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
-      expect(delegate.crossAxisCount, anyOf(4, 5));
-      expect(
-        find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
-        findsOneWidget,
-      );
-
-      // Quick search filter & empty state reset inside 4xN grid sheet
-      await tester.enterText(
-        find.byKey(const Key('all_pages_search_input')),
-        'zzzz_tidak_ada',
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Halaman tidak ditemukan'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('all_pages_reset_search_button')));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: sheetFinder, matching: find.text('Pengaturan')),
-        findsOneWidget,
-      );
-      final fractionBox = tester.widget<FractionallySizedBox>(
-        find.descendant(
-          of: sheetFinder,
-          matching: find.byType(FractionallySizedBox),
-        ),
-      );
-      expect(fractionBox.heightFactor, closeTo(0.75, 0.05));
-      expect(find.text('Semua Halaman & Layanan'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: sheetFinder,
-          matching: find.text('Keuangan'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: sheetFinder,
-          matching: find.text('Pengguna'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: sheetFinder,
-          matching: find.text('Pengaturan'),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.byKey(const Key('all_pages_close_button')));
-      await tester.pumpAndSettle();
-      expect(find.byType(AllAccessiblePagesScreen), findsNothing);
-
-      // Tiap komponen Dashboard (Halaman & Layanan vs Monitoring/Insight) terpisah oleh jarak
-      final mainScrollable = find.byType(Scrollable).first;
-      for (var step = 0;
+        // Tiap komponen Dashboard (Halaman & Layanan vs Monitoring/Insight) terpisah oleh jarak
+        final mainScrollable = find.byType(Scrollable).first;
+        for (
+          var step = 0;
           step < 12 && find.text('Monitoring Ringkas').evaluate().isEmpty;
-          step++) {
-        await tester.drag(mainScrollable, const Offset(0, -100));
-        await tester.pumpAndSettle();
-      }
-      final insightsFinder = find.byType(DashboardSimpleInsightsSection);
-      expect(insightsFinder, findsOneWidget);
-      expect(
-        tester.getBottomLeft(scaffoldFinder).dy,
-        lessThan(tester.getTopLeft(insightsFinder).dy),
-      );
+          step++
+        ) {
+          await tester.drag(mainScrollable, const Offset(0, -100));
+          await tester.pumpAndSettle();
+        }
+        final insightsFinder = find.byType(DashboardSimpleInsightsSection);
+        expect(insightsFinder, findsOneWidget);
+        expect(
+          tester.getBottomLeft(scaffoldFinder).dy,
+          lessThan(tester.getTopLeft(insightsFinder).dy),
+        );
 
-      // Monitoring web versi mobile untuk owner: KPI, Status Anggaran, Progres Proyek (swipeable), Kategori Pengeluaran
-      await tester.scrollUntilVisible(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Status Anggaran'),
-        ),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('PROYEK AKTIF')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('PROYEK SELESAI')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Total Anggaran Proyek'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Dana Sudah Terpakai'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('Status Anggaran')),
-        findsOneWidget,
-      );
-
-      final projectPageView = find.byKey(const Key('dashboard_projects_pageview'));
-      await tester.ensureVisible(projectPageView);
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('Progres Proyek')),
-        findsOneWidget,
-      );
-      expect(projectPageView, findsOneWidget);
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('1/5')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: projectPageView,
-          matching: find.text('Apartemen Harmoni'),
-        ),
-        findsOneWidget,
-      );
-      for (var i = 0; i < 4; i++) {
-        await tester.fling(projectPageView, const Offset(-320, 0), 900);
-        await tester.pumpAndSettle();
-      }
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('5/5')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: projectPageView, matching: find.text('Proyek Lima')),
-        findsOneWidget,
-      );
-
-      await tester.ensureVisible(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Material Bangunan'),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Kategori Pengeluaran'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Material Bangunan'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Total Pengeluaran'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Rp 320.000.000'),
-        ),
-        findsWidgets,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Rp 220.000.000'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Rp 220 Jt'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Tercatat 2 kategori biaya'),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.scrollUntilVisible(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Aktivitas Terkini'),
-        ),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Aktivitas Terkini'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('5 mnt lalu'),
-        ),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('Logistik sees only logistics card/routes and shows offline previous API cache banner', (
-      WidgetTester tester,
-    ) async {
-      const logistik = Authentication(
-        id: 6,
-        name: 'Budi Logistik',
-        username: 'logistik',
-        role: 'logistik',
-        roleLabel: 'Staf Logistik & Gudang',
-        isOwner: false,
-        token: 'tok-log',
-        permissions: [
-          'dashboard.view',
-          'projects.view',
-          'materials.view',
-          'material_requests.view',
-          'equipments.view',
-        ],
-      );
-      final cachedLogisticsSummary = DashboardSummary(
-        activeProjects: 3,
-        finishedProjects: 1,
-        totalProjects: 4,
-        totalRab: '-',
-        realisasiBiaya: '-',
-        sisaAnggaran: '-',
-        realisasiPercent: 0,
-        budgetStatus: 'Aman',
-        capabilities: const {
-          'can_view_projects': true,
-          'can_view_finance': false,
-          'can_view_materials': true,
-          'can_view_material_requests': true,
-          'can_view_equipments': true,
-        },
-        widgets: const {
-          'kpi_cards': true,
-          'projects_progress': true,
-          'budget_status': false,
-          'expenses_category': false,
-          'logistics_overview': true,
-        },
-        operationalStats: const DashboardOperationalStats(
-          mrPending: 3,
-          warehouseTotal: 22,
-          warehouseLowStock: 2,
-          equipAvailable: 6,
-          equipBorrowed: 1,
-        ),
-        logisticsOverview: const DashboardLogisticsData(
-          recentRequests: [
-            LogisticsRequestPreview(
-              id: 1,
-              materialName: 'Pasir Lumajang',
-              materialUnit: 'm3',
-              quantity: 8,
-              status: 'pending',
-              projectName: 'Proyek Ruko',
-            ),
-          ],
-          lowStockItems: [
-            LowStockMaterialPreview(
-              id: 2,
-              name: 'Cat Dasar Putih',
-              stock: 2,
-              minimumStock: 6,
-              unit: 'pail',
-            ),
-          ],
-        ),
-        projectProgress: const [],
-        expenseCategories: const [],
-        isFromCache: true,
-        fetchedAt: DateTime(2026, 11, 28, 17, 10),
-        cacheReason: 'Koneksi ke server belum terhubung.',
-      );
-
-      final bloc = DashboardBloc(
-        getDashboardUseCase: GetDashboardUseCase(
-          _FakeDashboardRepo(
-            cached: cachedLogisticsSummary,
-            result: Right(cachedLogisticsSummary),
+        // Monitoring web versi mobile untuk owner: KPI, Status Anggaran, Progres Proyek (swipeable), Kategori Pengeluaran
+        await tester.scrollUntilVisible(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Status Anggaran'),
           ),
-        ),
-      )..add(const DashboardLoadRequested());
-      addTearDown(bloc.close);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DashboardPage(
-            dashboardBloc: bloc,
-            userOverride: logistik,
-            currentDateOverride: DateTime(2026, 11, 28),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('PROYEK AKTIF'),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('PROYEK SELESAI'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Total Anggaran Proyek'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Dana Sudah Terpakai'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Status Anggaran'),
+          ),
+          findsOneWidget,
+        );
 
-      // Header + cache fallback banner (auto-refresh berjalan diam-diam tanpa tombol Muat Ulang manual)
-      expect(find.text('logistik'), findsOneWidget);
-      expect(find.text('Menampilkan data terakhir tersimpan'), findsOneWidget);
-      expect(find.textContaining('28 Nov 2026, 17:10'), findsOneWidget);
+        final projectPageView = find.byKey(
+          const Key('dashboard_projects_pageview'),
+        );
+        await tester.ensureVisible(projectPageView);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Progres Proyek'),
+          ),
+          findsOneWidget,
+        );
+        expect(projectPageView, findsOneWidget);
+        expect(
+          find.descendant(of: insightsFinder, matching: find.text('1/5')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: projectPageView,
+            matching: find.text('Apartemen Harmoni'),
+          ),
+          findsOneWidget,
+        );
+        for (var i = 0; i < 4; i++) {
+          await tester.fling(projectPageView, const Offset(-320, 0), 900);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.descendant(of: insightsFinder, matching: find.text('5/5')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: projectPageView,
+            matching: find.text('Proyek Lima'),
+          ),
+          findsOneWidget,
+        );
 
-      // Floating summary bar shows Logistics mode, no Live API/Data Cache pill, and hides Executive Finance
-      expect(find.byKey(const Key('dashboard_floating_summary_bar')), findsOneWidget);
-      expect(find.text('Gudang & Barang'), findsOneWidget);
-      expect(find.text('3 Permintaan'), findsOneWidget);
-      expect(find.text('Total RAB'), findsNothing);
-      expect(find.text('Live API'), findsNothing);
-      expect(find.text('Data Cache'), findsNothing);
+        await tester.ensureVisible(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Material Bangunan'),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // Accessible routes & detail cards scoped to logistik only (4-column icon+title grid)
-      final scaffoldFinder = find.byType(DashboardAccessiblePagesScaffold);
-      await tester.scrollUntilVisible(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Stok Gudang'),
-        ),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Stok Gudang'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Material Proyek'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Pengajuan'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Alat Berat'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Validasi Material'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Validasi Survei'),
-        ),
-        findsNothing,
-      );
-      await tester.scrollUntilVisible(
-        find.text('Cat Dasar Putih'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      final insightsFinder = find.byType(DashboardSimpleInsightsSection);
-      expect(insightsFinder, findsOneWidget);
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('Pasir Lumajang')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('Cat Dasar Putih')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: scaffoldFinder, matching: find.text('Keuangan')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: scaffoldFinder,
-          matching: find.text('Pengguna'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('TOTAL RAB')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('REALISASI BIAYA')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: insightsFinder, matching: find.text('Status Anggaran')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: insightsFinder,
-          matching: find.text('Kategori Pengeluaran'),
-        ),
-        findsNothing,
-      );
-    });
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Kategori Pengeluaran'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Material Bangunan'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Total Pengeluaran'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Rp 320.000.000'),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Rp 220.000.000'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: insightsFinder, matching: find.text('Rp 220 Jt')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Tercatat 2 kategori biaya'),
+          ),
+          findsOneWidget,
+        );
 
-    testWidgets('Activities filter sheet shows specific sort, period, and module filters', (
-      WidgetTester tester,
-    ) async {
-      final now = DateTime.now();
-      final items = [
-        DashboardActivityItem(
-          id: 1,
-          user: 'Owner Pertama',
-          action: 'membuat proyek gedung',
-          target: 'Proyek',
-          timeAgo: '10 hari lalu',
-          createdAt: now.subtract(const Duration(days: 10)).toIso8601String(),
-        ),
-        DashboardActivityItem(
-          id: 2,
-          user: 'Admin Kedua',
-          action: 'mencatat transaksi material',
-          target: 'Keuangan',
-          timeAgo: 'Baru saja',
-          createdAt: now.toIso8601String(),
-        ),
-      ];
+        await tester.scrollUntilVisible(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Aktivitas Terkini'),
+          ),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Aktivitas Terkini'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('5 mnt lalu'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showDashboardActivitiesFilterSheet(context, items),
-                child: const Text('BukaFilter'),
+    testWidgets(
+      'Logistik sees only logistics card/routes and shows offline previous API cache banner',
+      (WidgetTester tester) async {
+        const logistik = Authentication(
+          id: 6,
+          name: 'Budi Logistik',
+          username: 'logistik',
+          role: 'logistik',
+          roleLabel: 'Staf Logistik & Gudang',
+          isOwner: false,
+          token: 'tok-log',
+          permissions: [
+            'dashboard.view',
+            'projects.view',
+            'materials.view',
+            'material_requests.view',
+            'equipments.view',
+          ],
+        );
+        final cachedLogisticsSummary = DashboardSummary(
+          activeProjects: 3,
+          finishedProjects: 1,
+          totalProjects: 4,
+          totalRab: '-',
+          realisasiBiaya: '-',
+          sisaAnggaran: '-',
+          realisasiPercent: 0,
+          budgetStatus: 'Aman',
+          capabilities: const {
+            'can_view_projects': true,
+            'can_view_finance': false,
+            'can_view_materials': true,
+            'can_view_material_requests': true,
+            'can_view_equipments': true,
+          },
+          widgets: const {
+            'kpi_cards': true,
+            'projects_progress': true,
+            'budget_status': false,
+            'expenses_category': false,
+            'logistics_overview': true,
+          },
+          operationalStats: const DashboardOperationalStats(
+            mrPending: 3,
+            warehouseTotal: 22,
+            warehouseLowStock: 2,
+            equipAvailable: 6,
+            equipBorrowed: 1,
+          ),
+          logisticsOverview: const DashboardLogisticsData(
+            recentRequests: [
+              LogisticsRequestPreview(
+                id: 1,
+                materialName: 'Pasir Lumajang',
+                materialUnit: 'm3',
+                quantity: 8,
+                status: 'pending',
+                projectName: 'Proyek Ruko',
+              ),
+            ],
+            lowStockItems: [
+              LowStockMaterialPreview(
+                id: 2,
+                name: 'Cat Dasar Putih',
+                stock: 2,
+                minimumStock: 6,
+                unit: 'pail',
+              ),
+            ],
+          ),
+          projectProgress: const [],
+          expenseCategories: const [],
+          isFromCache: true,
+          fetchedAt: DateTime(2026, 11, 28, 17, 10),
+          cacheReason: 'Koneksi ke server belum terhubung.',
+        );
+
+        final bloc = DashboardBloc(
+          getDashboardUseCase: GetDashboardUseCase(
+            _FakeDashboardRepo(
+              cached: cachedLogisticsSummary,
+              result: Right(cachedLogisticsSummary),
+            ),
+          ),
+        )..add(const DashboardLoadRequested());
+        addTearDown(bloc.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DashboardPage(
+              dashboardBloc: bloc,
+              userOverride: logistik,
+              currentDateOverride: DateTime(2026, 11, 28),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Header + cache fallback banner (auto-refresh berjalan diam-diam tanpa tombol Muat Ulang manual)
+        expect(find.text('logistik'), findsOneWidget);
+        expect(
+          find.text('Menampilkan data terakhir tersimpan'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('28 Nov 2026, 17:10'), findsOneWidget);
+
+        // Floating summary bar shows Logistics mode, no Live API/Data Cache pill, and hides Executive Finance
+        expect(
+          find.byKey(const Key('dashboard_floating_summary_bar')),
+          findsOneWidget,
+        );
+        expect(find.text('Gudang & Barang'), findsOneWidget);
+        expect(find.text('3 Permintaan'), findsOneWidget);
+        expect(find.text('Total RAB'), findsNothing);
+        expect(find.text('Live API'), findsNothing);
+        expect(find.text('Data Cache'), findsNothing);
+
+        // Accessible routes & detail cards scoped to logistik only (4-column icon+title grid)
+        final scaffoldFinder = find.byType(DashboardAccessiblePagesScaffold);
+        await tester.scrollUntilVisible(
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Stok Gudang'),
+          ),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Stok Gudang'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Material Proyek'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: scaffoldFinder, matching: find.text('Pengajuan')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Alat Berat'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Validasi Material'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Validasi Survei'),
+          ),
+          findsNothing,
+        );
+        await tester.scrollUntilVisible(
+          find.text('Cat Dasar Putih'),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        final insightsFinder = find.byType(DashboardSimpleInsightsSection);
+        expect(insightsFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Pasir Lumajang'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Cat Dasar Putih'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: scaffoldFinder, matching: find.text('Keuangan')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: scaffoldFinder, matching: find.text('Pengguna')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: insightsFinder, matching: find.text('TOTAL RAB')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('REALISASI BIAYA'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Status Anggaran'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: insightsFinder,
+            matching: find.text('Kategori Pengeluaran'),
+          ),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'Activities filter sheet shows specific sort, period, and module filters',
+      (WidgetTester tester) async {
+        final now = DateTime.now();
+        final items = [
+          DashboardActivityItem(
+            id: 1,
+            user: 'Owner Pertama',
+            action: 'membuat proyek gedung',
+            target: 'Proyek',
+            timeAgo: '10 hari lalu',
+            createdAt: now.subtract(const Duration(days: 10)).toIso8601String(),
+          ),
+          DashboardActivityItem(
+            id: 2,
+            user: 'Admin Kedua',
+            action: 'mencatat transaksi material',
+            target: 'Keuangan',
+            timeAgo: 'Baru saja',
+            createdAt: now.toIso8601String(),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      showDashboardActivitiesFilterSheet(context, items),
+                  child: const Text('BukaFilter'),
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.text('BukaFilter'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('BukaFilter'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Filter Aktivitas Sistem'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Semua'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Operasional'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Akses & Sistem'), findsOneWidget);
-      expect(find.text('Terbaru'), findsOneWidget);
-      expect(find.text('Terlama'), findsOneWidget);
-      expect(find.text('Semua Waktu'), findsOneWidget);
-      expect(find.text('Hari Ini'), findsOneWidget);
-      expect(find.text('7 Hari'), findsOneWidget);
-      expect(find.text('30 Hari'), findsOneWidget);
+        expect(find.text('Filter Aktivitas Sistem'), findsOneWidget);
+        expect(find.widgetWithText(ChoiceChip, 'Semua'), findsOneWidget);
+        expect(find.widgetWithText(ChoiceChip, 'Operasional'), findsOneWidget);
+        expect(
+          find.widgetWithText(ChoiceChip, 'Akses & Sistem'),
+          findsOneWidget,
+        );
+        expect(find.text('Terbaru'), findsOneWidget);
+        expect(find.text('Terlama'), findsOneWidget);
+        expect(find.text('Semua Waktu'), findsOneWidget);
+        expect(find.text('Hari Ini'), findsOneWidget);
+        expect(find.text('7 Hari'), findsOneWidget);
+        expect(find.text('30 Hari'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Terlama'));
-      await tester.tap(find.text('Terlama'));
-      await tester.pumpAndSettle();
-      expect(find.text('Owner Pertama'), findsOneWidget);
+        await tester.ensureVisible(find.text('Terlama'));
+        await tester.tap(find.text('Terlama'));
+        await tester.pumpAndSettle();
+        expect(find.text('Owner Pertama'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Hari Ini'));
-      await tester.tap(find.text('Hari Ini'));
-      await tester.pumpAndSettle();
-      expect(find.text('Admin Kedua'), findsOneWidget);
-      expect(find.text('Owner Pertama'), findsNothing);
+        await tester.ensureVisible(find.text('Hari Ini'));
+        await tester.tap(find.text('Hari Ini'));
+        await tester.pumpAndSettle();
+        expect(find.text('Admin Kedua'), findsOneWidget);
+        expect(find.text('Owner Pertama'), findsNothing);
 
-      const loginAct = DashboardActivityItem(
-        id: 99,
-        user: 'Owner',
-        action: 'Login berhasil (flutter_android) dari IP 192.168.1.55',
-        target: 'Autentikasi',
-        timeAgo: 'Baru saja',
-      );
-      expect(loginAct.displayAction(showIpAddress: false), isNot(contains('flutter_android')));
-      expect(loginAct.displayAction(showIpAddress: false), isNot(contains('192.168.1.55')));
-      expect(loginAct.displayAction(showIpAddress: true), contains('192.168.1.55'));
-      expect(loginAct.displayAction(showIpAddress: true), contains('Aplikasi Mobile'));
-    });
+        const loginAct = DashboardActivityItem(
+          id: 99,
+          user: 'Owner',
+          action: 'Login berhasil (flutter_android) dari IP 192.168.1.55',
+          target: 'Autentikasi',
+          timeAgo: 'Baru saja',
+        );
+        expect(
+          loginAct.displayAction(showIpAddress: false),
+          isNot(contains('flutter_android')),
+        );
+        expect(
+          loginAct.displayAction(showIpAddress: false),
+          isNot(contains('192.168.1.55')),
+        );
+        expect(
+          loginAct.displayAction(showIpAddress: true),
+          contains('192.168.1.55'),
+        );
+        expect(
+          loginAct.displayAction(showIpAddress: true),
+          contains('Aplikasi Mobile'),
+        );
+      },
+    );
 
     testWidgets(
       'Notification bell smoothly transitions with back button, mark-as-read updates UI & footer stays clear on scroll, plus Modul/Profil/Concave footer',
@@ -1276,7 +1357,8 @@ void main() {
               id: 'n$i',
               type: 'system',
               title: 'Notif $i',
-              message: 'Pesan pemberitahuan sistem ke-$i untuk simulasi scroll.',
+              message:
+                  'Pesan pemberitahuan sistem ke-$i untuk simulasi scroll.',
               targetType: i == 1 ? 'project' : null,
               isRead: i > 2,
               timeAgo: '$i mnt lalu',
@@ -1314,10 +1396,7 @@ void main() {
         );
         final footerSurface = tester.widget<DecoratedBox>(
           find
-              .descendant(
-                of: footerFinder,
-                matching: find.byType(DecoratedBox),
-              )
+              .descendant(of: footerFinder, matching: find.byType(DecoratedBox))
               .first,
         );
         final footerDeco = footerSurface.decoration as BoxDecoration;
@@ -1364,7 +1443,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(NotificationsBody), findsOneWidget);
-        expect(find.byKey(const Key('dashboard_tab_back_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('dashboard_tab_back_button')),
+          findsOneWidget,
+        );
         expect(find.text('Belum Dibaca (2)'), findsOneWidget);
         expect(find.text('*'), findsNWidgets(2));
 
@@ -1376,7 +1458,9 @@ void main() {
         expect(find.text('*'), findsOneWidget);
 
         // Tandai semua dibaca -> seluruh notifikasi ditandai terbaca
-        await tester.tap(find.byKey(const Key('notifications_mark_all_read_button')));
+        await tester.tap(
+          find.byKey(const Key('notifications_mark_all_read_button')),
+        );
         await tester.pumpAndSettle();
         expect(fakeNotifRepo.markAllReadCalls, 1);
         expect(find.text('Belum Dibaca'), findsOneWidget);
@@ -1399,29 +1483,47 @@ void main() {
         // Ketuk tombol Kembali di kiri atas -> kembali ke Beranda
         await tester.tap(find.byKey(const Key('dashboard_tab_back_button')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('dashboard_floating_summary_bar')), findsOneWidget);
+        expect(
+          find.byKey(const Key('dashboard_floating_summary_bar')),
+          findsOneWidget,
+        );
 
         // Pindah ke tab Modul -> tombol back tampil di kiri atas & pencarian memfilter daftar modul
-        await tester.tap(find.descendant(of: footerFinder, matching: find.text('Modul')));
+        await tester.tap(
+          find.descendant(of: footerFinder, matching: find.text('Modul')),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(ModulesDirectoryBody), findsOneWidget);
-        expect(find.byKey(const Key('dashboard_tab_back_button')), findsOneWidget);
-        await tester.enterText(find.byKey(const Key('modules_search_input')), 'Keuangan');
+        expect(
+          find.byKey(const Key('dashboard_tab_back_button')),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const Key('modules_search_input')),
+          'Keuangan',
+        );
         await tester.pumpAndSettle();
         expect(find.text('Keuangan Proyek'), findsOneWidget);
         expect(find.text('Material & Stok'), findsNothing);
 
         await tester.tap(find.byKey(const Key('dashboard_tab_back_button')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('dashboard_floating_summary_bar')), findsOneWidget);
+        expect(
+          find.byKey(const Key('dashboard_floating_summary_bar')),
+          findsOneWidget,
+        );
 
         // Pindah ke tab Profil -> desain sederhana & modern, form kata sandi terlipat rapi secara default
-        await tester.tap(find.descendant(of: footerFinder, matching: find.text('Profil')));
+        await tester.tap(
+          find.descendant(of: footerFinder, matching: find.text('Profil')),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(ProfileBody), findsOneWidget);
         expect(find.text('Ubah Kata Sandi'), findsOneWidget);
         expect(find.text('Kata Sandi Saat Ini *'), findsNothing);
-        await tester.ensureVisible(find.byKey(const Key('profile_toggle_password_form')));
+        await tester.ensureVisible(
+          find.byKey(const Key('profile_toggle_password_form')),
+        );
         await tester.tap(find.byKey(const Key('profile_toggle_password_form')));
         await tester.pumpAndSettle();
         expect(find.text('Kata Sandi Saat Ini *'), findsOneWidget);
@@ -1469,10 +1571,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: InvoicesPage(
-              repository: fakeRepo,
-              canCreateOverride: true,
-            ),
+            home: InvoicesPage(repository: fakeRepo, canCreateOverride: true),
           ),
         );
         await tester.pumpAndSettle();
@@ -1542,17 +1641,21 @@ void main() {
           find.byType(FractionallySizedBox).last,
         );
         expect(createBox.heightFactor, closeTo(0.72, 0.05));
-        final sheetScrollable = find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.byType(Scrollable),
-        ).first;
+        final sheetScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         await tester.scrollUntilVisible(
           find.byKey(const Key('create_invoice_advanced_toggle')),
           120,
           scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('create_invoice_advanced_toggle')));
+        await tester.tap(
+          find.byKey(const Key('create_invoice_advanced_toggle')),
+        );
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Catatan Tambahan'),
@@ -1588,8 +1691,7 @@ void main() {
                 (context) => Scaffold(
                   body: Center(
                     child: ElevatedButton(
-                      onPressed: () =>
-                          Navigator.pushNamed(context, '/second'),
+                      onPressed: () => Navigator.pushNamed(context, '/second'),
                       child: const Text('Buka Kedua'),
                     ),
                   ),
@@ -1665,13 +1767,18 @@ void main() {
 
         await tester.drag(find.byType(ListView), const Offset(0, -350));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Simpan Info Perusahaan & Website'));
+        await tester.ensureVisible(
+          find.text('Simpan Info Perusahaan & Website'),
+        );
         await tester.tap(find.text('Simpan Info Perusahaan & Website'));
         await tester.pumpAndSettle();
 
         expect(find.text('Telepon wajib diisi'), findsOneWidget);
         expect(find.text('Format email tidak valid'), findsOneWidget);
-        expect(find.byKey(const Key('settings_letterhead_preview_card')), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings_letterhead_preview_card')),
+          findsOneWidget,
+        );
 
         await _disposeTestServices(tester);
       },
@@ -1684,7 +1791,10 @@ void main() {
 
         final mockHttp = MockClient((req) async {
           if (req.url.path.endsWith('/equipments/rentals')) {
-            return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+            return http.Response(
+              jsonEncode({'success': true, 'data': []}),
+              200,
+            );
           }
           if (req.url.path.endsWith('/equipments')) {
             return http.Response(
@@ -1776,18 +1886,75 @@ void main() {
 
         final mockHttp = MockClient((req) async {
           if (req.url.path.endsWith('.png')) {
-            return http.Response.bytes(
-              const [
-                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00,
-                0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
-                0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-                0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-                0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00,
-                0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-                0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-              ],
-              200,
-            );
+            return http.Response.bytes(const [
+              0x89,
+              0x50,
+              0x4E,
+              0x47,
+              0x0D,
+              0x0A,
+              0x1A,
+              0x0A,
+              0x00,
+              0x00,
+              0x00,
+              0x0D,
+              0x49,
+              0x48,
+              0x44,
+              0x52,
+              0x00,
+              0x00,
+              0x00,
+              0x01,
+              0x00,
+              0x00,
+              0x00,
+              0x01,
+              0x08,
+              0x06,
+              0x00,
+              0x00,
+              0x00,
+              0x1F,
+              0x15,
+              0xC4,
+              0x89,
+              0x00,
+              0x00,
+              0x00,
+              0x0A,
+              0x49,
+              0x44,
+              0x41,
+              0x54,
+              0x78,
+              0x9C,
+              0x63,
+              0x00,
+              0x01,
+              0x00,
+              0x00,
+              0x05,
+              0x00,
+              0x01,
+              0x0D,
+              0x0A,
+              0x2D,
+              0xB4,
+              0x00,
+              0x00,
+              0x00,
+              0x00,
+              0x49,
+              0x45,
+              0x4E,
+              0x44,
+              0xAE,
+              0x42,
+              0x60,
+              0x82,
+            ], 200);
           }
           if (req.method == 'POST' && req.url.path.contains('/progress')) {
             project1Finished = true;
@@ -1872,15 +2039,17 @@ void main() {
           MaterialApp(
             home: const ProgressReportPage(),
             routes: {
-              ProgressHistoryPage.routeName: (_) =>
-                  const ProgressHistoryPage(),
+              ProgressHistoryPage.routeName: (_) => const ProgressHistoryPage(),
             },
           ),
         );
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('progress_back_button')), findsOneWidget);
-        expect(find.byKey(const Key('progress_history_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('progress_history_button')),
+          findsOneWidget,
+        );
         expect(find.text('PROGRES LAPANGAN'), findsNothing);
         expect(find.text('Laporan Progres'), findsOneWidget);
         expect(find.text('Bisa Offline'), findsNothing);
@@ -2029,8 +2198,7 @@ void main() {
             );
           }
           if (req.method == 'PUT' && req.url.path.endsWith('/projects/5')) {
-            updatedPayload =
-                jsonDecode(req.body) as Map<String, dynamic>;
+            updatedPayload = jsonDecode(req.body) as Map<String, dynamic>;
             return http.Response(
               jsonEncode({
                 'success': true,
@@ -2086,7 +2254,9 @@ void main() {
                     'category': 'Swasta',
                   },
                 ],
-                'meta': {'categories': ['Swasta']},
+                'meta': {
+                  'categories': ['Swasta'],
+                },
               }),
               200,
             );
@@ -2163,7 +2333,10 @@ void main() {
         await tester.tap(find.byKey(const Key('project_detail_edit_button')));
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('project_form_submit_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('project_form_submit_button')),
+          findsOneWidget,
+        );
         expect(find.text('Edit Proyek'), findsWidgets);
         expect(find.byType(BackdropFilter), findsNothing);
         expect(find.text('300.000.000'), findsOneWidget);
@@ -2179,7 +2352,9 @@ void main() {
         expect(find.text('1.500.000.000'), findsOneWidget);
 
         // Input tanggal HH/BB/TTTT -> blokir non-digit & autoformat
-        final startDateField = find.byKey(const Key('project_start_date_field'));
+        final startDateField = find.byKey(
+          const Key('project_start_date_field'),
+        );
         await tester.ensureVisible(startDateField);
         await tester.enterText(startDateField, '01abc02def2026');
         await tester.pumpAndSettle();
@@ -2204,7 +2379,9 @@ void main() {
         await tester.tap(find.byKey(const Key('project_form_submit_button')));
         await tester.pumpAndSettle();
         expect(find.text('Selesaikan Proyek?'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('project_confirm_complete_button')));
+        await tester.tap(
+          find.byKey(const Key('project_confirm_complete_button')),
+        );
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
@@ -2238,18 +2415,75 @@ void main() {
         final db = AppDatabase(NativeDatabase.memory());
         final mockHttp = MockClient((req) async {
           if (req.url.path.endsWith('.png')) {
-            return http.Response.bytes(
-              const [
-                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00,
-                0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
-                0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-                0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-                0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00,
-                0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-                0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-              ],
-              200,
-            );
+            return http.Response.bytes(const [
+              0x89,
+              0x50,
+              0x4E,
+              0x47,
+              0x0D,
+              0x0A,
+              0x1A,
+              0x0A,
+              0x00,
+              0x00,
+              0x00,
+              0x0D,
+              0x49,
+              0x48,
+              0x44,
+              0x52,
+              0x00,
+              0x00,
+              0x00,
+              0x01,
+              0x00,
+              0x00,
+              0x00,
+              0x01,
+              0x08,
+              0x06,
+              0x00,
+              0x00,
+              0x00,
+              0x1F,
+              0x15,
+              0xC4,
+              0x89,
+              0x00,
+              0x00,
+              0x00,
+              0x0A,
+              0x49,
+              0x44,
+              0x41,
+              0x54,
+              0x78,
+              0x9C,
+              0x63,
+              0x00,
+              0x01,
+              0x00,
+              0x00,
+              0x05,
+              0x00,
+              0x01,
+              0x0D,
+              0x0A,
+              0x2D,
+              0xB4,
+              0x00,
+              0x00,
+              0x00,
+              0x00,
+              0x49,
+              0x45,
+              0x4E,
+              0x44,
+              0xAE,
+              0x42,
+              0x60,
+              0x82,
+            ], 200);
           }
           if (req.url.path.endsWith('/projects')) {
             return http.Response(
@@ -2358,7 +2592,9 @@ void main() {
         );
         expect(
           cardSize.height,
-          lessThan(tester.view.physicalSize.height / tester.view.devicePixelRatio),
+          lessThan(
+            tester.view.physicalSize.height / tester.view.devicePixelRatio,
+          ),
         );
         await tester.tap(find.byKey(const Key('photo_zoom_in_button')));
         await tester.pumpAndSettle();
@@ -2536,7 +2772,9 @@ void main() {
         await tester.tap(find.text('Terima'));
         await tester.pumpAndSettle();
         expect(find.text('Terima Survei Ini?'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('survey_approve_confirm_button')));
+        await tester.tap(
+          find.byKey(const Key('survey_approve_confirm_button')),
+        );
         await tester.pumpAndSettle();
         expect(approvedCalled, isTrue);
 
@@ -2576,11 +2814,7 @@ void main() {
         final mockHttp = MockClient((req) async {
           if (req.method == 'POST' && req.url.path.endsWith('/clients')) {
             createdPayload = jsonDecode(req.body) as Map<String, dynamic>;
-            final added = {
-              'id': 3,
-              ...createdPayload!,
-              'projects_count': 0,
-            };
+            final added = {'id': 3, ...createdPayload!, 'projects_count': 0};
             clients.add(added);
             return http.Response(
               jsonEncode({'success': true, 'data': added}),
@@ -2853,8 +3087,9 @@ void main() {
           ],
         );
 
-        final ownerRoutes =
-            collectAccessiblePages(owner).map((e) => e.route).toSet();
+        final ownerRoutes = collectAccessiblePages(
+          owner,
+        ).map((e) => e.route).toSet();
         expect(ownerRoutes.length, 18);
         expect(ownerRoutes, contains(SurveySubmissionPage.routeName));
         expect(ownerRoutes, contains(MaterialRequestsPage.approvalsRouteName));
@@ -2864,8 +3099,9 @@ void main() {
         expect(ownerRoutes, contains(DatabaseBackupPage.routeName));
         expect(ownerRoutes, contains(ReportsExportPage.routeName));
 
-        final adminRoutes =
-            collectAccessiblePages(admin).map((e) => e.route).toSet();
+        final adminRoutes = collectAccessiblePages(
+          admin,
+        ).map((e) => e.route).toSet();
         expect(adminRoutes, contains(SurveySubmissionPage.routeName));
         expect(adminRoutes, contains(SystemSettingsPage.routeName));
         expect(adminRoutes, contains(DatabaseBackupPage.routeName));
@@ -2875,8 +3111,9 @@ void main() {
           isNot(contains(MaterialRequestsPage.approvalsRouteName)),
         );
 
-        final pengawasRoutes =
-            collectAccessiblePages(pengawas).map((e) => e.route).toSet();
+        final pengawasRoutes = collectAccessiblePages(
+          pengawas,
+        ).map((e) => e.route).toSet();
         expect(pengawasRoutes, contains(SurveySubmissionPage.routeName));
         expect(pengawasRoutes, contains(ReportsExportPage.routeName));
         expect(pengawasRoutes, contains(SurveyApprovalsPage.routeName));
@@ -2885,10 +3122,7 @@ void main() {
           pengawasRoutes,
           isNot(contains(MaterialRequestsPage.approvalsRouteName)),
         );
-        expect(
-          pengawasRoutes,
-          isNot(contains(SystemSettingsPage.routeName)),
-        );
+        expect(pengawasRoutes, isNot(contains(SystemSettingsPage.routeName)));
 
         const fullOwnerSummary = DashboardSummary(
           activeProjects: 5,
@@ -2916,10 +3150,7 @@ void main() {
             'can_view_documents': true,
             'can_approve_surveys': true,
           },
-          widgets: {
-            'kpi_cards': true,
-            'kpi_finance': true,
-          },
+          widgets: {'kpi_cards': true, 'kpi_finance': true},
           operationalStats: DashboardOperationalStats(
             mrPending: 4,
             warehouseTotal: 18,
@@ -2994,7 +3225,11 @@ void main() {
           }
           if (req.url.path.contains('/materials')) {
             return http.Response(
-              jsonEncode({'data': [], 'units': ['Sak'], 'stats': {}}),
+              jsonEncode({
+                'data': [],
+                'units': ['Sak'],
+                'stats': {},
+              }),
               200,
             );
           }
@@ -3108,7 +3343,8 @@ void main() {
               201,
             );
           }
-          if (req.url.path.endsWith('/site-surveys/15') && req.method == 'GET') {
+          if (req.url.path.endsWith('/site-surveys/15') &&
+              req.method == 'GET') {
             detailFetched = true;
             return http.Response(
               jsonEncode({
@@ -3137,10 +3373,14 @@ void main() {
               200,
             );
           }
-          if (req.url.path.endsWith('/site-surveys/15') && req.method == 'PUT') {
+          if (req.url.path.endsWith('/site-surveys/15') &&
+              req.method == 'PUT') {
             updatedBody = jsonDecode(req.body) as Map<String, dynamic>;
             return http.Response(
-              jsonEncode({'success': true, 'message': 'Revisi survei disimpan'}),
+              jsonEncode({
+                'success': true,
+                'message': 'Revisi survei disimpan',
+              }),
               200,
             );
           }
@@ -3254,10 +3494,7 @@ void main() {
           find.byKey(const Key('survey_submission_list_button')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const Key('survey_save_draft_button')),
-          findsNothing,
-        );
+        expect(find.byKey(const Key('survey_save_draft_button')), findsNothing);
         expect(
           find.textContaining('Keterangan Hasil Survei', findRichText: true),
           findsOneWidget,
@@ -3287,7 +3524,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byKey(const Key('survey_submit_button')));
+        await tester.ensureVisible(
+          find.byKey(const Key('survey_submit_button')),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('survey_submit_button')));
         await tester.pumpAndSettle();
@@ -3307,9 +3546,7 @@ void main() {
         // Masuk halaman daftar Survei Lokasi -> tampil "Keterangan:", Detail API, Revisi PUT API, Submit & Delete API
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
-        await tester.pumpWidget(
-          const MaterialApp(home: SurveysPage()),
-        );
+        await tester.pumpWidget(const MaterialApp(home: SurveysPage()));
         await tester.pumpAndSettle();
 
         expect(
@@ -3331,7 +3568,9 @@ void main() {
           find.byKey(const Key('survey_accessibility_field')),
           'Revisi keterangan survei lengkap kondisi jalan akses dan area bangunan proyek siap',
         );
-        await tester.ensureVisible(find.byKey(const Key('survey_save_draft_button')));
+        await tester.ensureVisible(
+          find.byKey(const Key('survey_save_draft_button')),
+        );
         await tester.tap(find.byKey(const Key('survey_save_draft_button')));
         await tester.pumpAndSettle();
 
@@ -3528,11 +3767,10 @@ void main() {
           path: '/tmp/foto_21mb.jpg',
           name: 'foto_21mb.jpg',
         );
-        final acceptedFuture = filterPickedImagesWithinLimit(
-          pageCtx,
-          [file20Mb, file21Mb],
-          remainingSlots: 5,
-        );
+        final acceptedFuture = filterPickedImagesWithinLimit(pageCtx, [
+          file20Mb,
+          file21Mb,
+        ], remainingSlots: 5);
         await tester.pumpAndSettle();
 
         expect(find.text('Ukuran Gambar Terlalu Besar'), findsOneWidget);
@@ -3665,7 +3903,10 @@ void main() {
           find.byKey(const Key('finance_project_filter_button')),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('finance_date_preset_month')), findsOneWidget);
+        expect(
+          find.byKey(const Key('finance_date_preset_month')),
+          findsOneWidget,
+        );
         await tester.scrollUntilVisible(
           find.byKey(const Key('finance_tx_42')),
           160,
@@ -3803,7 +4044,9 @@ void main() {
           find.byKey(const Key('equipment_detail_edit_info_button')),
           findsOneWidget,
         );
-        Navigator.of(tester.element(find.text('Ubah Status / Lokasi Proyek'))).pop();
+        Navigator.of(
+          tester.element(find.text('Ubah Status / Lokasi Proyek')),
+        ).pop();
         await tester.pumpAndSettle();
 
         // Open Ubah Status / Lokasi and select Dipinjam Proyek -> reveals rate toggle
@@ -3835,7 +4078,9 @@ void main() {
         await tester.tap(find.text('Excavator Mini'));
         await tester.pumpAndSettle();
         expect(find.text('Penggalian pondasi utama'), findsOneWidget);
-        Navigator.of(tester.element(find.text('Penggalian pondasi utama'))).pop();
+        Navigator.of(
+          tester.element(find.text('Penggalian pondasi utama')),
+        ).pop();
         await tester.pumpAndSettle();
 
         // Open Create Equipment sheet and verify disabled EQ-0010 code & no daily_cost
@@ -3971,7 +4216,9 @@ void main() {
         );
 
         // 1. Pengajuan Material (approvalsMode = false): no Tolak / Setujui buttons
-        await tester.pumpWidget(const MaterialApp(home: MaterialRequestsPage()));
+        await tester.pumpWidget(
+          const MaterialApp(home: MaterialRequestsPage()),
+        );
         await tester.pumpAndSettle();
         expect(lastModeParam, isNull);
         expect(find.text('Pengajuan Material'), findsOneWidget);
@@ -3981,7 +4228,9 @@ void main() {
 
         // Open Create Material Request sheet and verify simplified UX:
         // accordion multi-row, Satuan dropdown + Lainnya, and footer actions
-        await tester.tap(find.byKey(const Key('material_requests_create_button')));
+        await tester.tap(
+          find.byKey(const Key('material_requests_create_button')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Buat Pengajuan Material'), findsOneWidget);
         expect(find.text('Rincian Material (1 item)'), findsOneWidget);
@@ -3999,7 +4248,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Lainnya (Ketik)').last);
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('mr_item0_custom_unit_field')), findsOneWidget);
+        expect(
+          find.byKey(const Key('mr_item0_custom_unit_field')),
+          findsOneWidget,
+        );
 
         // Add row -> Item #1 collapses into summary card & Item #2 opens
         await tester.tap(find.byKey(const Key('mr_add_row_button')));
@@ -4090,7 +4342,8 @@ void main() {
             return http.Response(
               jsonEncode({
                 'success': true,
-                'message': 'Backup database berhasil diunggah ke Google Drive/Database-Backup.',
+                'message':
+                    'Backup database berhasil diunggah ke Google Drive/Database-Backup.',
                 'data': {
                   'schedule': savedSchedule,
                   'folder_name': 'Database-Backup',
@@ -4117,18 +4370,22 @@ void main() {
         AppServices.initForTesting(
           db: db,
           tokenStore: MemoryTokenStore('tok-backup'),
+          connectivity: _WidgetTestConnectivity(),
           httpClient: mockHttp,
         );
 
-        await tester.pumpWidget(
-          const MaterialApp(home: DatabaseBackupPage()),
-        );
+        await tester.pumpWidget(const MaterialApp(home: DatabaseBackupPage()));
         await tester.pumpAndSettle();
 
         expect(find.text('Backup MariaDB ke Google Drive'), findsOneWidget);
-        expect(find.byKey(const Key('backup_schedule_dropdown')), findsOneWidget);
+        expect(
+          find.byKey(const Key('backup_schedule_dropdown')),
+          findsOneWidget,
+        );
 
-        await tester.ensureVisible(find.byKey(const Key('backup_drive_now_button')));
+        await tester.ensureVisible(
+          find.byKey(const Key('backup_drive_now_button')),
+        );
         await tester.tap(find.byKey(const Key('backup_drive_now_button')));
         await tester.pumpAndSettle();
 
@@ -4194,7 +4451,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Dokumen Proyek'), findsOneWidget);
-        expect(find.byKey(const Key('documents_monitor_strip')), findsOneWidget);
+        expect(
+          find.byKey(const Key('documents_monitor_strip')),
+          findsOneWidget,
+        );
         expect(find.byKey(const Key('documents_tab_0')), findsOneWidget);
         expect(find.byKey(const Key('documents_tab_1')), findsOneWidget);
         expect(find.text('Kontrak SPK Utama'), findsOneWidget);
@@ -4203,7 +4463,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Buka / Pratinjau Berkas'), findsOneWidget);
 
-        Navigator.of(tester.element(find.text('Buka / Pratinjau Berkas'))).pop();
+        Navigator.of(
+          tester.element(find.text('Buka / Pratinjau Berkas')),
+        ).pop();
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const Key('documents_tab_1')));
@@ -4227,10 +4489,7 @@ void main() {
         );
         await tester.pumpWidget(
           MaterialApp(
-            home: InvoicesPage(
-              repository: fakeRepo,
-              canCreateOverride: true,
-            ),
+            home: InvoicesPage(repository: fakeRepo, canCreateOverride: true),
           ),
         );
         await tester.pumpAndSettle();
@@ -4256,7 +4515,10 @@ void main() {
         await tester.tap(find.byKey(const Key('invoices_create_button')));
         await tester.pumpAndSettle();
         expect(find.text('INV-000001'), findsOneWidget);
-        expect(find.byKey(const Key('create_invoice_auto_badge')), findsOneWidget);
+        expect(
+          find.byKey(const Key('create_invoice_auto_badge')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(const Key('create_invoice_type_card_spk')),
           findsNothing,
@@ -4381,7 +4643,9 @@ void main() {
           scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('create_invoice_advanced_toggle')));
+        await tester.tap(
+          find.byKey(const Key('create_invoice_advanced_toggle')),
+        );
         await tester.pumpAndSettle();
 
         await tester.scrollUntilVisible(
@@ -4559,7 +4823,9 @@ void main() {
         expect(find.byIcon(Icons.wifi_off_rounded), findsOneWidget);
 
         // Project filter bottom sheet
-        await tester.tap(find.byKey(const Key('documents_project_filter_button')));
+        await tester.tap(
+          find.byKey(const Key('documents_project_filter_button')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Filter Proyek'), findsOneWidget);
         await tester.tap(find.text('PRJ-010 — Proyek MBG').last);
@@ -4611,7 +4877,10 @@ void main() {
                       'type': 'proyek',
                       'title': 'Laporan Proyek',
                       'description': 'Rekap proyek',
-                      'filter_options': {'aktif': 'Aktif', 'selesai': 'Selesai'},
+                      'filter_options': {
+                        'aktif': 'Aktif',
+                        'selesai': 'Selesai',
+                      },
                     },
                     {
                       'type': 'keuangan',
@@ -4637,7 +4906,8 @@ void main() {
                     {
                       'id': 99,
                       'user': 'Owner',
-                      'action': 'mengekspor Laporan Proyek (pdf) untuk Semua Proyek',
+                      'action':
+                          'mengekspor Laporan Proyek (pdf) untuk Semua Proyek',
                       'target': 'Sistem Laporan',
                       'created_at': '2026-12-10T09:00:00Z',
                     },
@@ -4655,7 +4925,8 @@ void main() {
               jsonEncode({
                 'success': true,
                 'data': {
-                  'report_type': req.url.queryParameters['report_type'] ?? 'proyek',
+                  'report_type':
+                      req.url.queryParameters['report_type'] ?? 'proyek',
                   'project_label': 'Semua Proyek',
                   'period_label': 'Semua Periode',
                   'headers': ['Kode Proyek', 'Nama Proyek', 'Lokasi'],
@@ -4692,7 +4963,11 @@ void main() {
           roleLabel: 'Owner',
           isOwner: true,
           token: 'tok-reports',
-          permissions: ['reports.view', 'reports.export', 'reports.recent_exports'],
+          permissions: [
+            'reports.view',
+            'reports.export',
+            'reports.recent_exports',
+          ],
         );
 
         await tester.pumpWidget(const MaterialApp(home: ReportsExportPage()));
@@ -4707,7 +4982,9 @@ void main() {
         expect(find.text('Bulan Ini'), findsOneWidget);
 
         // Searchable project bottom sheet
-        await tester.tap(find.byKey(const Key('reports_project_filter_button')));
+        await tester.tap(
+          find.byKey(const Key('reports_project_filter_button')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Pilih Proyek Laporan'), findsOneWidget);
         await tester.tap(find.text('PRJ-010 — Proyek Gedung Utama').last);
@@ -4829,7 +5106,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Hak Akses Saya'), findsNWidgets(2));
         expect(
-          find.text('Membuka halaman Beranda dan melihat ringkasan utama proyek'),
+          find.text(
+            'Membuka halaman Beranda dan melihat ringkasan utama proyek',
+          ),
           findsOneWidget,
         );
         Navigator.of(tester.element(find.text('Hak Akses Saya').last)).pop();
