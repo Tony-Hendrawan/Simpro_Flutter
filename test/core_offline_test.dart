@@ -156,57 +156,63 @@ void main() {
       await db.close();
     });
 
-    test(
-      'ClientsRepository stores offline create in cache and outbox',
-      () async {
-        final conn = _FakeConnectivityService(false);
-        var calls = 0;
-        final mockHttp = MockClient((req) async {
-          calls++;
-          return http.Response(
-            jsonEncode({
-              'success': true,
-              'message': 'Tersimpan',
-              'data': {
-                'id': 7,
-                'name': 'Klien Online',
-                'email': 'online@example.test',
-                'phone': '0812',
-                'address': 'Jakarta',
-                'category': 'Klien',
-              },
-            }),
-            201,
-          );
-        });
-        AppServices.initForTesting(
-          db: db,
-          tokenStore: tokenStore,
-          connectivity: conn,
-          httpClient: mockHttp,
+    test('ClientsRepository stores offline create in cache and outbox', () async {
+      final conn = _FakeConnectivityService(false);
+      var calls = 0;
+      final mockHttp = MockClient((req) async {
+        calls++;
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'message': 'Tersimpan',
+            'data': {
+              'id': 7,
+              'name': 'Klien Online',
+              'email': 'online@example.test',
+              'phone': '0812',
+              'address': 'Jakarta',
+              'category': 'Klien',
+            },
+          }),
+          201,
         );
+      });
+      AppServices.initForTesting(
+        db: db,
+        tokenStore: tokenStore,
+        connectivity: conn,
+        httpClient: mockHttp,
+      );
 
-        final model = await ClientsRepository().createClient({
-          'name': 'Klien Offline',
-          'email': 'offline@example.test',
-          'phone': '0800',
-          'address': 'Bandung',
-          'category': 'Klien',
-        });
+      final model = await ClientsRepository().createClient({
+        'name': 'Klien Offline',
+        'email': 'offline@example.test',
+        'phone': '0800',
+        'address': 'Bandung',
+        'category': 'Klien',
+      });
 
-        expect(model.id, lessThan(0));
-        expect(calls, 0);
-        expect((await db.pendingOutbox()).single.kind, 'client.create');
-        final cached = await db.readCacheMap('clients.list.all');
-        expect((cached?['items'] as List).single['name'], 'Klien Offline');
+      expect(model.id, lessThan(0));
+      expect(calls, 0);
+      expect((await db.pendingOutbox()).single.kind, 'client.create');
+      final cached = await db.readCacheMap('clients.list.all');
+      expect((cached?['items'] as List).single['name'], 'Klien Offline');
+      expect((cached?['items'] as List).single['is_pending_sync'], true);
 
-        conn.onlineState = true;
-        final result = await AppServices.instance.outbox.flushPending();
-        expect(result.syncedCount, 1);
-        expect(calls, 1);
-        expect(await db.pendingOutbox(), isEmpty);
-      },
-    );
+      // Response server yang belum memuat data lokal tidak boleh menghilangkan kartu pending.
+      final merged = await ClientsRepository().fetchClients();
+      expect(
+        merged.clients.any((client) => client.name == 'Klien Offline'),
+        isTrue,
+      );
+      expect(merged.clients.first.isPendingSync, isTrue);
+
+      conn.onlineState = true;
+      final result = await AppServices.instance.outbox.flushPending();
+      expect(result.syncedCount, 1);
+      expect(calls, 1);
+      expect(await db.pendingOutbox(), isEmpty);
+    });
 
     test('stores local/server ID mapping', () async {
       await db.saveEntityIdMapping(
