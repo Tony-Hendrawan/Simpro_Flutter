@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
@@ -40,10 +41,20 @@ class _ClientsPageState extends State<ClientsPage> {
     super.initState();
     _bloc = ClientsBloc(GetClientsUseCase(_repo));
     _load();
+    if (AppServices.isInitialized) {
+      AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
+    }
+  }
+
+  void _onOutboxSynced() {
+    if (mounted) unawaited(_load());
   }
 
   @override
   void dispose() {
+    if (AppServices.isInitialized) {
+      AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
+    }
     _bloc.close();
     _searchCtrl.dispose();
     super.dispose();
@@ -329,9 +340,19 @@ class _ClientsPageState extends State<ClientsPage> {
         ),
         child: Row(
           children: [
-            stat('Klien', countCat('Klien'), AppColors.primary, filterCategory: 'Klien'),
+            stat(
+              'Klien',
+              countCat('Klien'),
+              AppColors.primary,
+              filterCategory: 'Klien',
+            ),
             const SizedBox(width: 4),
-            stat('Vendor', countCat('Vendor'), AppColors.success, filterCategory: 'Vendor'),
+            stat(
+              'Vendor',
+              countCat('Vendor'),
+              AppColors.success,
+              filterCategory: 'Vendor',
+            ),
             const SizedBox(width: 4),
             stat(
               'Subkon',
@@ -359,10 +380,7 @@ class _ClientsPageState extends State<ClientsPage> {
       return Padding(
         key: const ValueKey('clients_error'),
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-        child: AppErrorCard(
-          message: _error!,
-          onRetry: _load,
-        ),
+        child: AppErrorCard(message: _error!, onRetry: _load),
       );
     }
     if (_clients.isEmpty) {
@@ -560,6 +578,27 @@ class _ClientCardTile extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (client.isPendingSync) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningSoft,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Text(
+                        'ANTREAN',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.warning,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),
@@ -638,10 +677,7 @@ class _ClientCardTile extends StatelessWidget {
                         child: OutlinedButton.icon(
                           key: Key('client_edit_${client.id}'),
                           onPressed: onEdit,
-                          icon: const Icon(
-                            Icons.edit_outlined,
-                            size: 15,
-                          ),
+                          icon: const Icon(Icons.edit_outlined, size: 15),
                           label: const Text(
                             'Edit',
                             style: TextStyle(
@@ -1035,9 +1071,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
     final existing = widget.existing;
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     _companyCtrl = TextEditingController(text: existing?.company ?? '');
-    _phoneCtrl = TextEditingController(
-      text: (existing?.phone.isNotEmpty ?? false) ? existing!.phone : '62',
-    );
+    _phoneCtrl = TextEditingController(text: existing?.phone ?? '');
     _emailCtrl = TextEditingController(text: existing?.email ?? '');
     _addressCtrl = TextEditingController(text: existing?.address ?? '');
     _notesCtrl = TextEditingController(text: existing?.notes ?? '');
@@ -1066,7 +1100,15 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     final isEdit = widget.existing != null;
     final company = _companyCtrl.text.trim();
@@ -1144,11 +1186,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
             color: accent.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(13),
           ),
-          child: Icon(
-            headerIcon,
-            size: 20,
-            color: accent,
-          ),
+          child: Icon(headerIcon, size: 20, color: accent),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -1283,7 +1321,8 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                                 borderRadius: BorderRadius.circular(11),
                               ),
                               showCheckmark: false,
-                              onSelected: (_) => setState(() => _category = cat),
+                              onSelected: (_) =>
+                                  setState(() => _category = cat),
                             ),
                         ],
                       ),
@@ -1384,7 +1423,8 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                           decoration: appModernInputDecoration(
                             switch (selectedCat.toLowerCase()) {
                               'vendor' => 'Alamat Gudang / Toko (opsional)',
-                              'subkontraktor' => 'Alamat Domisili / Workshop (opsional)',
+                              'subkontraktor' =>
+                                'Alamat Domisili / Workshop (opsional)',
                               _ => 'Alamat Klien (opsional)',
                             },
                             icon: Icons.location_on_outlined,
@@ -1396,8 +1436,10 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                           maxLines: 2,
                           decoration: appModernInputDecoration(
                             switch (selectedCat.toLowerCase()) {
-                              'vendor' => 'Catatan Material / Supply (opsional)',
-                              'subkontraktor' => 'Catatan Spesialisasi Pekerjaan (opsional)',
+                              'vendor' =>
+                                'Catatan Material / Supply (opsional)',
+                              'subkontraktor' =>
+                                'Catatan Spesialisasi Pekerjaan (opsional)',
                               _ => 'Catatan Kebutuhan Proyek (opsional)',
                             },
                             icon: Icons.notes_rounded,
