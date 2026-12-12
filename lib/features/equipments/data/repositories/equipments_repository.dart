@@ -1,5 +1,6 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../domain/entities/equipments_fetch_result.dart' as domain;
 import '../../domain/repositories/equipments_repository_contract.dart';
 import '../models/equipment_model.dart';
@@ -118,12 +119,19 @@ class EquipmentsRepository implements EquipmentsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/equipments',
-      body: payload,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'equipment.create',
+      entityType: 'equipment',
+      operation: 'create',
+      label: 'Tambah peralatan',
+      method: 'POST',
+      path: '/equipments',
+      payload: payload,
     );
-    await AppServices.instance.db.writeCache('materials.catalog_options', {});
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -139,19 +147,28 @@ class EquipmentsRepository implements EquipmentsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.patch(
-      '/equipments/$id/status',
-      body: {
-        'status': status,
-        'current_project_id': ?currentProjectId,
-        'condition': ?condition,
-        'daily_cost': ?dailyCost,
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
-        if (allowWithoutDp) 'allow_without_dp': true,
-      },
+    final payload = <String, dynamic>{
+      'status': status,
+      'current_project_id': ?currentProjectId,
+      'condition': ?condition,
+      'daily_cost': ?dailyCost,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      if (allowWithoutDp) 'allow_without_dp': true,
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'equipment.status',
+      entityType: 'equipment',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui status peralatan',
+      method: 'PATCH',
+      path: '/equipments/$id/status',
+      payload: payload,
     );
-    await AppServices.instance.db.writeCache('materials.catalog_options', {});
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -162,11 +179,19 @@ class EquipmentsRepository implements EquipmentsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/equipments/$id/details',
-      body: payload,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'equipment.update',
+      entityType: 'equipment',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui peralatan',
+      method: 'PUT',
+      path: '/equipments/$id/details',
+      payload: payload,
     );
-    await AppServices.instance.db.writeCache('materials.catalog_options', {});
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }
