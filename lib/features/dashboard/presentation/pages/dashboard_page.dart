@@ -281,7 +281,6 @@ class _DashboardPageState extends State<DashboardPage>
       color: Colors.white,
       child: Column(
         children: [
-          const OfflineSyncBanner(),
           Expanded(
             child: RefreshIndicator(
               onRefresh: _refreshAll,
@@ -313,6 +312,7 @@ class _DashboardPageState extends State<DashboardPage>
                         ),
                         onNotificationTap: () => _switchTab(2),
                       ),
+                      const OfflineSyncBanner(),
                       Transform.translate(
                         offset: const Offset(0, -24),
                         child: Padding(
@@ -328,7 +328,9 @@ class _DashboardPageState extends State<DashboardPage>
                           ),
                         ),
                       ),
-                      if (summary != null && summary.isFromCache)
+                      if (summary != null &&
+                          summary.isFromCache &&
+                          !(state is DashboardSuccess && state.isRefreshing))
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                           child: DashboardApiCacheBanner(
