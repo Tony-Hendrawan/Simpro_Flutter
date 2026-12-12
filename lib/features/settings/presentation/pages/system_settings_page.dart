@@ -144,7 +144,15 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   }
 
   void _save() {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     _bloc.add(
       SystemSettingsSaveRequested(
         SystemSettingsEntity(
