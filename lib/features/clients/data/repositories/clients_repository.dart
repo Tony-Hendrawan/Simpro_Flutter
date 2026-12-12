@@ -3,6 +3,7 @@ import '../../../../core/network/api_exception.dart';
 import '../data_sources/clients_local_data_source.dart';
 import '../data_sources/clients_remote_data_source.dart';
 import '../models/client_model.dart';
+import '../../domain/entities/client_entity.dart';
 import '../../domain/entities/clients_fetch_result.dart';
 import '../../domain/repositories/clients_repository_contract.dart';
 
@@ -26,6 +27,12 @@ class ClientsRepository implements ClientsRepositoryContract {
     }
     final filtered = search.trim().isNotEmpty || category.trim().isNotEmpty;
     try {
+      final online = await AppServices.instance.connectivity
+          .checkOnline()
+          .timeout(const Duration(seconds: 1), onTimeout: () => false);
+      if (!online) {
+        throw ApiException.network();
+      }
       final res = await _remoteDataSource.fetchClients(
         search: search,
         category: category,
@@ -34,6 +41,8 @@ class ClientsRepository implements ClientsRepositoryContract {
           .whereType<Map>()
           .map((e) => ClientModel.fromJson(Map<String, dynamic>.from(e)))
           .toList();
+      final pending = await _pendingCachedClients(list);
+      final mergedList = [...pending, ...list];
       final rawCats =
           (res.meta?['available_categories'] as List?)
               ?.map((e) => '$e'.trim())
@@ -45,11 +54,11 @@ class ClientsRepository implements ClientsRepositoryContract {
           : const ['Klien', 'Vendor', 'Subkontraktor'];
       if (!filtered) {
         await _localDataSource.cacheClients({
-          'items': res.dataList,
+          'items': [...pending.map(_cacheMap), ...res.dataList],
           'categories': cats,
         });
       }
-      return ClientsFetchResult(clients: list, availableCategories: cats);
+      return ClientsFetchResult(clients: mergedList, availableCategories: cats);
     } on ApiException catch (e) {
       if (e.isRetryable) {
         final cached = await _localDataSource.readCachedClients();
@@ -97,9 +106,14 @@ class ClientsRepository implements ClientsRepositoryContract {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    final path = '/clients';
+    const path = '/clients';
+    final localId = -DateTime.now().microsecondsSinceEpoch;
     try {
-      if (await services.connectivity.checkOnline()) {
+      final online = await services.connectivity.checkOnline().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => false,
+      );
+      if (online) {
         final res = await services.apiClient.post(path, body: payload);
         final model = ClientModel.fromJson(res.dataMap);
         await _upsertCached(model);
@@ -109,9 +123,8 @@ class ClientsRepository implements ClientsRepositoryContract {
       if (!e.isRetryable) rethrow;
     }
 
-    final localId = -DateTime.now().microsecondsSinceEpoch;
-    final model = _localModel(localId, payload);
-    await services.outbox.submitOrQueue(
+    final model = _localModel(localId, payload, isPendingSync: true);
+    await services.outbox.enqueueOnly(
       kind: 'client.create',
       entityType: 'client',
       operation: 'create',
@@ -132,7 +145,11 @@ class ClientsRepository implements ClientsRepositoryContract {
     final services = AppServices.instance;
     final path = '/clients/$id';
     try {
-      if (await services.connectivity.checkOnline()) {
+      final online = await services.connectivity.checkOnline().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => false,
+      );
+      if (online) {
         final res = await services.apiClient.put(path, body: payload);
         final model = ClientModel.fromJson(res.dataMap);
         await _upsertCached(model);
@@ -142,8 +159,8 @@ class ClientsRepository implements ClientsRepositoryContract {
       if (!e.isRetryable) rethrow;
     }
 
-    final model = _localModel(id, payload);
-    await services.outbox.submitOrQueue(
+    final model = _localModel(id, payload, isPendingSync: true);
+    await services.outbox.enqueueOnly(
       kind: 'client.update',
       entityType: 'client',
       operation: 'update',
@@ -164,7 +181,11 @@ class ClientsRepository implements ClientsRepositoryContract {
     final services = AppServices.instance;
     final path = '/clients/$id';
     try {
-      if (await services.connectivity.checkOnline()) {
+      final online = await services.connectivity.checkOnline().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => false,
+      );
+      if (online) {
         final res = await services.apiClient.delete(path);
         await _removeCached(id);
         return res.message;
@@ -173,7 +194,7 @@ class ClientsRepository implements ClientsRepositoryContract {
       if (!e.isRetryable) rethrow;
     }
 
-    await services.outbox.submitOrQueue(
+    await services.outbox.enqueueOnly(
       kind: 'client.delete',
       entityType: 'client',
       operation: 'delete',
@@ -186,7 +207,11 @@ class ClientsRepository implements ClientsRepositoryContract {
     return 'Penghapusan tersimpan di perangkat dan akan diproses saat internet tersedia.';
   }
 
-  ClientModel _localModel(int id, Map<String, dynamic> payload) {
+  ClientModel _localModel(
+    int id,
+    Map<String, dynamic> payload, {
+    bool isPendingSync = false,
+  }) {
     return ClientModel(
       id: id,
       name: payload['name']?.toString() ?? '',
@@ -196,8 +221,43 @@ class ClientsRepository implements ClientsRepositoryContract {
       category: payload['category']?.toString() ?? 'Klien',
       company: payload['company']?.toString() ?? '',
       notes: payload['notes']?.toString() ?? '',
+      isPendingSync: isPendingSync,
     );
   }
+
+  Future<List<ClientModel>> _pendingCachedClients(
+    List<ClientModel> serverClients,
+  ) async {
+    final cached = await _localDataSource.readCachedClients();
+    final raw = cached?['items'] as List? ?? const [];
+    final serverIds = serverClients.map((client) => client.id).toSet();
+    final pending = <ClientModel>[];
+    for (final item in raw.whereType<Map>()) {
+      final client = ClientModel.fromJson(Map<String, dynamic>.from(item));
+      if (!client.isPendingSync && client.id >= 0) continue;
+      if (client.id >= 0 && serverIds.contains(client.id)) continue;
+      if (client.id < 0 &&
+          await AppServices.instance.db.resolveEntityId('${client.id}') !=
+              null) {
+        continue;
+      }
+      pending.add(client);
+    }
+    return pending;
+  }
+
+  Map<String, dynamic> _cacheMap(ClientEntity client) => {
+    'id': client.id,
+    'name': client.name,
+    'email': client.email,
+    'phone': client.phone,
+    'address': client.address,
+    'category': client.category,
+    'company': client.company,
+    'projects_count': client.projectsCount,
+    'notes': client.notes,
+    'is_pending_sync': client.isPendingSync,
+  };
 
   Future<void> _upsertCached(ClientModel model) async {
     final cached = await _localDataSource.readCachedClients();
@@ -216,6 +276,7 @@ class ClientsRepository implements ClientsRepositoryContract {
       'company': model.company,
       'projects_count': model.projectsCount,
       'notes': model.notes,
+      'is_pending_sync': model.isPendingSync,
     });
     await _localDataSource.cacheClients({
       'items': items,
