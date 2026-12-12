@@ -1322,11 +1322,316 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   }
 }
 
+class $EntityIdMappingsTable extends EntityIdMappings
+    with TableInfo<$EntityIdMappingsTable, EntityIdMapping> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EntityIdMappingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localIdMeta = const VerificationMeta(
+    'localId',
+  );
+  @override
+  late final GeneratedColumn<String> localId = GeneratedColumn<String>(
+    'local_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
+    'server_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, entityType, localId, serverId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'entity_id_mappings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EntityIdMapping> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('local_id')) {
+      context.handle(
+        _localIdMeta,
+        localId.isAcceptableOrUnknown(data['local_id']!, _localIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_localIdMeta);
+    }
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_serverIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  EntityIdMapping map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EntityIdMapping(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      localId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_id'],
+      )!,
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_id'],
+      )!,
+    );
+  }
+
+  @override
+  $EntityIdMappingsTable createAlias(String alias) {
+    return $EntityIdMappingsTable(attachedDatabase, alias);
+  }
+}
+
+class EntityIdMapping extends DataClass implements Insertable<EntityIdMapping> {
+  final int id;
+  final String entityType;
+  final String localId;
+  final String serverId;
+  const EntityIdMapping({
+    required this.id,
+    required this.entityType,
+    required this.localId,
+    required this.serverId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['entity_type'] = Variable<String>(entityType);
+    map['local_id'] = Variable<String>(localId);
+    map['server_id'] = Variable<String>(serverId);
+    return map;
+  }
+
+  EntityIdMappingsCompanion toCompanion(bool nullToAbsent) {
+    return EntityIdMappingsCompanion(
+      id: Value(id),
+      entityType: Value(entityType),
+      localId: Value(localId),
+      serverId: Value(serverId),
+    );
+  }
+
+  factory EntityIdMapping.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EntityIdMapping(
+      id: serializer.fromJson<int>(json['id']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      localId: serializer.fromJson<String>(json['localId']),
+      serverId: serializer.fromJson<String>(json['serverId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'entityType': serializer.toJson<String>(entityType),
+      'localId': serializer.toJson<String>(localId),
+      'serverId': serializer.toJson<String>(serverId),
+    };
+  }
+
+  EntityIdMapping copyWith({
+    int? id,
+    String? entityType,
+    String? localId,
+    String? serverId,
+  }) => EntityIdMapping(
+    id: id ?? this.id,
+    entityType: entityType ?? this.entityType,
+    localId: localId ?? this.localId,
+    serverId: serverId ?? this.serverId,
+  );
+  EntityIdMapping copyWithCompanion(EntityIdMappingsCompanion data) {
+    return EntityIdMapping(
+      id: data.id.present ? data.id.value : this.id,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      localId: data.localId.present ? data.localId.value : this.localId,
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EntityIdMapping(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('localId: $localId, ')
+          ..write('serverId: $serverId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, entityType, localId, serverId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EntityIdMapping &&
+          other.id == this.id &&
+          other.entityType == this.entityType &&
+          other.localId == this.localId &&
+          other.serverId == this.serverId);
+}
+
+class EntityIdMappingsCompanion extends UpdateCompanion<EntityIdMapping> {
+  final Value<int> id;
+  final Value<String> entityType;
+  final Value<String> localId;
+  final Value<String> serverId;
+  const EntityIdMappingsCompanion({
+    this.id = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.localId = const Value.absent(),
+    this.serverId = const Value.absent(),
+  });
+  EntityIdMappingsCompanion.insert({
+    this.id = const Value.absent(),
+    required String entityType,
+    required String localId,
+    required String serverId,
+  }) : entityType = Value(entityType),
+       localId = Value(localId),
+       serverId = Value(serverId);
+  static Insertable<EntityIdMapping> custom({
+    Expression<int>? id,
+    Expression<String>? entityType,
+    Expression<String>? localId,
+    Expression<String>? serverId,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entityType != null) 'entity_type': entityType,
+      if (localId != null) 'local_id': localId,
+      if (serverId != null) 'server_id': serverId,
+    });
+  }
+
+  EntityIdMappingsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? entityType,
+    Value<String>? localId,
+    Value<String>? serverId,
+  }) {
+    return EntityIdMappingsCompanion(
+      id: id ?? this.id,
+      entityType: entityType ?? this.entityType,
+      localId: localId ?? this.localId,
+      serverId: serverId ?? this.serverId,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (localId.present) {
+      map['local_id'] = Variable<String>(localId.value);
+    }
+    if (serverId.present) {
+      map['server_id'] = Variable<String>(serverId.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EntityIdMappingsCompanion(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('localId: $localId, ')
+          ..write('serverId: $serverId')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $CacheEntriesTable cacheEntries = $CacheEntriesTable(this);
   late final $OutboxItemsTable outboxItems = $OutboxItemsTable(this);
+  late final $EntityIdMappingsTable entityIdMappings = $EntityIdMappingsTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1334,6 +1639,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     cacheEntries,
     outboxItems,
+    entityIdMappings,
   ];
 }
 
@@ -1989,6 +2295,198 @@ typedef $$OutboxItemsTableProcessedTableManager =
       OutboxItem,
       PrefetchHooks Function()
     >;
+typedef $$EntityIdMappingsTableCreateCompanionBuilder =
+    EntityIdMappingsCompanion Function({
+      Value<int> id,
+      required String entityType,
+      required String localId,
+      required String serverId,
+    });
+typedef $$EntityIdMappingsTableUpdateCompanionBuilder =
+    EntityIdMappingsCompanion Function({
+      Value<int> id,
+      Value<String> entityType,
+      Value<String> localId,
+      Value<String> serverId,
+    });
+
+class $$EntityIdMappingsTableFilterComposer
+    extends Composer<_$AppDatabase, $EntityIdMappingsTable> {
+  $$EntityIdMappingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localId => $composableBuilder(
+    column: $table.localId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$EntityIdMappingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $EntityIdMappingsTable> {
+  $$EntityIdMappingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localId => $composableBuilder(
+    column: $table.localId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$EntityIdMappingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EntityIdMappingsTable> {
+  $$EntityIdMappingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get localId =>
+      $composableBuilder(column: $table.localId, builder: (column) => column);
+
+  GeneratedColumn<String> get serverId =>
+      $composableBuilder(column: $table.serverId, builder: (column) => column);
+}
+
+class $$EntityIdMappingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EntityIdMappingsTable,
+          EntityIdMapping,
+          $$EntityIdMappingsTableFilterComposer,
+          $$EntityIdMappingsTableOrderingComposer,
+          $$EntityIdMappingsTableAnnotationComposer,
+          $$EntityIdMappingsTableCreateCompanionBuilder,
+          $$EntityIdMappingsTableUpdateCompanionBuilder,
+          (
+            EntityIdMapping,
+            BaseReferences<
+              _$AppDatabase,
+              $EntityIdMappingsTable,
+              EntityIdMapping
+            >,
+          ),
+          EntityIdMapping,
+          PrefetchHooks Function()
+        > {
+  $$EntityIdMappingsTableTableManager(
+    _$AppDatabase db,
+    $EntityIdMappingsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EntityIdMappingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EntityIdMappingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EntityIdMappingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> localId = const Value.absent(),
+                Value<String> serverId = const Value.absent(),
+              }) => EntityIdMappingsCompanion(
+                id: id,
+                entityType: entityType,
+                localId: localId,
+                serverId: serverId,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String entityType,
+                required String localId,
+                required String serverId,
+              }) => EntityIdMappingsCompanion.insert(
+                id: id,
+                entityType: entityType,
+                localId: localId,
+                serverId: serverId,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EntityIdMappingsTable, EntityIdMapping>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $EntityIdMappingsTable,
+                    EntityIdMapping
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$EntityIdMappingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EntityIdMappingsTable,
+      EntityIdMapping,
+      $$EntityIdMappingsTableFilterComposer,
+      $$EntityIdMappingsTableOrderingComposer,
+      $$EntityIdMappingsTableAnnotationComposer,
+      $$EntityIdMappingsTableCreateCompanionBuilder,
+      $$EntityIdMappingsTableUpdateCompanionBuilder,
+      (
+        EntityIdMapping,
+        BaseReferences<_$AppDatabase, $EntityIdMappingsTable, EntityIdMapping>,
+      ),
+      EntityIdMapping,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -1997,4 +2495,6 @@ class $AppDatabaseManager {
       $$CacheEntriesTableTableManager(_db, _db.cacheEntries);
   $$OutboxItemsTableTableManager get outboxItems =>
       $$OutboxItemsTableTableManager(_db, _db.outboxItems);
+  $$EntityIdMappingsTableTableManager get entityIdMappings =>
+      $$EntityIdMappingsTableTableManager(_db, _db.entityIdMappings);
 }
