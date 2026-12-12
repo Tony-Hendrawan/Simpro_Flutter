@@ -89,6 +89,10 @@ class UserPermissionConfigData {
         return 'Menghapus riwayat pengajuan material yang sudah disetujui';
       case 'material_requests.view':
         return 'Melihat daftar pengajuan material dan peminjaman alat';
+      case 'material_requests.view_all':
+        return 'Melihat seluruh pengajuan material dari semua pemohon';
+      case 'material_requests.approve':
+        return 'Memvalidasi, menyetujui, menolak, dan memproses pengajuan material';
       case 'material_requests.create':
         return 'Membuat pengajuan pembelian material atau peminjaman alat baru';
       case 'material_requests.edit':
@@ -139,6 +143,14 @@ class UserPermissionConfigData {
         return 'Mengatur hak akses modul dan tampilan beranda per pengguna maupun role';
       case 'site-surveys.view':
         return 'Melihat daftar hasil survei lokasi beserta foto dan dokumentasinya';
+      case 'site-surveys.requests.view':
+        return 'Melihat pengajuan survei yang dibuat oleh akun sendiri';
+      case 'site-surveys.requests.view_all':
+        return 'Melihat seluruh pengajuan survei dari semua pemohon';
+      case 'site-surveys.requests.create':
+        return 'Membuat pengajuan survei lokasi baru';
+      case 'site-surveys.requests.edit':
+        return 'Mengubah draf atau pengajuan survei yang perlu direvisi';
       case 'site-surveys.create':
         return 'Membuat dan mengirimkan laporan survei lokasi baru';
       case 'site-surveys.edit':

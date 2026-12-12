@@ -27,6 +27,8 @@ class AppPermissions {
 
   static const materialRequestsView = 'material_requests.view';
   static const materialRequestsCreate = 'material_requests.create';
+  static const materialRequestsViewAll = 'material_requests.view_all';
+  static const materialRequestsApprove = 'material_requests.approve';
 
   static const equipmentsView = 'equipments.view';
   static const equipmentsCreate = 'equipments.create';
@@ -52,6 +54,10 @@ class AppPermissions {
   static const siteSurveysEdit = 'site-surveys.edit';
   static const siteSurveysApprove = 'site-surveys.approve';
   static const siteSurveysDelete = 'site-surveys.delete';
+  static const siteSurveysRequestsView = 'site-surveys.requests.view';
+  static const siteSurveysRequestsViewAll = 'site-surveys.requests.view_all';
+  static const siteSurveysRequestsCreate = 'site-surveys.requests.create';
+  static const siteSurveysRequestsEdit = 'site-surveys.requests.edit';
 
   static const settingsView = 'settings.view';
   static const settingsBackupDatabase = 'settings.backup_database';
@@ -167,6 +173,8 @@ class AccessControl {
       AppPermissions.progressCreate,
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsViewAll,
+      AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
       AppPermissions.financeView,
       AppPermissions.documentsView,
@@ -176,6 +184,10 @@ class AccessControl {
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
+      AppPermissions.siteSurveysRequestsView,
+      AppPermissions.siteSurveysRequestsViewAll,
+      AppPermissions.siteSurveysRequestsCreate,
+      AppPermissions.siteSurveysRequestsEdit,
       AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
       AppPermissions.siteSurveysDelete,
@@ -191,6 +203,8 @@ class AccessControl {
       AppPermissions.progressCreate,
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsViewAll,
+      AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
       AppPermissions.financeView,
       AppPermissions.documentsView,
@@ -200,6 +214,10 @@ class AccessControl {
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
+      AppPermissions.siteSurveysRequestsView,
+      AppPermissions.siteSurveysRequestsViewAll,
+      AppPermissions.siteSurveysRequestsCreate,
+      AppPermissions.siteSurveysRequestsEdit,
       AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
       AppPermissions.settingsView,
@@ -216,15 +234,17 @@ class AccessControl {
       AppPermissions.equipmentsView,
       AppPermissions.documentsView,
       AppPermissions.reportsView,
-      AppPermissions.siteSurveysView,
-      AppPermissions.siteSurveysCreate,
-      AppPermissions.siteSurveysEdit,
+      AppPermissions.siteSurveysRequestsView,
+      AppPermissions.siteSurveysRequestsCreate,
+      AppPermissions.siteSurveysRequestsEdit,
     },
     'logistik': {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsViewAll,
+      AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
       AppPermissions.documentsView,
       AppPermissions.reportsView,

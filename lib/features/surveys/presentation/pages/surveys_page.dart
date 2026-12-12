@@ -251,7 +251,8 @@ class _SurveysPageState extends State<SurveysPage> {
     return AccessControl.isOwner ||
         AccessControl.canPermission(AppPermissions.siteSurveysEdit) ||
         (isAuthor &&
-            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+            (AccessControl.canPermission(AppPermissions.siteSurveysRequestsEdit) ||
+                AccessControl.canPermission(AppPermissions.siteSurveysEdit)));
   }
 
   bool get _canDeleteSurvey =>
@@ -268,7 +269,8 @@ class _SurveysPageState extends State<SurveysPage> {
         final canSubmit =
             (current.status == 'draft' || current.status == 'rejected') &&
             (canEdit ||
-                AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+                (AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
+                    AccessControl.canPermission(AppPermissions.siteSurveysCreate)));
         return [
           if (canEdit)
             OutlinedButton.icon(
@@ -313,9 +315,9 @@ class _SurveysPageState extends State<SurveysPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canCreate = AccessControl.canPermission(
-      AppPermissions.siteSurveysCreate,
-    );
+    final canCreate =
+        AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
+        AccessControl.canPermission(AppPermissions.siteSurveysCreate);
 
     return Scaffold(
       backgroundColor: Colors.white,
