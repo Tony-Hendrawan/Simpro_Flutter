@@ -1753,7 +1753,15 @@ class _OwnerRealizeOptionsDialogState extends State<_OwnerRealizeOptionsDialog> 
         ),
         ElevatedButton(
           onPressed: () {
-            if (!_formKey.currentState!.validate()) return;
+            if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
             Navigator.pop(context, (
               pricePerUnit: parseFlexibleAmount(_priceCtrl.text),
               paymentMethod: _paymentMethod,
