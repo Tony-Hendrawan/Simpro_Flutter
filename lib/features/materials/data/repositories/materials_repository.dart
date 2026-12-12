@@ -102,11 +102,34 @@ class MaterialsRepository implements MaterialsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/materials',
-      body: payload,
+    final services = AppServices.instance;
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.post('/materials', body: payload);
+        final model = MaterialModel.fromJson(res.dataMap);
+        await _upsertCatalogCache(model);
+        return model;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+    final localId = -DateTime.now().microsecondsSinceEpoch;
+    final model = _localMaterial(localId, payload);
+    final outcome = await services.outbox.submitOrQueue(
+      kind: 'material.catalog.create',
+      entityType: 'material',
+      operation: 'create',
+      localEntityId: '$localId',
+      label: 'Tambah material',
+      method: 'POST',
+      path: '/materials',
+      payload: payload,
     );
-    return MaterialModel.fromJson(res.dataMap);
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    await _upsertCatalogCache(model);
+    return model;
   }
 
   @override
@@ -117,11 +140,77 @@ class MaterialsRepository implements MaterialsRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/materials/$id',
-      body: payload,
+    final services = AppServices.instance;
+    final path = '/materials/$id';
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.put(path, body: payload);
+        final model = MaterialModel.fromJson(res.dataMap);
+        await _upsertCatalogCache(model);
+        return model;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+    final model = _localMaterial(id, payload);
+    final outcome = await services.outbox.submitOrQueue(
+      kind: 'material.catalog.update',
+      entityType: 'material',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui material',
+      method: 'PUT',
+      path: path,
+      payload: payload,
     );
-    return MaterialModel.fromJson(res.dataMap);
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    await _upsertCatalogCache(model);
+    return model;
+  }
+
+  MaterialModel _localMaterial(int id, Map<String, dynamic> payload) {
+    return MaterialModel(
+      id: id,
+      name: payload['name']?.toString() ?? '-',
+      catalogScope: payload['catalog_scope']?.toString() ?? 'warehouse',
+      stock: (payload['stock'] as num?)?.toDouble() ?? 0,
+      minimumStock: (payload['minimum_stock'] as num?)?.toDouble() ?? 0,
+      pricePerUnit: (payload['price_per_unit'] as num?)?.toDouble() ?? 0,
+      unit: payload['unit']?.toString() ?? 'Pcs',
+      specification: payload['specification']?.toString(),
+      supplier: payload['supplier']?.toString(),
+      rentalPricePerUnit: (payload['rental_price_per_unit'] as num?)
+          ?.toDouble(),
+    );
+  }
+
+  Future<void> _upsertCatalogCache(MaterialModel model) async {
+    final services = AppServices.instance;
+    final cached = await services.db.readCacheMap(_cacheCatalog);
+    final items = (cached?['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((e) => (e['id'] as num?)?.toInt() != model.id)
+        .toList();
+    items.add({
+      'id': model.id,
+      'name': model.name,
+      'catalog_scope': model.catalogScope,
+      'stock': model.stock,
+      'minimum_stock': model.minimumStock,
+      'price_per_unit': model.pricePerUnit,
+      'unit': model.unit,
+      'specification': model.specification,
+      'supplier': model.supplier,
+      'rental_price_per_unit': model.rentalPricePerUnit,
+    });
+    await services.db.writeCache(_cacheCatalog, {
+      'items': items,
+      'units': cached?['units'] ?? const [],
+      'stats': cached?['stats'] ?? const {},
+    });
   }
 
   @override
