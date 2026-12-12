@@ -89,8 +89,12 @@ class _WebAppDatabase extends AppDatabase {
             try {
               if (v is Map) {
                 final fetched =
-                    DateTime.tryParse('${v['fetchedAt'] ?? ''}') ?? DateTime.now();
-                _cache['$k'] = (json: '${v['json'] ?? 'null'}', fetchedAt: fetched);
+                    DateTime.tryParse('${v['fetchedAt'] ?? ''}') ??
+                    DateTime.now();
+                _cache['$k'] = (
+                  json: '${v['json'] ?? 'null'}',
+                  fetchedAt: fetched,
+                );
               }
             } catch (e) {
               debugPrint('Skip cache entry rusak ($k): $e');
@@ -109,7 +113,9 @@ class _WebAppDatabase extends AppDatabase {
         if (decoded is List) {
           for (final entry in decoded.whereType<Map>()) {
             try {
-              final item = OutboxItem.fromJson(Map<String, dynamic>.from(entry));
+              final item = OutboxItem.fromJson(
+                Map<String, dynamic>.from(entry),
+              );
               _outbox.add(item);
               if (item.id >= _nextOutboxId) {
                 _nextOutboxId = item.id + 1;
@@ -218,6 +224,12 @@ class _WebAppDatabase extends AppDatabase {
     required String path,
     Map<String, dynamic> payload = const {},
     List<Map<String, String>> files = const [],
+    String entityType = 'generic',
+    String operation = 'request',
+    String? localEntityId,
+    String? serverEntityId,
+    int? dependsOn,
+    int priority = 100,
   }) async {
     await _ensureLoaded();
     final id = _nextOutboxId++;
@@ -225,6 +237,14 @@ class _WebAppDatabase extends AppDatabase {
       OutboxItem(
         id: id,
         kind: kind,
+        entityType: entityType,
+        operation: operation,
+        localEntityId: localEntityId,
+        serverEntityId: serverEntityId,
+        dependsOn: dependsOn,
+        priority: priority,
+        conflictPayload: null,
+        responsePayload: null,
         label: label,
         method: method.toUpperCase(),
         path: path,
