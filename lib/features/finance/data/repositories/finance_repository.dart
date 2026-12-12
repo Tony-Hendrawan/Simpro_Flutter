@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../domain/entities/finance_dashboard_entity.dart';
 import '../../domain/entities/finance_transaction_entity.dart';
@@ -365,18 +366,15 @@ class FinanceRepository implements FinanceRepositoryContract {
         count: (prev?.count ?? 0) + 1,
       );
     }
-    final result = map.entries
-        .where((e) => e.value.total > 0)
-        .map((e) {
-          final pct = grandTotal > 0 ? (e.value.total / grandTotal) * 100.0 : 0.0;
-          return FinanceCategoryStat(
-            category: e.key,
-            total: e.value.total,
-            count: e.value.count,
-            percentage: double.parse(pct.toStringAsFixed(1)),
-          );
-        })
-        .toList();
+    final result = map.entries.where((e) => e.value.total > 0).map((e) {
+      final pct = grandTotal > 0 ? (e.value.total / grandTotal) * 100.0 : 0.0;
+      return FinanceCategoryStat(
+        category: e.key,
+        total: e.value.total,
+        count: e.value.count,
+        percentage: double.parse(pct.toStringAsFixed(1)),
+      );
+    }).toList();
     result.sort((a, b) => b.total.compareTo(a.total));
     return result;
   }
@@ -426,7 +424,9 @@ class FinanceRepository implements FinanceRepositoryContract {
   Future<List<Map<String, dynamic>>> fetchCategories() async {
     if (!AppServices.isInitialized) return const [];
     try {
-      final res = await AppServices.instance.apiClient.get('/finance/categories');
+      final res = await AppServices.instance.apiClient.get(
+        '/finance/categories',
+      );
       await AppServices.instance.db.writeCache(_categoriesCacheKey, {
         'items': res.dataList,
       });
@@ -478,27 +478,22 @@ class FinanceRepository implements FinanceRepositoryContract {
       if (extraData.isNotEmpty) 'extra_data': extraData,
     };
 
-    try {
-      final res = await AppServices.instance.apiClient.post(
-        '/finance/transactions',
-        body: body,
-      );
-      return res.message;
-    } on ApiException catch (e) {
-      if (e.isRetryable) {
-        await AppServices.instance.outbox.enqueueOnly(
-          kind: 'finance',
-          label: 'Catat Kas: $description',
-          method: 'POST',
-          path: '/finance/transactions',
-          payload: body,
-        );
-        throw const FinanceOfflineQueuedException(
-          'Koneksi bermasalah — transaksi masuk antrean offline & akan otomatis disinkronkan saat online.',
-        );
-      }
-      rethrow;
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.transaction.create',
+      entityType: 'finance_transaction',
+      operation: 'create',
+      label: 'Catat Kas: $description',
+      method: 'POST',
+      path: '/finance/transactions',
+      payload: body,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
     }
+    if (outcome.status == EnqueueStatus.queuedOffline) {
+      throw FinanceOfflineQueuedException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -510,14 +505,20 @@ class FinanceRepository implements FinanceRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.patch(
-      '/finance/transactions/$id/extra-data',
-      body: {
-        'field_key': fieldKey.trim(),
-        'field_value': fieldValue.trim(),
-      },
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.extra_data.update',
+      entityType: 'finance_transaction',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui detail transaksi',
+      method: 'PATCH',
+      path: '/finance/transactions/$id/extra-data',
+      payload: {'field_key': fieldKey.trim(), 'field_value': fieldValue.trim()},
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -525,11 +526,20 @@ class FinanceRepository implements FinanceRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/finance/transactions/$id/void',
-      body: {'reason': reason.trim()},
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.transaction.void',
+      entityType: 'finance_transaction',
+      operation: 'void',
+      serverEntityId: '$id',
+      label: 'Batalkan transaksi keuangan',
+      method: 'POST',
+      path: '/finance/transactions/$id/void',
+      payload: {'reason': reason.trim()},
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -540,11 +550,19 @@ class FinanceRepository implements FinanceRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/finance/categories',
-      body: {'name': name.trim(), 'type': type},
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.category.create',
+      entityType: 'finance_category',
+      operation: 'create',
+      label: 'Tambah kategori keuangan',
+      method: 'POST',
+      path: '/finance/categories',
+      payload: {'name': name.trim(), 'type': type},
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -556,11 +574,20 @@ class FinanceRepository implements FinanceRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/finance/categories/$id',
-      body: {'name': name.trim(), 'type': type},
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.category.update',
+      entityType: 'finance_category',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui kategori keuangan',
+      method: 'PUT',
+      path: '/finance/categories/$id',
+      payload: {'name': name.trim(), 'type': type},
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
@@ -568,10 +595,19 @@ class FinanceRepository implements FinanceRepositoryContract {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap.');
     }
-    final res = await AppServices.instance.apiClient.patch(
-      '/finance/categories/$id/toggle',
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.category.toggle',
+      entityType: 'finance_category',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Ubah status kategori keuangan',
+      method: 'PATCH',
+      path: '/finance/categories/$id/toggle',
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
   @override
