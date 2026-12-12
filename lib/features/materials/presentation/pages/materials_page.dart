@@ -1317,7 +1317,15 @@ class _MaterialCatalogSheetState extends State<_MaterialCatalogSheet> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     final existing = widget.existing;
     final payload = <String, dynamic>{
@@ -1596,7 +1604,15 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
     if (_txType == 'out' && _selectedProjectId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2006,7 +2022,15 @@ class _ReturnLeftoverDialogState extends State<_ReturnLeftoverDialog> {
         ),
         ElevatedButton(
           onPressed: () {
-            if (!_formKey.currentState!.validate()) return;
+            if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
             Navigator.pop(context, (
               quantity: int.tryParse(_qtyCtrl.text.trim()) ?? 1,
               notes: _notesCtrl.text.trim(),
