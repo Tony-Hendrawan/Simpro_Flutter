@@ -293,6 +293,97 @@ class $OutboxItemsTable extends OutboxItems
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('generic'),
+  );
+  static const VerificationMeta _operationMeta = const VerificationMeta(
+    'operation',
+  );
+  @override
+  late final GeneratedColumn<String> operation = GeneratedColumn<String>(
+    'operation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('request'),
+  );
+  static const VerificationMeta _localEntityIdMeta = const VerificationMeta(
+    'localEntityId',
+  );
+  @override
+  late final GeneratedColumn<String> localEntityId = GeneratedColumn<String>(
+    'local_entity_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serverEntityIdMeta = const VerificationMeta(
+    'serverEntityId',
+  );
+  @override
+  late final GeneratedColumn<String> serverEntityId = GeneratedColumn<String>(
+    'server_entity_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dependsOnMeta = const VerificationMeta(
+    'dependsOn',
+  );
+  @override
+  late final GeneratedColumn<int> dependsOn = GeneratedColumn<int>(
+    'depends_on',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _priorityMeta = const VerificationMeta(
+    'priority',
+  );
+  @override
+  late final GeneratedColumn<int> priority = GeneratedColumn<int>(
+    'priority',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(100),
+  );
+  static const VerificationMeta _conflictPayloadMeta = const VerificationMeta(
+    'conflictPayload',
+  );
+  @override
+  late final GeneratedColumn<String> conflictPayload = GeneratedColumn<String>(
+    'conflict_payload',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _responsePayloadMeta = const VerificationMeta(
+    'responsePayload',
+  );
+  @override
+  late final GeneratedColumn<String> responsePayload = GeneratedColumn<String>(
+    'response_payload',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _labelMeta = const VerificationMeta('label');
   @override
   late final GeneratedColumn<String> label = GeneratedColumn<String>(
@@ -392,6 +483,14 @@ class $OutboxItemsTable extends OutboxItems
   List<GeneratedColumn> get $columns => [
     id,
     kind,
+    entityType,
+    operation,
+    localEntityId,
+    serverEntityId,
+    dependsOn,
+    priority,
+    conflictPayload,
+    responsePayload,
     label,
     method,
     path,
@@ -424,6 +523,66 @@ class $OutboxItemsTable extends OutboxItems
       );
     } else if (isInserting) {
       context.missing(_kindMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    }
+    if (data.containsKey('operation')) {
+      context.handle(
+        _operationMeta,
+        operation.isAcceptableOrUnknown(data['operation']!, _operationMeta),
+      );
+    }
+    if (data.containsKey('local_entity_id')) {
+      context.handle(
+        _localEntityIdMeta,
+        localEntityId.isAcceptableOrUnknown(
+          data['local_entity_id']!,
+          _localEntityIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('server_entity_id')) {
+      context.handle(
+        _serverEntityIdMeta,
+        serverEntityId.isAcceptableOrUnknown(
+          data['server_entity_id']!,
+          _serverEntityIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('depends_on')) {
+      context.handle(
+        _dependsOnMeta,
+        dependsOn.isAcceptableOrUnknown(data['depends_on']!, _dependsOnMeta),
+      );
+    }
+    if (data.containsKey('priority')) {
+      context.handle(
+        _priorityMeta,
+        priority.isAcceptableOrUnknown(data['priority']!, _priorityMeta),
+      );
+    }
+    if (data.containsKey('conflict_payload')) {
+      context.handle(
+        _conflictPayloadMeta,
+        conflictPayload.isAcceptableOrUnknown(
+          data['conflict_payload']!,
+          _conflictPayloadMeta,
+        ),
+      );
+    }
+    if (data.containsKey('response_payload')) {
+      context.handle(
+        _responsePayloadMeta,
+        responsePayload.isAcceptableOrUnknown(
+          data['response_payload']!,
+          _responsePayloadMeta,
+        ),
+      );
     }
     if (data.containsKey('label')) {
       context.handle(
@@ -507,6 +666,38 @@ class $OutboxItemsTable extends OutboxItems
         DriftSqlType.string,
         data['${effectivePrefix}kind'],
       )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      operation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation'],
+      )!,
+      localEntityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_entity_id'],
+      ),
+      serverEntityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_entity_id'],
+      ),
+      dependsOn: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}depends_on'],
+      ),
+      priority: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}priority'],
+      )!,
+      conflictPayload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conflict_payload'],
+      ),
+      responsePayload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}response_payload'],
+      ),
       label: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}label'],
@@ -558,6 +749,16 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
   /// `progress.create`, `material_request.create`, `survey.draft`, `survey.submit`.
   final String kind;
 
+  /// Metadata operasi agar antrean dapat diproses lintas modul dan lintas versi aplikasi.
+  final String entityType;
+  final String operation;
+  final String? localEntityId;
+  final String? serverEntityId;
+  final int? dependsOn;
+  final int priority;
+  final String? conflictPayload;
+  final String? responsePayload;
+
   /// Label ringkas yang ditampilkan kepada user pada halaman Antrean Sinkronisasi.
   final String label;
   final String method;
@@ -575,6 +776,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
   const OutboxItem({
     required this.id,
     required this.kind,
+    required this.entityType,
+    required this.operation,
+    this.localEntityId,
+    this.serverEntityId,
+    this.dependsOn,
+    required this.priority,
+    this.conflictPayload,
+    this.responsePayload,
     required this.label,
     required this.method,
     required this.path,
@@ -590,6 +799,24 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['kind'] = Variable<String>(kind);
+    map['entity_type'] = Variable<String>(entityType);
+    map['operation'] = Variable<String>(operation);
+    if (!nullToAbsent || localEntityId != null) {
+      map['local_entity_id'] = Variable<String>(localEntityId);
+    }
+    if (!nullToAbsent || serverEntityId != null) {
+      map['server_entity_id'] = Variable<String>(serverEntityId);
+    }
+    if (!nullToAbsent || dependsOn != null) {
+      map['depends_on'] = Variable<int>(dependsOn);
+    }
+    map['priority'] = Variable<int>(priority);
+    if (!nullToAbsent || conflictPayload != null) {
+      map['conflict_payload'] = Variable<String>(conflictPayload);
+    }
+    if (!nullToAbsent || responsePayload != null) {
+      map['response_payload'] = Variable<String>(responsePayload);
+    }
     map['label'] = Variable<String>(label);
     map['method'] = Variable<String>(method);
     map['path'] = Variable<String>(path);
@@ -608,6 +835,24 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     return OutboxItemsCompanion(
       id: Value(id),
       kind: Value(kind),
+      entityType: Value(entityType),
+      operation: Value(operation),
+      localEntityId: localEntityId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(localEntityId),
+      serverEntityId: serverEntityId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverEntityId),
+      dependsOn: dependsOn == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dependsOn),
+      priority: Value(priority),
+      conflictPayload: conflictPayload == null && nullToAbsent
+          ? const Value.absent()
+          : Value(conflictPayload),
+      responsePayload: responsePayload == null && nullToAbsent
+          ? const Value.absent()
+          : Value(responsePayload),
       label: Value(label),
       method: Value(method),
       path: Value(path),
@@ -630,6 +875,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     return OutboxItem(
       id: serializer.fromJson<int>(json['id']),
       kind: serializer.fromJson<String>(json['kind']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      operation: serializer.fromJson<String>(json['operation']),
+      localEntityId: serializer.fromJson<String?>(json['localEntityId']),
+      serverEntityId: serializer.fromJson<String?>(json['serverEntityId']),
+      dependsOn: serializer.fromJson<int?>(json['dependsOn']),
+      priority: serializer.fromJson<int>(json['priority']),
+      conflictPayload: serializer.fromJson<String?>(json['conflictPayload']),
+      responsePayload: serializer.fromJson<String?>(json['responsePayload']),
       label: serializer.fromJson<String>(json['label']),
       method: serializer.fromJson<String>(json['method']),
       path: serializer.fromJson<String>(json['path']),
@@ -647,6 +900,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'kind': serializer.toJson<String>(kind),
+      'entityType': serializer.toJson<String>(entityType),
+      'operation': serializer.toJson<String>(operation),
+      'localEntityId': serializer.toJson<String?>(localEntityId),
+      'serverEntityId': serializer.toJson<String?>(serverEntityId),
+      'dependsOn': serializer.toJson<int?>(dependsOn),
+      'priority': serializer.toJson<int>(priority),
+      'conflictPayload': serializer.toJson<String?>(conflictPayload),
+      'responsePayload': serializer.toJson<String?>(responsePayload),
       'label': serializer.toJson<String>(label),
       'method': serializer.toJson<String>(method),
       'path': serializer.toJson<String>(path),
@@ -662,6 +923,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
   OutboxItem copyWith({
     int? id,
     String? kind,
+    String? entityType,
+    String? operation,
+    Value<String?> localEntityId = const Value.absent(),
+    Value<String?> serverEntityId = const Value.absent(),
+    Value<int?> dependsOn = const Value.absent(),
+    int? priority,
+    Value<String?> conflictPayload = const Value.absent(),
+    Value<String?> responsePayload = const Value.absent(),
     String? label,
     String? method,
     String? path,
@@ -674,6 +943,22 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
   }) => OutboxItem(
     id: id ?? this.id,
     kind: kind ?? this.kind,
+    entityType: entityType ?? this.entityType,
+    operation: operation ?? this.operation,
+    localEntityId: localEntityId.present
+        ? localEntityId.value
+        : this.localEntityId,
+    serverEntityId: serverEntityId.present
+        ? serverEntityId.value
+        : this.serverEntityId,
+    dependsOn: dependsOn.present ? dependsOn.value : this.dependsOn,
+    priority: priority ?? this.priority,
+    conflictPayload: conflictPayload.present
+        ? conflictPayload.value
+        : this.conflictPayload,
+    responsePayload: responsePayload.present
+        ? responsePayload.value
+        : this.responsePayload,
     label: label ?? this.label,
     method: method ?? this.method,
     path: path ?? this.path,
@@ -688,6 +973,24 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     return OutboxItem(
       id: data.id.present ? data.id.value : this.id,
       kind: data.kind.present ? data.kind.value : this.kind,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      operation: data.operation.present ? data.operation.value : this.operation,
+      localEntityId: data.localEntityId.present
+          ? data.localEntityId.value
+          : this.localEntityId,
+      serverEntityId: data.serverEntityId.present
+          ? data.serverEntityId.value
+          : this.serverEntityId,
+      dependsOn: data.dependsOn.present ? data.dependsOn.value : this.dependsOn,
+      priority: data.priority.present ? data.priority.value : this.priority,
+      conflictPayload: data.conflictPayload.present
+          ? data.conflictPayload.value
+          : this.conflictPayload,
+      responsePayload: data.responsePayload.present
+          ? data.responsePayload.value
+          : this.responsePayload,
       label: data.label.present ? data.label.value : this.label,
       method: data.method.present ? data.method.value : this.method,
       path: data.path.present ? data.path.value : this.path,
@@ -707,6 +1010,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     return (StringBuffer('OutboxItem(')
           ..write('id: $id, ')
           ..write('kind: $kind, ')
+          ..write('entityType: $entityType, ')
+          ..write('operation: $operation, ')
+          ..write('localEntityId: $localEntityId, ')
+          ..write('serverEntityId: $serverEntityId, ')
+          ..write('dependsOn: $dependsOn, ')
+          ..write('priority: $priority, ')
+          ..write('conflictPayload: $conflictPayload, ')
+          ..write('responsePayload: $responsePayload, ')
           ..write('label: $label, ')
           ..write('method: $method, ')
           ..write('path: $path, ')
@@ -724,6 +1035,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
   int get hashCode => Object.hash(
     id,
     kind,
+    entityType,
+    operation,
+    localEntityId,
+    serverEntityId,
+    dependsOn,
+    priority,
+    conflictPayload,
+    responsePayload,
     label,
     method,
     path,
@@ -740,6 +1059,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
       (other is OutboxItem &&
           other.id == this.id &&
           other.kind == this.kind &&
+          other.entityType == this.entityType &&
+          other.operation == this.operation &&
+          other.localEntityId == this.localEntityId &&
+          other.serverEntityId == this.serverEntityId &&
+          other.dependsOn == this.dependsOn &&
+          other.priority == this.priority &&
+          other.conflictPayload == this.conflictPayload &&
+          other.responsePayload == this.responsePayload &&
           other.label == this.label &&
           other.method == this.method &&
           other.path == this.path &&
@@ -754,6 +1081,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
 class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   final Value<int> id;
   final Value<String> kind;
+  final Value<String> entityType;
+  final Value<String> operation;
+  final Value<String?> localEntityId;
+  final Value<String?> serverEntityId;
+  final Value<int?> dependsOn;
+  final Value<int> priority;
+  final Value<String?> conflictPayload;
+  final Value<String?> responsePayload;
   final Value<String> label;
   final Value<String> method;
   final Value<String> path;
@@ -766,6 +1101,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   const OutboxItemsCompanion({
     this.id = const Value.absent(),
     this.kind = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.operation = const Value.absent(),
+    this.localEntityId = const Value.absent(),
+    this.serverEntityId = const Value.absent(),
+    this.dependsOn = const Value.absent(),
+    this.priority = const Value.absent(),
+    this.conflictPayload = const Value.absent(),
+    this.responsePayload = const Value.absent(),
     this.label = const Value.absent(),
     this.method = const Value.absent(),
     this.path = const Value.absent(),
@@ -779,6 +1122,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   OutboxItemsCompanion.insert({
     this.id = const Value.absent(),
     required String kind,
+    this.entityType = const Value.absent(),
+    this.operation = const Value.absent(),
+    this.localEntityId = const Value.absent(),
+    this.serverEntityId = const Value.absent(),
+    this.dependsOn = const Value.absent(),
+    this.priority = const Value.absent(),
+    this.conflictPayload = const Value.absent(),
+    this.responsePayload = const Value.absent(),
     required String label,
     required String method,
     required String path,
@@ -796,6 +1147,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   static Insertable<OutboxItem> custom({
     Expression<int>? id,
     Expression<String>? kind,
+    Expression<String>? entityType,
+    Expression<String>? operation,
+    Expression<String>? localEntityId,
+    Expression<String>? serverEntityId,
+    Expression<int>? dependsOn,
+    Expression<int>? priority,
+    Expression<String>? conflictPayload,
+    Expression<String>? responsePayload,
     Expression<String>? label,
     Expression<String>? method,
     Expression<String>? path,
@@ -809,6 +1168,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (kind != null) 'kind': kind,
+      if (entityType != null) 'entity_type': entityType,
+      if (operation != null) 'operation': operation,
+      if (localEntityId != null) 'local_entity_id': localEntityId,
+      if (serverEntityId != null) 'server_entity_id': serverEntityId,
+      if (dependsOn != null) 'depends_on': dependsOn,
+      if (priority != null) 'priority': priority,
+      if (conflictPayload != null) 'conflict_payload': conflictPayload,
+      if (responsePayload != null) 'response_payload': responsePayload,
       if (label != null) 'label': label,
       if (method != null) 'method': method,
       if (path != null) 'path': path,
@@ -824,6 +1191,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   OutboxItemsCompanion copyWith({
     Value<int>? id,
     Value<String>? kind,
+    Value<String>? entityType,
+    Value<String>? operation,
+    Value<String?>? localEntityId,
+    Value<String?>? serverEntityId,
+    Value<int?>? dependsOn,
+    Value<int>? priority,
+    Value<String?>? conflictPayload,
+    Value<String?>? responsePayload,
     Value<String>? label,
     Value<String>? method,
     Value<String>? path,
@@ -837,6 +1212,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     return OutboxItemsCompanion(
       id: id ?? this.id,
       kind: kind ?? this.kind,
+      entityType: entityType ?? this.entityType,
+      operation: operation ?? this.operation,
+      localEntityId: localEntityId ?? this.localEntityId,
+      serverEntityId: serverEntityId ?? this.serverEntityId,
+      dependsOn: dependsOn ?? this.dependsOn,
+      priority: priority ?? this.priority,
+      conflictPayload: conflictPayload ?? this.conflictPayload,
+      responsePayload: responsePayload ?? this.responsePayload,
       label: label ?? this.label,
       method: method ?? this.method,
       path: path ?? this.path,
@@ -857,6 +1240,30 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     }
     if (kind.present) {
       map['kind'] = Variable<String>(kind.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (operation.present) {
+      map['operation'] = Variable<String>(operation.value);
+    }
+    if (localEntityId.present) {
+      map['local_entity_id'] = Variable<String>(localEntityId.value);
+    }
+    if (serverEntityId.present) {
+      map['server_entity_id'] = Variable<String>(serverEntityId.value);
+    }
+    if (dependsOn.present) {
+      map['depends_on'] = Variable<int>(dependsOn.value);
+    }
+    if (priority.present) {
+      map['priority'] = Variable<int>(priority.value);
+    }
+    if (conflictPayload.present) {
+      map['conflict_payload'] = Variable<String>(conflictPayload.value);
+    }
+    if (responsePayload.present) {
+      map['response_payload'] = Variable<String>(responsePayload.value);
     }
     if (label.present) {
       map['label'] = Variable<String>(label.value);
@@ -893,6 +1300,14 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     return (StringBuffer('OutboxItemsCompanion(')
           ..write('id: $id, ')
           ..write('kind: $kind, ')
+          ..write('entityType: $entityType, ')
+          ..write('operation: $operation, ')
+          ..write('localEntityId: $localEntityId, ')
+          ..write('serverEntityId: $serverEntityId, ')
+          ..write('dependsOn: $dependsOn, ')
+          ..write('priority: $priority, ')
+          ..write('conflictPayload: $conflictPayload, ')
+          ..write('responsePayload: $responsePayload, ')
           ..write('label: $label, ')
           ..write('method: $method, ')
           ..write('path: $path, ')
@@ -1097,6 +1512,14 @@ typedef $$OutboxItemsTableCreateCompanionBuilder =
     OutboxItemsCompanion Function({
       Value<int> id,
       required String kind,
+      Value<String> entityType,
+      Value<String> operation,
+      Value<String?> localEntityId,
+      Value<String?> serverEntityId,
+      Value<int?> dependsOn,
+      Value<int> priority,
+      Value<String?> conflictPayload,
+      Value<String?> responsePayload,
       required String label,
       required String method,
       required String path,
@@ -1111,6 +1534,14 @@ typedef $$OutboxItemsTableUpdateCompanionBuilder =
     OutboxItemsCompanion Function({
       Value<int> id,
       Value<String> kind,
+      Value<String> entityType,
+      Value<String> operation,
+      Value<String?> localEntityId,
+      Value<String?> serverEntityId,
+      Value<int?> dependsOn,
+      Value<int> priority,
+      Value<String?> conflictPayload,
+      Value<String?> responsePayload,
       Value<String> label,
       Value<String> method,
       Value<String> path,
@@ -1138,6 +1569,46 @@ class $$OutboxItemsTableFilterComposer
 
   ColumnFilters<String> get kind => $composableBuilder(
     column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localEntityId => $composableBuilder(
+    column: $table.localEntityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverEntityId => $composableBuilder(
+    column: $table.serverEntityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dependsOn => $composableBuilder(
+    column: $table.dependsOn,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get priority => $composableBuilder(
+    column: $table.priority,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get conflictPayload => $composableBuilder(
+    column: $table.conflictPayload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get responsePayload => $composableBuilder(
+    column: $table.responsePayload,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1206,6 +1677,46 @@ class $$OutboxItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localEntityId => $composableBuilder(
+    column: $table.localEntityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverEntityId => $composableBuilder(
+    column: $table.serverEntityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dependsOn => $composableBuilder(
+    column: $table.dependsOn,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get priority => $composableBuilder(
+    column: $table.priority,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conflictPayload => $composableBuilder(
+    column: $table.conflictPayload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get responsePayload => $composableBuilder(
+    column: $table.responsePayload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get label => $composableBuilder(
     column: $table.label,
     builder: (column) => ColumnOrderings(column),
@@ -1266,6 +1777,40 @@ class $$OutboxItemsTableAnnotationComposer
 
   GeneratedColumn<String> get kind =>
       $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get operation =>
+      $composableBuilder(column: $table.operation, builder: (column) => column);
+
+  GeneratedColumn<String> get localEntityId => $composableBuilder(
+    column: $table.localEntityId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get serverEntityId => $composableBuilder(
+    column: $table.serverEntityId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get dependsOn =>
+      $composableBuilder(column: $table.dependsOn, builder: (column) => column);
+
+  GeneratedColumn<int> get priority =>
+      $composableBuilder(column: $table.priority, builder: (column) => column);
+
+  GeneratedColumn<String> get conflictPayload => $composableBuilder(
+    column: $table.conflictPayload,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get responsePayload => $composableBuilder(
+    column: $table.responsePayload,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get label =>
       $composableBuilder(column: $table.label, builder: (column) => column);
@@ -1330,6 +1875,14 @@ class $$OutboxItemsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<String> kind = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> operation = const Value.absent(),
+                Value<String?> localEntityId = const Value.absent(),
+                Value<String?> serverEntityId = const Value.absent(),
+                Value<int?> dependsOn = const Value.absent(),
+                Value<int> priority = const Value.absent(),
+                Value<String?> conflictPayload = const Value.absent(),
+                Value<String?> responsePayload = const Value.absent(),
                 Value<String> label = const Value.absent(),
                 Value<String> method = const Value.absent(),
                 Value<String> path = const Value.absent(),
@@ -1342,6 +1895,14 @@ class $$OutboxItemsTableTableManager
               }) => OutboxItemsCompanion(
                 id: id,
                 kind: kind,
+                entityType: entityType,
+                operation: operation,
+                localEntityId: localEntityId,
+                serverEntityId: serverEntityId,
+                dependsOn: dependsOn,
+                priority: priority,
+                conflictPayload: conflictPayload,
+                responsePayload: responsePayload,
                 label: label,
                 method: method,
                 path: path,
@@ -1356,6 +1917,14 @@ class $$OutboxItemsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 required String kind,
+                Value<String> entityType = const Value.absent(),
+                Value<String> operation = const Value.absent(),
+                Value<String?> localEntityId = const Value.absent(),
+                Value<String?> serverEntityId = const Value.absent(),
+                Value<int?> dependsOn = const Value.absent(),
+                Value<int> priority = const Value.absent(),
+                Value<String?> conflictPayload = const Value.absent(),
+                Value<String?> responsePayload = const Value.absent(),
                 required String label,
                 required String method,
                 required String path,
@@ -1368,6 +1937,14 @@ class $$OutboxItemsTableTableManager
               }) => OutboxItemsCompanion.insert(
                 id: id,
                 kind: kind,
+                entityType: entityType,
+                operation: operation,
+                localEntityId: localEntityId,
+                serverEntityId: serverEntityId,
+                dependsOn: dependsOn,
+                priority: priority,
+                conflictPayload: conflictPayload,
+                responsePayload: responsePayload,
                 label: label,
                 method: method,
                 path: path,
