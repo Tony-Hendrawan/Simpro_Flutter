@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../models/project_model.dart';
@@ -123,26 +125,19 @@ class ProjectsRepository implements ProjectsRepositoryContract {
   }
 
   @override
+  /// Menyimpan proyek secara optimistic-first agar UI tetap dapat digunakan
+  /// ketika perangkat offline atau API sedang lambat.
   Future<ProjectEntity> createProject(ProjectSubmission submission) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
     final payload = _buildPayload(submission, includeProjectCode: true);
-    try {
-      if (await services.connectivity.checkOnline()) {
-        final res = await services.apiClient.post('/projects', body: payload);
-        final model = ProjectModel.fromJson(res.dataMap);
-        await _upsertCached(model);
-        return model;
-      }
-    } on ApiException catch (e) {
-      if (!e.isRetryable) rethrow;
-    }
-
     final localId = -DateTime.now().microsecondsSinceEpoch;
-    final model = _localModel(localId, submission);
-    await services.outbox.submitOrQueue(
+    final model = _localModel(localId, submission, isPendingSync: true);
+
+    await _upsertCached(model);
+    await services.outbox.enqueueOnly(
       kind: 'project.create',
       entityType: 'project',
       operation: 'create',
@@ -152,7 +147,7 @@ class ProjectsRepository implements ProjectsRepositoryContract {
       path: '/projects',
       payload: payload,
     );
-    await _upsertCached(model);
+    unawaited(services.outbox.flushPending());
     return model;
   }
 
@@ -167,19 +162,10 @@ class ProjectsRepository implements ProjectsRepositoryContract {
     final services = AppServices.instance;
     final payload = _buildPayload(submission, includeProjectCode: false);
     final path = '/projects/$id';
-    try {
-      if (await services.connectivity.checkOnline()) {
-        final res = await services.apiClient.put(path, body: payload);
-        final model = ProjectModel.fromJson(res.dataMap);
-        await _upsertCached(model);
-        return model;
-      }
-    } on ApiException catch (e) {
-      if (!e.isRetryable) rethrow;
-    }
+    final model = _localModel(id, submission, isPendingSync: true);
 
-    final model = _localModel(id, submission);
-    await services.outbox.submitOrQueue(
+    await _upsertCached(model);
+    await services.outbox.enqueueOnly(
       kind: 'project.update',
       entityType: 'project',
       operation: 'update',
@@ -189,7 +175,7 @@ class ProjectsRepository implements ProjectsRepositoryContract {
       path: path,
       payload: payload,
     );
-    await _upsertCached(model);
+    unawaited(services.outbox.flushPending());
     return model;
   }
 
@@ -223,30 +209,26 @@ class ProjectsRepository implements ProjectsRepositoryContract {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    final path = '/projects/$id';
-    try {
-      if (await services.connectivity.checkOnline()) {
-        final res = await services.apiClient.delete(path);
-        await _removeCached(id);
-        return res.message;
-      }
-    } on ApiException catch (e) {
-      if (!e.isRetryable) rethrow;
-    }
-    await services.outbox.submitOrQueue(
+    const pathPrefix = '/projects/';
+    await services.outbox.enqueueOnly(
       kind: 'project.delete',
       entityType: 'project',
       operation: 'delete',
       serverEntityId: id.toString(),
       label: 'Hapus proyek',
       method: 'DELETE',
-      path: path,
+      path: '$pathPrefix$id',
     );
     await _removeCached(id);
-    return 'Penghapusan tersimpan di perangkat dan akan diproses saat internet tersedia.';
+    unawaited(services.outbox.flushPending());
+    return 'Proyek dihapus dari daftar dan masuk antrean sinkronisasi.';
   }
 
-  ProjectModel _localModel(int id, ProjectSubmission submission) {
+  ProjectModel _localModel(
+    int id,
+    ProjectSubmission submission, {
+    bool isPendingSync = false,
+  }) {
     return ProjectModel(
       id: id,
       code: submission.projectCode ?? 'LOCAL-$id',
@@ -261,6 +243,8 @@ class ProjectsRepository implements ProjectsRepositoryContract {
       manager: submission.manager,
       startDate: submission.startDate,
       endDate: submission.endDate,
+      isPendingSync: isPendingSync,
+      localCreatedAt: DateTime.now(),
     );
   }
 
@@ -289,6 +273,8 @@ class ProjectsRepository implements ProjectsRepositoryContract {
       'manager': model.manager,
       'start_date': model.startDate,
       'end_date': model.endDate,
+      'is_pending_sync': model.isPendingSync,
+      'local_created_at': model.localCreatedAt?.toIso8601String(),
     });
     await services.db.writeCache(_cacheKey, items);
   }
