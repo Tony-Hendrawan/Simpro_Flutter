@@ -12,11 +12,18 @@ class OutboxQueueSheet extends StatelessWidget {
   static Future<void> show(BuildContext context) {
     return showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
       isScrollControlled: true,
+      enableDrag: true,
+      isDismissible: true,
+      barrierColor: const Color(0x99091020),
       backgroundColor: AppColors.surface,
+      constraints: const BoxConstraints(maxWidth: 640),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
+      clipBehavior: Clip.antiAlias,
       builder: (_) => const OutboxQueueSheet(),
     );
   }
@@ -28,12 +35,15 @@ class OutboxQueueSheet extends StatelessWidget {
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.55,
-      minChildSize: 0.35,
-      maxChildSize: 0.85,
-      builder: (context, scrollCtrl) {
-        return Column(
-          children: [
+      // Mulai hampir full-screen agar search bar/header dashboard tidak
+      // tetap berada di atas panel saat antrean dibuka.
+      initialChildSize: 0.90,
+      minChildSize: 0.40,
+      maxChildSize: 0.96,
+      snap: true,
+      snapSizes: const [0.40, 0.90, 0.96],
+      builder: (context, scrollCtrl) => Column(
+        children: [
             const SizedBox(height: 10),
             Container(
               width: 36,
@@ -278,8 +288,7 @@ class OutboxQueueSheet extends StatelessWidget {
               ),
             ),
           ],
-        );
-      },
-    );
+        ),
+      );
   }
 }
