@@ -1138,7 +1138,10 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.descendant(of: scaffoldFinder, matching: find.text('Pengajuan')),
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Pengajuan Material'),
+          ),
           findsOneWidget,
         );
         expect(
@@ -2993,8 +2996,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final logoutBtn = find.text('Keluar dari Akun');
-        await tester.ensureVisible(logoutBtn);
+        final logoutBtn = find.byKey(
+          const Key('profile_logout_button'),
+          skipOffstage: false,
+        );
+        await tester.scrollUntilVisible(
+          logoutBtn,
+          260,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(logoutBtn);
         await tester.pumpAndSettle();
 
@@ -4240,7 +4251,7 @@ void main() {
         expect(find.text('Masuk Stok Gudang'), findsOneWidget);
         expect(find.text('Langsung di Proyek'), findsOneWidget);
         expect(find.text('Total Estimasi'), findsOneWidget);
-        expect(find.text('Kirim Pengajuan'), findsOneWidget);
+        expect(find.text('Kirim Pengajuan Material'), findsOneWidget);
         expect(find.text('Kirim & Buat Baru'), findsOneWidget);
 
         // Select "Lainnya (Ketik)" in Satuan dropdown -> reveals custom unit field
@@ -4259,7 +4270,9 @@ void main() {
         expect(find.text('Rincian Material (2 item)'), findsOneWidget);
         expect(find.byKey(const Key('mr_collapsed_item_0')), findsOneWidget);
 
-        Navigator.of(tester.element(find.text('Kirim Pengajuan'))).pop();
+        Navigator.of(
+          tester.element(find.text('Kirim Pengajuan Material')),
+        ).pop();
         await tester.pumpAndSettle();
 
         // 2. Validasi Material (approvalsMode = true): passes mode=approvals & shows Tolak / Setujui
