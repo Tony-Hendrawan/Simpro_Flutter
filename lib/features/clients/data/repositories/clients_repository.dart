@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../data_sources/clients_local_data_source.dart';
@@ -101,6 +103,12 @@ class ClientsRepository implements ClientsRepositoryContract {
     }
   }
 
+  /// Membuat klien secara optimistic-first.
+  ///
+  /// Model lokal dan outbox disimpan sebelum mencoba jaringan agar kartu
+  /// langsung terlihat meskipun koneksi lambat, offline, atau API sedang gagal.
+  /// Outbox kemudian mengirim data di latar belakang dan memberi tahu halaman
+  /// melalui syncTickNotifier saat server sudah berhasil menerima data.
   Future<ClientModel> createClient(Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -108,22 +116,10 @@ class ClientsRepository implements ClientsRepositoryContract {
     final services = AppServices.instance;
     const path = '/clients';
     final localId = -DateTime.now().microsecondsSinceEpoch;
-    try {
-      final online = await services.connectivity.checkOnline().timeout(
-        const Duration(seconds: 3),
-        onTimeout: () => false,
-      );
-      if (online) {
-        final res = await services.apiClient.post(path, body: payload);
-        final model = ClientModel.fromJson(res.dataMap);
-        await _upsertCached(model);
-        return model;
-      }
-    } on ApiException catch (e) {
-      if (!e.isRetryable) rethrow;
-    }
-
     final model = _localModel(localId, payload, isPendingSync: true);
+
+    // Cache lebih dahulu agar hasil submit tidak bergantung pada request API.
+    await _upsertCached(model);
     await services.outbox.enqueueOnly(
       kind: 'client.create',
       entityType: 'client',
@@ -134,7 +130,10 @@ class ClientsRepository implements ClientsRepositoryContract {
       path: path,
       payload: payload,
     );
-    await _upsertCached(model);
+
+    // Jangan menahan UI menunggu jaringan. Outbox menangani retry, expiry,
+    // mapping ID server, dan status failed/conflict secara terpusat.
+    unawaited(services.outbox.flushPending());
     return model;
   }
 
