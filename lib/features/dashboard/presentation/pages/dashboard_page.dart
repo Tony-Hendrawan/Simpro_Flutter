@@ -236,7 +236,7 @@ class _DashboardPageState extends State<DashboardPage>
                     ),
               body: Column(
                 children: [
-                  if (_selectedIndex > 0) const OfflineSyncBanner(),
+
                   Expanded(
                     child: _AnimatedTabStack(
                       currentIndex: _selectedIndex,
@@ -262,11 +262,25 @@ class _DashboardPageState extends State<DashboardPage>
                   ),
                 ],
               ),
-              bottomNavigationBar: DashboardBottomNavBar(
-                currentIndex: _selectedIndex,
-                unreadNotifications: effectiveUnread,
-                onTap: _switchTab,
-              ),
+              bottomNavigationBar: AppServices.isInitialized
+                  ? StreamBuilder<({int active, int failed})>(
+                      stream: AppServices.instance.outbox.watchCounts(),
+                      initialData: (active: 0, failed: 0),
+                      builder: (context, snapshot) {
+                        final counts = snapshot.data ?? (active: 0, failed: 0);
+                        return DashboardBottomNavBar(
+                          currentIndex: _selectedIndex,
+                          unreadNotifications: effectiveUnread,
+                          offlineQueueCount: counts.active + counts.failed,
+                          onTap: _switchTab,
+                        );
+                      },
+                    )
+                  : DashboardBottomNavBar(
+                      currentIndex: _selectedIndex,
+                      unreadNotifications: effectiveUnread,
+                      onTap: _switchTab,
+                    ),
             ),
           );
         },
@@ -312,7 +326,7 @@ class _DashboardPageState extends State<DashboardPage>
                         ),
                         onNotificationTap: () => _switchTab(2),
                       ),
-                      const OfflineSyncBanner(),
+
                       Transform.translate(
                         offset: const Offset(0, -24),
                         child: Padding(
