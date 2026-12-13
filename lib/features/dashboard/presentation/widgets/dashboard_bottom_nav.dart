@@ -94,7 +94,7 @@ class DashboardBottomNavBar extends StatelessWidget {
                   Positioned.fill(
                     child: IgnorePointer(
                       child: AnimatedAlign(
-                        duration: const Duration(milliseconds: 280),
+                        duration: const Duration(milliseconds: 160),
                         curve: Curves.easeOutCubic,
                         alignment: Alignment(indicatorAlignX, 0),
                         child: FractionallySizedBox(
@@ -103,7 +103,7 @@ class DashboardBottomNavBar extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 260),
+                              duration: const Duration(milliseconds: 160),
                               curve: Curves.easeOutCubic,
                               decoration: BoxDecoration(
                                 color: AppColors.primarySoft,
@@ -216,17 +216,17 @@ class _ModernNavTabItemState extends State<_ModernNavTabItem> {
                     clipBehavior: Clip.none,
                     children: [
                       AnimatedSlide(
-                        duration: const Duration(milliseconds: 260),
+                        duration: const Duration(milliseconds: 160),
                         curve: Curves.easeOutCubic,
                         offset: widget.isSelected
                             ? const Offset(0, -0.06)
                             : Offset.zero,
                         child: AnimatedScale(
-                          duration: const Duration(milliseconds: 280),
+                          duration: const Duration(milliseconds: 160),
                           curve: Curves.easeOutBack,
                           scale: widget.isSelected ? 1.12 : 1.0,
                           child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
+                            duration: const Duration(milliseconds: 120),
                             transitionBuilder: (child, anim) => FadeTransition(
                               opacity: anim,
                               child: ScaleTransition(
@@ -255,7 +255,7 @@ class _ModernNavTabItemState extends State<_ModernNavTabItem> {
                           right: -9,
                           top: -5,
                           child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
+                            duration: const Duration(milliseconds: 140),
                             transitionBuilder: (child, anim) => ScaleTransition(
                               scale: anim,
                               child: child,
