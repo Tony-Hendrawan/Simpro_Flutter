@@ -15,6 +15,7 @@ import '../db/app_database.dart';
 import '../media/auth_media_service.dart';
 import '../network/api_client.dart';
 import '../network/connectivity_service.dart';
+import '../notifications/fcm_notification_service.dart';
 import '../notifications/local_notification_service.dart';
 import '../storage/session_store.dart';
 import '../storage/token_store.dart';
@@ -93,7 +94,8 @@ class AppServices {
       apiClient: apiClient,
       connectivity: connectivity,
       enableSystemNotifications: enableSystemNotifications,
-      canCheck: () async => (await tokenStore.read())?.trim().isNotEmpty == true,
+      canCheck: () async =>
+          (await tokenStore.read())?.trim().isNotEmpty == true,
       currentUserKey: () => '${currentUser?.id ?? 'guest'}',
       onUnreadCountChanged: (count) {
         unreadNotificationCountNotifier.value = count;
@@ -104,6 +106,14 @@ class AppServices {
         if (nav != null && nav.mounted) {
           nav.pushNamed(target);
         }
+      },
+    );
+    fcmNotifications = FcmNotificationService(
+      apiClient: apiClient,
+      localNotifications: localNotifications,
+      onNotificationTap: (route) {
+        final nav = navigatorKey.currentState;
+        if (nav != null && nav.mounted) nav.pushNamed(route);
       },
     );
     _authRemoteDataSource = AuthenticationRemoteDataSourceImpl(
@@ -117,6 +127,7 @@ class AppServices {
         currentUserNotifier.value = user;
         if (user != null) {
           unawaited(localNotifications.checkAndNotifyUnread());
+          unawaited(fcmNotifications.registerCurrentToken());
         }
       },
     );
@@ -146,6 +157,7 @@ class AppServices {
   late final OutboxService outbox;
   late final LocalDataProtector localDataProtector;
   late final LocalNotificationService localNotifications;
+  late final FcmNotificationService fcmNotifications;
   late final AuthenticationRemoteDataSource _authRemoteDataSource;
   late final AuthenticationRepository authRepository;
   late final LoginUseCase loginUseCase;
@@ -168,6 +180,7 @@ class AppServices {
   Authentication? get currentUser => currentUserNotifier.value;
 
   Future<void> disposeRuntime() async {
+    await fcmNotifications.dispose();
     localNotifications.dispose();
     await outbox.dispose();
     await connectivity.dispose();
@@ -195,6 +208,9 @@ class AppServices {
     await services._hydrateBranding();
     await services.outbox.init();
     await services.localNotifications.init();
+    await services.fcmNotifications.init(
+      hasSession: services.currentUser != null,
+    );
     unawaited(services.localNotifications.checkAndNotifyUnread());
     unawaited(services.refreshBranding());
     return services;
@@ -273,8 +289,8 @@ class AppServices {
     } catch (_) {}
   }
 
-
   Future<void> _prepareForLogout() async {
+    await fcmNotifications.unregisterCurrentToken();
     await outbox.cancelBackgroundSync();
     localNotifications.dispose();
     await db.clearOutbox();
@@ -292,7 +308,8 @@ class AppServices {
     final now = DateTime.now();
     if (_handlingUnauthorized ||
         (_lastUnauthorizedAt != null &&
-            now.difference(_lastUnauthorizedAt!) < const Duration(seconds: 3))) {
+            now.difference(_lastUnauthorizedAt!) <
+                const Duration(seconds: 3))) {
       return;
     }
     _handlingUnauthorized = true;
