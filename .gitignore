@@ -62,6 +62,9 @@ migrate_working_dir/
 env.*.json
 !env.example.json
 
+# Firebase Android configuration (provide locally or through CI secrets)
+/android/app/google-services.json
+
 # Android signing keystore (Play Store)
 /android/key.properties
 *.jks
