@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../clients/data/models/client_model.dart';
@@ -54,10 +55,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
     super.initState();
     _bloc = ProjectsBloc(GetProjectsUseCase(_repo));
     _load();
+    if (AppServices.isInitialized) {
+      AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
+    }
+  }
+
+  void _onOutboxSynced() {
+    if (mounted) unawaited(_load());
   }
 
   @override
   void dispose() {
+    if (AppServices.isInitialized) {
+      AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
+    }
     _searchDebounce?.cancel();
     _bloc.close();
     _searchCtrl.dispose();
@@ -457,7 +468,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _openFormSheet([ProjectEntity? existing]) async {
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showModalBottomSheet<ProjectEntity?>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -472,8 +483,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
       ),
     );
 
-    if (saved == true && mounted) {
+    if (saved != null && mounted) {
       unawaited(_load());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved.isPendingSync
+                ? 'Proyek ditampilkan dan masuk antrean sinkronisasi.'
+                : 'Proyek berhasil disimpan.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: saved.isPendingSync
+              ? AppColors.warning
+              : AppColors.success,
+        ),
+      );
     }
   }
 
@@ -751,6 +775,40 @@ class _ProjectsPageState extends State<ProjectsPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
+                            if (p.isPendingSync) ...[
+                              Tooltip(
+                                message: p.localCreatedAt == null
+                                    ? 'Menunggu sinkronisasi'
+                                    : 'Disimpan lokal ${AppFormatters.dateTimeShort(p.localCreatedAt)}',
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warningSoft,
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.wifi,
+                                        size: 14,
+                                        color: AppColors.warning,
+                                      ),
+                                      SizedBox(width: 1),
+                                      Icon(
+                                        Icons.priority_high_rounded,
+                                        size: 13,
+                                        color: AppColors.warning,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             Text(
                               statusLabel,
                               style: TextStyle(
@@ -771,6 +829,17 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             color: AppColors.muted,
                           ),
                         ),
+                        if (p.isPendingSync && p.localCreatedAt != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Disimpan lokal ${AppFormatters.dateTimeShort(p.localCreatedAt)}',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: AppColors.warning,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 9),
                         Row(
                           children: [
@@ -1115,13 +1184,11 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
       status: _status,
     );
     try {
-      if (existing == null) {
-        await widget.createProject(submission);
-      } else {
-        await widget.updateProject(existing.id, submission);
-      }
+      final savedProject = existing == null
+          ? await widget.createProject(submission)
+          : await widget.updateProject(existing.id, submission);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, savedProject);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
