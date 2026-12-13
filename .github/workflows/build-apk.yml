@@ -29,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout Flutter repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -51,17 +51,42 @@ jobs:
           test -n "$API_BASE_URL" || { echo 'Missing repository variable API_BASE_URL'; exit 1; }
           test -n "$FIREBASE_GOOGLE_SERVICES_JSON_B64" || { echo 'Missing secret FIREBASE_GOOGLE_SERVICES_JSON_B64'; exit 1; }
           printf '{"API_BASE_URL":"%s"}\n' "$API_BASE_URL" > env.prod.json
-          firebase_input="$(mktemp)"
-          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON_B64" > "$firebase_input"
-          if base64 --decode "$firebase_input" > android/app/google-services.json 2>/dev/null \
-            && python3 -m json.tool android/app/google-services.json >/dev/null 2>&1; then
-            echo 'Firebase configuration decoded from Base64.'
-          else
-            cp "$firebase_input" android/app/google-services.json
-            python3 -m json.tool android/app/google-services.json >/dev/null
-            echo 'Firebase configuration read as raw JSON.'
-          fi
-          rm -f "$firebase_input"
+          python3 - <<'PYTHON'
+          import base64
+          import binascii
+          import json
+          import os
+          from pathlib import Path
+
+          value = os.environ["FIREBASE_GOOGLE_SERVICES_JSON_B64"].strip()
+          candidates = [("raw JSON", value)]
+          compact = "".join(value.split())
+          for label, encoded in (("Base64", compact), ("URL-safe Base64", compact.replace("-", "+").replace("_", "/"))):
+              try:
+                  padded = encoded + ("=" * (-len(encoded) % 4))
+                  decoded = base64.b64decode(padded, validate=True).decode("utf-8")
+                  candidates.insert(0, (label, decoded))
+              except (ValueError, UnicodeDecodeError, binascii.Error):
+                  pass
+
+          for label, candidate in candidates:
+              try:
+                  parsed = json.loads(candidate)
+              except json.JSONDecodeError:
+                  continue
+              if isinstance(parsed, dict) and parsed.get("project_info"):
+                  Path("android/app/google-services.json").write_text(
+                      json.dumps(parsed, indent=2) + "\n",
+                      encoding="utf-8",
+                  )
+                  print(f"Firebase configuration loaded from {label}.")
+                  break
+          else:
+              raise SystemExit(
+                  "FIREBASE_GOOGLE_SERVICES_JSON_B64 is not valid Firebase JSON or Base64. "
+                  "Re-copy the complete google-services.json or a single-line Base64 value."
+              )
+          PYTHON
 
       - name: Install dependencies
         run: flutter pub get
