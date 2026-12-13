@@ -479,6 +479,52 @@ class $OutboxItemsTable extends OutboxItems
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _expiresAtMeta = const VerificationMeta(
+    'expiresAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> expiresAt = GeneratedColumn<DateTime>(
+    'expires_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _maxAttemptsMeta = const VerificationMeta(
+    'maxAttempts',
+  );
+  @override
+  late final GeneratedColumn<int> maxAttempts = GeneratedColumn<int>(
+    'max_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(5),
+  );
+  static const VerificationMeta _lastAttemptAtMeta = const VerificationMeta(
+    'lastAttemptAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastAttemptAt =
+      GeneratedColumn<DateTime>(
+        'last_attempt_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _terminalReasonMeta = const VerificationMeta(
+    'terminalReason',
+  );
+  @override
+  late final GeneratedColumn<String> terminalReason = GeneratedColumn<String>(
+    'terminal_reason',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -500,6 +546,10 @@ class $OutboxItemsTable extends OutboxItems
     attempts,
     lastError,
     createdAt,
+    expiresAt,
+    maxAttempts,
+    lastAttemptAt,
+    terminalReason,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -649,6 +699,39 @@ class $OutboxItemsTable extends OutboxItems
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('expires_at')) {
+      context.handle(
+        _expiresAtMeta,
+        expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
+      );
+    }
+    if (data.containsKey('max_attempts')) {
+      context.handle(
+        _maxAttemptsMeta,
+        maxAttempts.isAcceptableOrUnknown(
+          data['max_attempts']!,
+          _maxAttemptsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_attempt_at')) {
+      context.handle(
+        _lastAttemptAtMeta,
+        lastAttemptAt.isAcceptableOrUnknown(
+          data['last_attempt_at']!,
+          _lastAttemptAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('terminal_reason')) {
+      context.handle(
+        _terminalReasonMeta,
+        terminalReason.isAcceptableOrUnknown(
+          data['terminal_reason']!,
+          _terminalReasonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -734,6 +817,22 @@ class $OutboxItemsTable extends OutboxItems
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      expiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}expires_at'],
+      ),
+      maxAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_attempts'],
+      )!,
+      lastAttemptAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_attempt_at'],
+      ),
+      terminalReason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}terminal_reason'],
+      ),
     );
   }
 
@@ -773,6 +872,10 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
   final int attempts;
   final String? lastError;
   final DateTime createdAt;
+  final DateTime? expiresAt;
+  final int maxAttempts;
+  final DateTime? lastAttemptAt;
+  final String? terminalReason;
   const OutboxItem({
     required this.id,
     required this.kind,
@@ -793,6 +896,10 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     required this.attempts,
     this.lastError,
     required this.createdAt,
+    this.expiresAt,
+    required this.maxAttempts,
+    this.lastAttemptAt,
+    this.terminalReason,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -828,6 +935,16 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
       map['last_error'] = Variable<String>(lastError);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || expiresAt != null) {
+      map['expires_at'] = Variable<DateTime>(expiresAt);
+    }
+    map['max_attempts'] = Variable<int>(maxAttempts);
+    if (!nullToAbsent || lastAttemptAt != null) {
+      map['last_attempt_at'] = Variable<DateTime>(lastAttemptAt);
+    }
+    if (!nullToAbsent || terminalReason != null) {
+      map['terminal_reason'] = Variable<String>(terminalReason);
+    }
     return map;
   }
 
@@ -864,6 +981,16 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
           ? const Value.absent()
           : Value(lastError),
       createdAt: Value(createdAt),
+      expiresAt: expiresAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(expiresAt),
+      maxAttempts: Value(maxAttempts),
+      lastAttemptAt: lastAttemptAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAttemptAt),
+      terminalReason: terminalReason == null && nullToAbsent
+          ? const Value.absent()
+          : Value(terminalReason),
     );
   }
 
@@ -892,6 +1019,10 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
       attempts: serializer.fromJson<int>(json['attempts']),
       lastError: serializer.fromJson<String?>(json['lastError']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      expiresAt: serializer.fromJson<DateTime?>(json['expiresAt']),
+      maxAttempts: serializer.fromJson<int>(json['maxAttempts']),
+      lastAttemptAt: serializer.fromJson<DateTime?>(json['lastAttemptAt']),
+      terminalReason: serializer.fromJson<String?>(json['terminalReason']),
     );
   }
   @override
@@ -917,6 +1048,10 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
       'attempts': serializer.toJson<int>(attempts),
       'lastError': serializer.toJson<String?>(lastError),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'expiresAt': serializer.toJson<DateTime?>(expiresAt),
+      'maxAttempts': serializer.toJson<int>(maxAttempts),
+      'lastAttemptAt': serializer.toJson<DateTime?>(lastAttemptAt),
+      'terminalReason': serializer.toJson<String?>(terminalReason),
     };
   }
 
@@ -940,6 +1075,10 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     int? attempts,
     Value<String?> lastError = const Value.absent(),
     DateTime? createdAt,
+    Value<DateTime?> expiresAt = const Value.absent(),
+    int? maxAttempts,
+    Value<DateTime?> lastAttemptAt = const Value.absent(),
+    Value<String?> terminalReason = const Value.absent(),
   }) => OutboxItem(
     id: id ?? this.id,
     kind: kind ?? this.kind,
@@ -968,6 +1107,14 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     attempts: attempts ?? this.attempts,
     lastError: lastError.present ? lastError.value : this.lastError,
     createdAt: createdAt ?? this.createdAt,
+    expiresAt: expiresAt.present ? expiresAt.value : this.expiresAt,
+    maxAttempts: maxAttempts ?? this.maxAttempts,
+    lastAttemptAt: lastAttemptAt.present
+        ? lastAttemptAt.value
+        : this.lastAttemptAt,
+    terminalReason: terminalReason.present
+        ? terminalReason.value
+        : this.terminalReason,
   );
   OutboxItem copyWithCompanion(OutboxItemsCompanion data) {
     return OutboxItem(
@@ -1002,6 +1149,16 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
       attempts: data.attempts.present ? data.attempts.value : this.attempts,
       lastError: data.lastError.present ? data.lastError.value : this.lastError,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
+      maxAttempts: data.maxAttempts.present
+          ? data.maxAttempts.value
+          : this.maxAttempts,
+      lastAttemptAt: data.lastAttemptAt.present
+          ? data.lastAttemptAt.value
+          : this.lastAttemptAt,
+      terminalReason: data.terminalReason.present
+          ? data.terminalReason.value
+          : this.terminalReason,
     );
   }
 
@@ -1026,13 +1183,17 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
           ..write('status: $status, ')
           ..write('attempts: $attempts, ')
           ..write('lastError: $lastError, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('expiresAt: $expiresAt, ')
+          ..write('maxAttempts: $maxAttempts, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
+          ..write('terminalReason: $terminalReason')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     kind,
     entityType,
@@ -1052,7 +1213,11 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
     attempts,
     lastError,
     createdAt,
-  );
+    expiresAt,
+    maxAttempts,
+    lastAttemptAt,
+    terminalReason,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1075,7 +1240,11 @@ class OutboxItem extends DataClass implements Insertable<OutboxItem> {
           other.status == this.status &&
           other.attempts == this.attempts &&
           other.lastError == this.lastError &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.expiresAt == this.expiresAt &&
+          other.maxAttempts == this.maxAttempts &&
+          other.lastAttemptAt == this.lastAttemptAt &&
+          other.terminalReason == this.terminalReason);
 }
 
 class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
@@ -1098,6 +1267,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
   final Value<int> attempts;
   final Value<String?> lastError;
   final Value<DateTime> createdAt;
+  final Value<DateTime?> expiresAt;
+  final Value<int> maxAttempts;
+  final Value<DateTime?> lastAttemptAt;
+  final Value<String?> terminalReason;
   const OutboxItemsCompanion({
     this.id = const Value.absent(),
     this.kind = const Value.absent(),
@@ -1118,6 +1291,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     this.attempts = const Value.absent(),
     this.lastError = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.expiresAt = const Value.absent(),
+    this.maxAttempts = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
+    this.terminalReason = const Value.absent(),
   });
   OutboxItemsCompanion.insert({
     this.id = const Value.absent(),
@@ -1139,6 +1316,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     this.attempts = const Value.absent(),
     this.lastError = const Value.absent(),
     required DateTime createdAt,
+    this.expiresAt = const Value.absent(),
+    this.maxAttempts = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
+    this.terminalReason = const Value.absent(),
   }) : kind = Value(kind),
        label = Value(label),
        method = Value(method),
@@ -1164,6 +1345,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     Expression<int>? attempts,
     Expression<String>? lastError,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? expiresAt,
+    Expression<int>? maxAttempts,
+    Expression<DateTime>? lastAttemptAt,
+    Expression<String>? terminalReason,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1185,6 +1370,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
       if (attempts != null) 'attempts': attempts,
       if (lastError != null) 'last_error': lastError,
       if (createdAt != null) 'created_at': createdAt,
+      if (expiresAt != null) 'expires_at': expiresAt,
+      if (maxAttempts != null) 'max_attempts': maxAttempts,
+      if (lastAttemptAt != null) 'last_attempt_at': lastAttemptAt,
+      if (terminalReason != null) 'terminal_reason': terminalReason,
     });
   }
 
@@ -1208,6 +1397,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     Value<int>? attempts,
     Value<String?>? lastError,
     Value<DateTime>? createdAt,
+    Value<DateTime?>? expiresAt,
+    Value<int>? maxAttempts,
+    Value<DateTime?>? lastAttemptAt,
+    Value<String?>? terminalReason,
   }) {
     return OutboxItemsCompanion(
       id: id ?? this.id,
@@ -1229,6 +1422,10 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
       attempts: attempts ?? this.attempts,
       lastError: lastError ?? this.lastError,
       createdAt: createdAt ?? this.createdAt,
+      expiresAt: expiresAt ?? this.expiresAt,
+      maxAttempts: maxAttempts ?? this.maxAttempts,
+      lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
+      terminalReason: terminalReason ?? this.terminalReason,
     );
   }
 
@@ -1292,6 +1489,18 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (expiresAt.present) {
+      map['expires_at'] = Variable<DateTime>(expiresAt.value);
+    }
+    if (maxAttempts.present) {
+      map['max_attempts'] = Variable<int>(maxAttempts.value);
+    }
+    if (lastAttemptAt.present) {
+      map['last_attempt_at'] = Variable<DateTime>(lastAttemptAt.value);
+    }
+    if (terminalReason.present) {
+      map['terminal_reason'] = Variable<String>(terminalReason.value);
+    }
     return map;
   }
 
@@ -1316,7 +1525,11 @@ class OutboxItemsCompanion extends UpdateCompanion<OutboxItem> {
           ..write('status: $status, ')
           ..write('attempts: $attempts, ')
           ..write('lastError: $lastError, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('expiresAt: $expiresAt, ')
+          ..write('maxAttempts: $maxAttempts, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
+          ..write('terminalReason: $terminalReason')
           ..write(')'))
         .toString();
   }
@@ -2342,6 +2555,10 @@ typedef $$OutboxItemsTableCreateCompanionBuilder =
       Value<int> attempts,
       Value<String?> lastError,
       required DateTime createdAt,
+      Value<DateTime?> expiresAt,
+      Value<int> maxAttempts,
+      Value<DateTime?> lastAttemptAt,
+      Value<String?> terminalReason,
     });
 typedef $$OutboxItemsTableUpdateCompanionBuilder =
     OutboxItemsCompanion Function({
@@ -2364,6 +2581,10 @@ typedef $$OutboxItemsTableUpdateCompanionBuilder =
       Value<int> attempts,
       Value<String?> lastError,
       Value<DateTime> createdAt,
+      Value<DateTime?> expiresAt,
+      Value<int> maxAttempts,
+      Value<DateTime?> lastAttemptAt,
+      Value<String?> terminalReason,
     });
 
 class $$OutboxItemsTableFilterComposer
@@ -2467,6 +2688,26 @@ class $$OutboxItemsTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxAttempts => $composableBuilder(
+    column: $table.maxAttempts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get terminalReason => $composableBuilder(
+    column: $table.terminalReason,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2574,6 +2815,26 @@ class $$OutboxItemsTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get maxAttempts => $composableBuilder(
+    column: $table.maxAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get terminalReason => $composableBuilder(
+    column: $table.terminalReason,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$OutboxItemsTableAnnotationComposer
@@ -2653,6 +2914,24 @@ class $$OutboxItemsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get expiresAt =>
+      $composableBuilder(column: $table.expiresAt, builder: (column) => column);
+
+  GeneratedColumn<int> get maxAttempts => $composableBuilder(
+    column: $table.maxAttempts,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get terminalReason => $composableBuilder(
+    column: $table.terminalReason,
+    builder: (column) => column,
+  );
 }
 
 class $$OutboxItemsTableTableManager
@@ -2705,6 +2984,10 @@ class $$OutboxItemsTableTableManager
                 Value<int> attempts = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> expiresAt = const Value.absent(),
+                Value<int> maxAttempts = const Value.absent(),
+                Value<DateTime?> lastAttemptAt = const Value.absent(),
+                Value<String?> terminalReason = const Value.absent(),
               }) => OutboxItemsCompanion(
                 id: id,
                 kind: kind,
@@ -2725,6 +3008,10 @@ class $$OutboxItemsTableTableManager
                 attempts: attempts,
                 lastError: lastError,
                 createdAt: createdAt,
+                expiresAt: expiresAt,
+                maxAttempts: maxAttempts,
+                lastAttemptAt: lastAttemptAt,
+                terminalReason: terminalReason,
               ),
           createCompanionCallback:
               ({
@@ -2747,6 +3034,10 @@ class $$OutboxItemsTableTableManager
                 Value<int> attempts = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
                 required DateTime createdAt,
+                Value<DateTime?> expiresAt = const Value.absent(),
+                Value<int> maxAttempts = const Value.absent(),
+                Value<DateTime?> lastAttemptAt = const Value.absent(),
+                Value<String?> terminalReason = const Value.absent(),
               }) => OutboxItemsCompanion.insert(
                 id: id,
                 kind: kind,
@@ -2767,6 +3058,10 @@ class $$OutboxItemsTableTableManager
                 attempts: attempts,
                 lastError: lastError,
                 createdAt: createdAt,
+                expiresAt: expiresAt,
+                maxAttempts: maxAttempts,
+                lastAttemptAt: lastAttemptAt,
+                terminalReason: terminalReason,
               ),
           withReferenceMapper: (p0) => p0
               .map(

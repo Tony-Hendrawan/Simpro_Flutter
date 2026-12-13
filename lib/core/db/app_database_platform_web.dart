@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_database.dart';
+import '../security/local_data_protector.dart';
 
 AppDatabase createPlatformDatabase() => _WebAppDatabase();
 
@@ -57,6 +58,7 @@ class _NoopTransactionExecutor extends TransactionExecutor {
 class _WebAppDatabase extends AppDatabase {
   static const _cachePrefsKey = 'simpro_web_cache_entries';
   static const _outboxPrefsKey = 'simpro_web_outbox_items';
+  static final _dataProtector = LocalDataProtector();
 
   final Map<String, ({String json, DateTime fetchedAt})> _cache = {};
   final List<OutboxItem> _outbox = [];
@@ -198,7 +200,7 @@ class _WebAppDatabase extends AppDatabase {
   @override
   Future<void> writeCache(String key, Object value) async {
     await _ensureLoaded();
-    _cache[key] = (json: jsonEncode(value), fetchedAt: DateTime.now());
+    _cache[key] = (json: await _dataProtector.encryptJson(value), fetchedAt: DateTime.now());
     await _persistCache();
   }
 
@@ -230,6 +232,8 @@ class _WebAppDatabase extends AppDatabase {
     String? serverEntityId,
     int? dependsOn,
     int priority = 100,
+    int maxAttempts = 5,
+    DateTime? expiresAt,
   }) async {
     await _ensureLoaded();
     final id = _nextOutboxId++;
@@ -254,6 +258,10 @@ class _WebAppDatabase extends AppDatabase {
         attempts: 0,
         lastError: null,
         createdAt: DateTime.now(),
+        expiresAt: expiresAt ?? DateTime.now().add(const Duration(days: 7)),
+        maxAttempts: maxAttempts,
+        lastAttemptAt: null,
+        terminalReason: null,
       ),
     );
     await _persistOutbox();
@@ -263,6 +271,21 @@ class _WebAppDatabase extends AppDatabase {
   @override
   Future<List<OutboxItem>> pendingOutbox() async {
     await _ensureLoaded();
+    final now = DateTime.now();
+    var changed = false;
+    for (var i = 0; i < _outbox.length; i++) {
+      final item = _outbox[i];
+      if ((item.status == 'pending' || item.status == 'failed') &&
+          item.expiresAt != null && item.expiresAt!.isBefore(now)) {
+        _outbox[i] = item.copyWith(
+          status: 'expired',
+          terminalReason: const Value('expired'),
+          lastError: const Value('Data kedaluwarsa dan tidak dikirim otomatis.'),
+        );
+        changed = true;
+      }
+    }
+    if (changed) await _persistOutbox();
     return _outbox.where((e) => e.status == 'pending').toList()
       ..sort((a, b) => a.id.compareTo(b.id));
   }

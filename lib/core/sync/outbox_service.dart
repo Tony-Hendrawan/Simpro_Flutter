@@ -14,6 +14,8 @@ import '../network/connectivity_service.dart';
 import '../notifications/local_notification_service.dart';
 import '../platform/platform_io.dart';
 import '../storage/token_store.dart';
+import '../security/local_data_protector.dart';
+import '../observability/error_reporter.dart';
 
 const String _kOutboxOneOffUniqueName = 'simpro_outbox_oneoff';
 const String _kOutboxPeriodicUniqueName = 'simpro_outbox_periodic';
@@ -40,6 +42,7 @@ void simproOutboxDispatcher() {
       db: db,
       apiClient: apiClient,
       connectivity: connectivity,
+      protector: LocalDataProtector(),
       enableWorkmanager: false,
     );
 
@@ -97,6 +100,8 @@ class OutboxService {
   final AppDatabase db;
   final ApiClient apiClient;
   final ConnectivityService connectivity;
+  final LocalDataProtector protector;
+  final ErrorReporter errorReporter;
   final bool enableWorkmanager;
   final VoidCallback? onUnauthorized;
   final void Function(String kind)? onItemSynced;
@@ -111,11 +116,14 @@ class OutboxService {
     required this.db,
     required this.apiClient,
     required this.connectivity,
+    LocalDataProtector? protector,
+    ErrorReporter? errorReporter,
     this.enableWorkmanager = true,
     this.onUnauthorized,
     this.onItemSynced,
     this.canSync,
-  });
+  }) : protector = protector ?? LocalDataProtector(),
+       errorReporter = errorReporter ?? const SyncFailureReporter();
 
   Stream<int> watchCount() => db.watchOutboxCount();
   Stream<({int active, int failed})> watchCounts() => db.watchOutboxCounts();
@@ -197,13 +205,17 @@ class OutboxService {
     }
 
     final persistedFiles = await _persistFilesForOutbox(files);
+    final encryptedPayload = await protector.encryptJson(payload);
+    final encryptedFiles = await protector.encryptJson(
+      persistedFiles.map((f) => f.toJson()).toList(),
+    );
     await db.enqueueOutbox(
       kind: kind,
       label: label,
       method: method,
       path: path,
-      payload: payload,
-      files: persistedFiles.map((f) => f.toJson()).toList(),
+      payload: {'_simpro_encrypted': encryptedPayload},
+      files: [{'_simpro_encrypted': encryptedFiles}],
       entityType: entityType,
       operation: operation,
       localEntityId: localEntityId,
@@ -245,13 +257,17 @@ class OutboxService {
     int priority = 100,
   }) async {
     final persistedFiles = await _persistFilesForOutbox(files);
+    final encryptedPayload = await protector.encryptJson(payload);
+    final encryptedFiles = await protector.encryptJson(
+      persistedFiles.map((f) => f.toJson()).toList(),
+    );
     final id = await db.enqueueOutbox(
       kind: kind,
       label: label,
       method: method,
       path: path,
-      payload: payload,
-      files: persistedFiles.map((f) => f.toJson()).toList(),
+      payload: {'_simpro_encrypted': encryptedPayload},
+      files: [{'_simpro_encrypted': encryptedFiles}],
       entityType: entityType,
       operation: operation,
       localEntityId: localEntityId,
@@ -294,6 +310,11 @@ class OutboxService {
 
     try {
       await db.resetStuckSyncing();
+      final expired = await db.expiredOutbox();
+      for (final item in expired) {
+        await _cleanupOutboxFiles(await _decodeFiles(item.filesJson));
+      }
+      await db.expireOutbox();
       final items = await db.pendingOutbox();
       if (items.isEmpty) {
         return const OutboxFlushResult();
@@ -307,9 +328,9 @@ class OutboxService {
       for (final item in items) {
         await db.markOutboxSyncing(item.id);
         final payload = await _rewriteMappedIds(
-          _decodePayload(item.payloadJson),
+          await _decodePayload(item.payloadJson),
         );
-        final files = _decodeFiles(item.filesJson);
+        final files = await _decodeFiles(item.filesJson);
 
         try {
           final response = await apiClient.request(
@@ -370,7 +391,13 @@ class OutboxService {
             );
           }
           failed++;
-        } catch (e) {
+        } catch (e, stackTrace) {
+          errorReporter.report(
+            e,
+            stackTrace,
+            context: 'outbox.flush',
+            path: item.path,
+          );
           await db.markOutboxPendingRetry(item.id, e.toString());
           hasRetryable = true;
           break;
@@ -398,7 +425,7 @@ class OutboxService {
   }
 
   Future<void> discardItem(OutboxItem item) async {
-    final files = _decodeFiles(item.filesJson);
+    final files = await _decodeFiles(item.filesJson);
     await db.deleteOutbox(item.id);
     await _cleanupOutboxFiles(files);
   }
@@ -477,20 +504,38 @@ class OutboxService {
     await cleanupOutboxFilesPlatform(files.map((f) => f.toJson()).toList());
   }
 
-  Map<String, dynamic> _decodePayload(String jsonStr) {
+  /// Decode an outbox payload for offline UI projections without exposing
+  /// ciphertext handling to individual feature repositories.
+  Future<Map<String, dynamic>> decodePayload(String jsonStr) =>
+      _decodePayload(jsonStr);
+
+  Future<Map<String, dynamic>> _decodePayload(String jsonStr) async {
     try {
       final decoded = jsonDecode(jsonStr);
+      if (decoded is Map && decoded['_simpro_encrypted'] is String) {
+        final value = await protector.decryptJson(decoded['_simpro_encrypted'] as String);
+        return value is Map<String, dynamic> ? value : const {};
+      }
       return decoded is Map<String, dynamic> ? decoded : const {};
     } catch (_) {
       return const {};
     }
   }
 
-  List<ApiFile> _decodeFiles(String jsonStr) {
+  Future<List<ApiFile>> _decodeFiles(String jsonStr) async {
     try {
       final decoded = jsonDecode(jsonStr);
-      if (decoded is! List) return const [];
-      return decoded
+      dynamic files = decoded;
+      final encrypted = decoded is Map
+          ? decoded['_simpro_encrypted']
+          : (decoded is List && decoded.length == 1 && decoded.first is Map
+              ? decoded.first['_simpro_encrypted']
+              : null);
+      if (encrypted is String) {
+        files = await protector.decryptJson(encrypted);
+      }
+      if (files is! List) return const [];
+      return files
           .whereType<Map>()
           .map((m) => ApiFile.fromJson(Map<String, dynamic>.from(m)))
           .toList();
@@ -499,8 +544,19 @@ class OutboxService {
     }
   }
 
+  Future<void> cancelBackgroundSync() async {
+    if (!enableWorkmanager || kIsWeb || !isAndroidPlatform) return;
+    try {
+      await Workmanager().cancelByUniqueName(_kOutboxOneOffUniqueName);
+      await Workmanager().cancelByUniqueName(_kOutboxPeriodicUniqueName);
+    } on MissingPluginException {
+      // Abaikan saat plugin belum tersedia, misalnya pada unit test.
+    } catch (_) {}
+  }
+
   Future<void> dispose() async {
     await _connSub?.cancel();
+    _connSub = null;
     isSyncing.dispose();
   }
 }

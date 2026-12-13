@@ -18,6 +18,7 @@ import '../network/connectivity_service.dart';
 import '../notifications/local_notification_service.dart';
 import '../storage/session_store.dart';
 import '../storage/token_store.dart';
+import '../security/local_data_protector.dart';
 import '../sync/outbox_service.dart';
 
 class AppBranding {
@@ -74,9 +75,11 @@ class AppServices {
       apiClient: apiClient,
       enableDiskCache: enableDiskMediaCache,
     );
+    localDataProtector = LocalDataProtector();
     outbox = OutboxService(
       db: db,
       apiClient: apiClient,
+      protector: localDataProtector,
       connectivity: connectivity,
       enableWorkmanager: enableWorkmanager,
       canSync: () async => (await tokenStore.read())?.trim().isNotEmpty == true,
@@ -109,6 +112,7 @@ class AppServices {
     authRepository = AuthenticationRepositoryImpl(
       remoteDataSource: _authRemoteDataSource,
       sessionStore: sessionStore,
+      onBeforeLogout: _prepareForLogout,
       onUserChanged: (user) {
         currentUserNotifier.value = user;
         if (user != null) {
@@ -140,6 +144,7 @@ class AppServices {
   late final ApiClient apiClient;
   late final AuthMediaService media;
   late final OutboxService outbox;
+  late final LocalDataProtector localDataProtector;
   late final LocalNotificationService localNotifications;
   late final AuthenticationRemoteDataSource _authRemoteDataSource;
   late final AuthenticationRepository authRepository;
@@ -203,8 +208,10 @@ class AppServices {
     ConnectivityService? connectivity,
     http.Client? httpClient,
   }) {
+    LocalDataProtector.enableTestFallback();
     final prev = _instance;
     if (prev != null) {
+      prev.localNotifications.dispose();
       prev.outbox.dispose();
       prev.apiClient.close();
     }
@@ -227,6 +234,7 @@ class AppServices {
   @visibleForTesting
   static Future<void> resetForTesting() async {
     final current = _instance;
+    LocalDataProtector.disableTestFallback();
     _instance = null;
     if (current != null) {
       await current.disposeRuntime();
@@ -265,8 +273,16 @@ class AppServices {
     } catch (_) {}
   }
 
-  Future<void> clearForServerSwitch() async {
+
+  Future<void> _prepareForLogout() async {
+    await outbox.cancelBackgroundSync();
+    localNotifications.dispose();
     await db.clearOutbox();
+    await media.clearCache();
+  }
+
+  Future<void> clearForServerSwitch() async {
+    await _prepareForLogout();
     await sessionStore.clearSession(clearEntityCache: true);
     await media.clearCache();
     currentUserNotifier.value = null;
@@ -282,6 +298,7 @@ class AppServices {
     _handlingUnauthorized = true;
     _lastUnauthorizedAt = now;
     try {
+      await _prepareForLogout();
       await sessionStore.clearSession(clearEntityCache: false);
       currentUserNotifier.value = null;
       final nav = navigatorKey.currentState;
