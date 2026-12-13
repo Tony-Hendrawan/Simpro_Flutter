@@ -29,6 +29,8 @@ environment:
 # versions available, run `flutter pub outdated`.
 dependencies:
   connectivity_plus: ^7.3.2
+  firebase_core: ^4.2.1
+  firebase_messaging: ^16.0.4
   cupertino_icons: ^1.0.8
   drift: ^2.35.4
   equatable: ^3.0.0
