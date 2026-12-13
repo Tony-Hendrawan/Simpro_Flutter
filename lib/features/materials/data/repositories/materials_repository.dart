@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
@@ -103,19 +105,10 @@ class MaterialsRepository implements MaterialsRepositoryContract {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
     final services = AppServices.instance;
-    try {
-      if (await services.connectivity.checkOnline()) {
-        final res = await services.apiClient.post('/materials', body: payload);
-        final model = MaterialModel.fromJson(res.dataMap);
-        await _upsertCatalogCache(model);
-        return model;
-      }
-    } on ApiException catch (e) {
-      if (!e.isRetryable) rethrow;
-    }
     final localId = -DateTime.now().microsecondsSinceEpoch;
     final model = _localMaterial(localId, payload);
-    final outcome = await services.outbox.submitOrQueue(
+    await _upsertCatalogCache(model);
+    await services.outbox.enqueueOnly(
       kind: 'material.catalog.create',
       entityType: 'material',
       operation: 'create',
@@ -125,10 +118,7 @@ class MaterialsRepository implements MaterialsRepositoryContract {
       path: '/materials',
       payload: payload,
     );
-    if (outcome.status == EnqueueStatus.rejectedByServer) {
-      throw ApiException(outcome.message);
-    }
-    await _upsertCatalogCache(model);
+    unawaited(services.outbox.flushPending());
     return model;
   }
 
@@ -142,18 +132,9 @@ class MaterialsRepository implements MaterialsRepositoryContract {
     }
     final services = AppServices.instance;
     final path = '/materials/$id';
-    try {
-      if (await services.connectivity.checkOnline()) {
-        final res = await services.apiClient.put(path, body: payload);
-        final model = MaterialModel.fromJson(res.dataMap);
-        await _upsertCatalogCache(model);
-        return model;
-      }
-    } on ApiException catch (e) {
-      if (!e.isRetryable) rethrow;
-    }
     final model = _localMaterial(id, payload);
-    final outcome = await services.outbox.submitOrQueue(
+    await _upsertCatalogCache(model);
+    await services.outbox.enqueueOnly(
       kind: 'material.catalog.update',
       entityType: 'material',
       operation: 'update',
@@ -163,10 +144,7 @@ class MaterialsRepository implements MaterialsRepositoryContract {
       path: path,
       payload: payload,
     );
-    if (outcome.status == EnqueueStatus.rejectedByServer) {
-      throw ApiException(outcome.message);
-    }
-    await _upsertCatalogCache(model);
+    unawaited(services.outbox.flushPending());
     return model;
   }
 
