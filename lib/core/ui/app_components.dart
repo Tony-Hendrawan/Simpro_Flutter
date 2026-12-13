@@ -15,8 +15,8 @@ class AppColors {
   static const tileNeutral = Color(0xFFEEF4FF);
   static const muted = Color(0xFF64748B);
   static const subtle = Color(0xFF94A3B8);
-  static const primary = Color(0xFF1D4ED8);
-  static const primarySoft = Color(0xFFEFF6FF);
+  static const primary = Color(0xFF0B2F55);
+  static const primarySoft = Color(0xFFEAF2FB);
   static const success = Color(0xFF059669);
   static const successSoft = Color(0xFFECFDF5);
   static const warning = Color(0xFFD97706);
