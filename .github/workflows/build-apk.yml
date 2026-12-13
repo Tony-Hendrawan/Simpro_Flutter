@@ -51,7 +51,17 @@ jobs:
           test -n "$API_BASE_URL" || { echo 'Missing repository variable API_BASE_URL'; exit 1; }
           test -n "$FIREBASE_GOOGLE_SERVICES_JSON_B64" || { echo 'Missing secret FIREBASE_GOOGLE_SERVICES_JSON_B64'; exit 1; }
           printf '{"API_BASE_URL":"%s"}\n' "$API_BASE_URL" > env.prod.json
-          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON_B64" | base64 --decode > android/app/google-services.json
+          firebase_input="$(mktemp)"
+          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON_B64" > "$firebase_input"
+          if base64 --decode "$firebase_input" > android/app/google-services.json 2>/dev/null \
+            && python3 -m json.tool android/app/google-services.json >/dev/null 2>&1; then
+            echo 'Firebase configuration decoded from Base64.'
+          else
+            cp "$firebase_input" android/app/google-services.json
+            python3 -m json.tool android/app/google-services.json >/dev/null
+            echo 'Firebase configuration read as raw JSON.'
+          fi
+          rm -f "$firebase_input"
 
       - name: Install dependencies
         run: flutter pub get
