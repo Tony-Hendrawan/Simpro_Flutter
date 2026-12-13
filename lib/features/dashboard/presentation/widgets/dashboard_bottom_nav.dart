@@ -7,12 +7,14 @@ class DashboardBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
   final int unreadNotifications;
+  final int offlineQueueCount;
 
   const DashboardBottomNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
     this.unreadNotifications = 0,
+    this.offlineQueueCount = 0,
   });
 
   /// Tinggi ruang bawah aman agar konten gulir seluruh tab berhenti bersih
@@ -50,7 +52,7 @@ class DashboardBottomNavBar extends StatelessWidget {
         title: 'Profil',
         icon: Icons.person_outline_rounded,
         activeIcon: Icons.person_rounded,
-        badge: 0,
+        badge: offlineQueueCount,
       ),
     ];
 
