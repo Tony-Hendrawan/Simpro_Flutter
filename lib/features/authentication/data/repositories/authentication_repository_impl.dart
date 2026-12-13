@@ -60,7 +60,10 @@ class AuthenticationRepositoryImpl implements AuthenticationRepository {
   }
 
   @override
-  Future<Either<String, Authentication>> updateUsername(String username) async {
+  Future<Either<String, Authentication>> updateUsername(
+    String username, {
+    String? name,
+  }) async {
     final cached = await sessionStore.readSession();
     if (cached == null || cached.token.isEmpty) {
       return const Left('Sesi tidak ditemukan. Silakan login kembali.');
@@ -68,6 +71,32 @@ class AuthenticationRepositoryImpl implements AuthenticationRepository {
     try {
       final updated = await remoteDataSource.updateUsername(
         username: username,
+        name: name,
+        currentToken: cached.token,
+      );
+      await sessionStore.updateUser(updated);
+      onUserChanged?.call(updated);
+      return Right(updated);
+    } on ApiException catch (e) {
+      return Left(e.message);
+    } catch (e) {
+      return Left('Gagal memperbarui profil: $e');
+    }
+  }
+
+  @override
+  Future<Either<String, Authentication>> updateProfile({
+    required String name,
+    String? email,
+  }) async {
+    final cached = await sessionStore.readSession();
+    if (cached == null || cached.token.isEmpty) {
+      return const Left('Sesi tidak ditemukan. Silakan login kembali.');
+    }
+    try {
+      final updated = await remoteDataSource.updateProfile(
+        name: name,
+        email: email,
         currentToken: cached.token,
       );
       await sessionStore.updateUser(updated);

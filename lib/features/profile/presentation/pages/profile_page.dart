@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../dashboard/presentation/widgets/dashboard_bottom_nav.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
+import '../../../settings/presentation/pages/database_backup_page.dart';
+import '../../../settings/presentation/pages/system_settings_page.dart';
+import '../../../users/domain/entities/user_permission_config.dart';
 import '../widgets/logout_card.dart';
 import '../widgets/profile_info_card.dart';
 import '../widgets/update_password_card.dart';
@@ -16,191 +21,590 @@ class ProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return const Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: AppColors.ink,
-            size: 20,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Profil & Akun',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.border, height: 1),
-        ),
-      ),
-      body: const ProfileBody(),
+      body: ProfileBody(showBackButton: true),
     );
   }
 }
 
 class ProfileBody extends StatefulWidget {
-  const ProfileBody({super.key});
+  final bool showBackButton;
+
+  const ProfileBody({super.key, this.showBackButton = false});
 
   @override
   State<ProfileBody> createState() => _ProfileBodyState();
 }
 
 class _ProfileBodyState extends State<ProfileBody> {
-  @override
-  Widget build(BuildContext context) {
-    final services = AppServices.isInitialized ? AppServices.instance : null;
+  bool _isOffline = false;
 
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFEEF4FD), AppColors.background],
-          stops: [0.0, 0.36],
-        ),
+  Future<void> _refreshProfile() async {
+    if (!AppServices.isInitialized) return;
+    final res = await AppServices.instance.authRepository.refreshProfile();
+    if (!mounted) return;
+    res.fold(
+      (err) {
+        setState(() => _isOffline = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: AppColors.warning),
+        );
+      },
+      (_) {
+        setState(() => _isOffline = false);
+      },
+    );
+  }
+
+  void _openMyPermissionsModal(Authentication? user) {
+    final perms = user?.permissions ?? const <String>[];
+    final isOwner = user?.isOwner ?? false;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      child: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          16,
-          16,
-          16,
-          DashboardBottomNavBar.reservedScrollBottomPadding(context),
-        ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (services != null)
-              ValueListenableBuilder<Authentication?>(
-                valueListenable: services.currentUserNotifier,
-                builder: (context, _, _) => const ProfileInfoCard(),
-              )
-            else
-              const ProfileInfoCard(),
-            const SizedBox(height: 14),
-            _AppToolsCard(
-              onServerUpdated: () {
-                if (mounted) setState(() {});
-              },
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
             ),
-            const SizedBox(height: 14),
-            const UpdatePasswordCard(),
-            const SizedBox(height: 14),
-            const LogoutCard(),
+            const Text(
+              'Hak Akses Saya',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              isOwner
+                  ? 'Akun Owner memiliki akses penuh ke seluruh modul sistem.'
+                  : 'Daftar fitur yang aktif untuk akun Anda (${perms.length} izin):',
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+            const SizedBox(height: 12),
+            if (!isOwner)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.45,
+                ),
+                child: perms.isEmpty
+                    ? const Text(
+                        'Belum ada izin khusus yang ditetapkan.',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: perms.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (_, i) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: Color(0xFF047857),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  UserPermissionConfigData.describe(perms[i]),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
           ],
         ),
       ),
     );
   }
-}
-
-class _AppToolsCard extends StatelessWidget {
-  final VoidCallback onServerUpdated;
-
-  const _AppToolsCard({required this.onServerUpdated});
 
   @override
   Widget build(BuildContext context) {
     final services = AppServices.isInitialized ? AppServices.instance : null;
-    if (services == null) {
-      return const SizedBox.shrink();
+    final currentUser = services?.currentUser;
+    final roleColor = profileRoleVisual(currentUser?.role ?? '').$1;
+    final showCompanySettings = AccessControl.canAccessModule(
+      currentUser,
+      AppPermissions.settingsView,
+      settingsAccess: true,
+    );
+    final showBackup =
+        (currentUser?.isOwner ?? false) ||
+        (currentUser?.can(AppPermissions.settingsBackupDatabase) ?? false);
+
+    return Column(
+      children: [
+        if (widget.showBackButton)
+          ProgressModernHeader(
+            eyebrow: 'AKUN SAYA',
+            title: 'Profil & Akun',
+            backButtonKey: const Key('profile_back_button'),
+            onBack: () => Navigator.of(context).pop(),
+          )
+        else
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.paddingOf(context).top + 14,
+              20,
+              14,
+            ),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'AKUN SAYA',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                    color: Color(0xFF1D4ED8),
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Profil & Akun',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            color: const Color(0xFF1D4ED8),
+            onRefresh: _refreshProfile,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                widget.showBackButton
+                    ? 28
+                    : DashboardBottomNavBar.reservedScrollBottomPadding(context),
+              ),
+              children: [
+                if (_isOffline)
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.wifi_off_rounded,
+                          size: 18,
+                          color: Color(0xFFD97706),
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Mode Offline — data profil dimuat dari sesi lokal. Edit Profil & Ubah Sandi dinonaktifkan sementara.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (services != null)
+                  ValueListenableBuilder<Authentication?>(
+                    valueListenable: services.currentUserNotifier,
+                    builder: (_, _, _) =>
+                        ProfileInfoCard(isOffline: _isOffline),
+                  )
+                else
+                  ProfileInfoCard(isOffline: _isOffline),
+                const SizedBox(height: 12),
+                if (services != null)
+                  StreamBuilder<int>(
+                    stream: services.outbox.watchCount(),
+                    initialData: 0,
+                    builder: (_, snap) => _buildMonitorStrip(
+                      roleText: currentUser?.displayRole ?? '-',
+                      roleColor: roleColor,
+                      pendingCount: snap.data ?? 0,
+                    ),
+                  )
+                else
+                  _buildMonitorStrip(
+                    roleText: currentUser?.displayRole ?? '-',
+                    roleColor: roleColor,
+                    pendingCount: 0,
+                  ),
+                const SizedBox(height: 14),
+                _buildSectionLabel('Keamanan & Akun'),
+                _buildCardGroup([
+                  _ProfileMenuTile(
+                    rowKey: const Key('profile_edit_menu_row'),
+                    icon: Icons.person_outline_rounded,
+                    accentColor: const Color(0xFF1D4ED8),
+                    title: 'Edit Profil',
+                    subtitle: 'Ubah nama lengkap dan alamat email',
+                    enabled: !_isOffline,
+                    onTap: () => showEditProfileSheet(context),
+                  ),
+                  const Divider(height: 1, indent: 64),
+                  _ProfileMenuTile(
+                    rowKey: const Key('profile_toggle_password_form'),
+                    icon: Icons.lock_outline_rounded,
+                    accentColor: const Color(0xFF047857),
+                    title: 'Ubah Kata Sandi',
+                    subtitle: 'Perbarui keamanan sandi akun Anda',
+                    enabled: !_isOffline,
+                    onTap: () => showUpdatePasswordSheet(context),
+                  ),
+                  const Divider(height: 1, indent: 64),
+                  _ProfileMenuTile(
+                    rowKey: const Key('profile_my_permissions_row'),
+                    icon: Icons.verified_user_outlined,
+                    accentColor: const Color(0xFF7C3AED),
+                    title: 'Hak Akses Saya',
+                    subtitle: 'Lihat daftar modul yang aktif untuk role Anda',
+                    onTap: () => _openMyPermissionsModal(currentUser),
+                  ),
+                ]),
+                if (showCompanySettings || showBackup) ...[
+                  const SizedBox(height: 14),
+                  _buildSectionLabel('Pengaturan Sistem'),
+                  _buildCardGroup([
+                    if (showCompanySettings)
+                      _ProfileMenuTile(
+                        rowKey: const Key('profile_open_company_settings'),
+                        icon: Icons.business_outlined,
+                        accentColor: const Color(0xFF0F766E),
+                        title: 'Info Perusahaan & Website',
+                        subtitle: 'Nama aplikasi, logo sidebar, dan profil CV',
+                        onTap: () => Navigator.pushNamed(
+                          context,
+                          SystemSettingsPage.routeName,
+                        ),
+                      ),
+                    if (showCompanySettings && showBackup)
+                      const Divider(height: 1, indent: 64),
+                    if (showBackup)
+                      _ProfileMenuTile(
+                        rowKey: const Key('profile_open_database_backup'),
+                        icon: Icons.backup_outlined,
+                        accentColor: const Color(0xFFD97706),
+                        title: 'Backup Database Google Drive',
+                        subtitle: 'Jadwal otomatis & cadangkan MariaDB',
+                        onTap: () => Navigator.pushNamed(
+                          context,
+                          DatabaseBackupPage.routeName,
+                        ),
+                      ),
+                  ]),
+                ],
+                const SizedBox(height: 14),
+                _buildSectionLabel('Sinkronisasi & Aplikasi'),
+                _buildCardGroup([
+                  if (services != null)
+                    StreamBuilder<int>(
+                      stream: services.outbox.watchCount(),
+                      initialData: 0,
+                      builder: (_, snap) {
+                        final count = snap.data ?? 0;
+                        return _ProfileMenuTile(
+                          rowKey: const Key('profile_outbox_queue_row'),
+                          icon: Icons.cloud_sync_rounded,
+                          accentColor: count > 0
+                              ? const Color(0xFFD97706)
+                              : const Color(0xFF047857),
+                          title: 'Antrean Sinkronisasi Offline',
+                          subtitle: count > 0
+                              ? '$count item menunggu koneksi internet'
+                              : 'Semua Data Tersinkron',
+                          trailingBadgeCount: count,
+                          onTap: () => OutboxQueueSheet.show(context),
+                        );
+                      },
+                    )
+                  else
+                    _ProfileMenuTile(
+                      rowKey: const Key('profile_outbox_queue_row'),
+                      icon: Icons.cloud_sync_rounded,
+                      accentColor: const Color(0xFF047857),
+                      title: 'Antrean Sinkronisasi Offline',
+                      subtitle: 'Semua Data Tersinkron',
+                      onTap: () => OutboxQueueSheet.show(context),
+                    ),
+                ]),
+                const SizedBox(height: 14),
+                const LogoutCard(),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _isOffline
+                          ? Icons.wifi_off_rounded
+                          : Icons.cloud_done_outlined,
+                      size: 14,
+                      color: _isOffline
+                          ? const Color(0xFFD97706)
+                          : const Color(0xFF047857),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        _isOffline
+                            ? 'Mode Offline • SIMPRO Mobile'
+                            : 'Terhubung ke Server • SIMPRO Mobile',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMonitorStrip({
+    required String roleText,
+    required Color roleColor,
+    required int pendingCount,
+  }) {
+    Widget cell(String label, String value, Color color) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Column(
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
-    return DecoratedBox(
+
+    return Container(
+      key: const Key('profile_monitor_strip'),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          cell('Status Akun', 'Aktif', const Color(0xFF047857)),
+          const SizedBox(width: 6),
+          cell('Role', roleText, roleColor),
+          const SizedBox(width: 6),
+          cell(
+            'Antrean Offline',
+            '$pendingCount',
+            pendingCount > 0
+                ? const Color(0xFFD97706)
+                : const Color(0xFF1D4ED8),
           ),
         ],
       ),
-      child: Material(
-        color: Colors.white,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Color(0xFFDCE6F4)),
+    );
+  }
+
+  Widget _buildSectionLabel(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 6),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          color: AppColors.muted,
         ),
-        child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
-            child: Text(
-              'Sinkronisasi Data',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.muted,
+      ),
+    );
+  }
+
+  Widget _buildCardGroup(List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+}
+
+class _ProfileMenuTile extends StatelessWidget {
+  final Key? rowKey;
+  final IconData icon;
+  final Color accentColor;
+  final String title;
+  final String subtitle;
+  final int? trailingBadgeCount;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  const _ProfileMenuTile({
+    this.rowKey,
+    required this.icon,
+    required this.accentColor,
+    required this.title,
+    required this.subtitle,
+    this.trailingBadgeCount,
+    this.enabled = true,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.5,
+      child: InkWell(
+        key: rowKey,
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 20, color: accentColor),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if ((trailingBadgeCount ?? 0) > 0) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$trailingBadgeCount',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.warning,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: Color(0xFF94A3B8),
+              ),
+            ],
           ),
-          if (true) ...[
-            StreamBuilder<int>(
-              stream: services.outbox.watchCount(),
-              initialData: 0,
-              builder: (context, snap) {
-                final count = snap.data ?? 0;
-                final hasPending = count > 0;
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  leading: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: hasPending
-                          ? AppColors.warningSoft
-                          : AppColors.successSoft,
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(
-                      Icons.cloud_sync_rounded,
-                      size: 19,
-                      color: hasPending ? AppColors.warning : AppColors.success,
-                    ),
-                  ),
-                  title: const Text(
-                    'Antrean Sinkronisasi Offline',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    hasPending
-                        ? '$count data menunggu/gagal sinkronisasi'
-                        : 'Semua laporan sudah tersinkronisasi',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: hasPending ? AppColors.warning : AppColors.muted,
-                    ),
-                  ),
-                  trailing: const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: AppColors.subtle,
-                  ),
-                  onTap: () => OutboxQueueSheet.show(context),
-                );
-              },
-            ),
-          ],
-        ],
         ),
       ),
     );

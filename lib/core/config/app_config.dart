@@ -1,24 +1,32 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Konfigurasi aplikasi & **Base URL API** yang dinamis.
 ///
 /// Prioritas URL (tertinggi -> terendah):
-/// 1. Build-time `--dart-define=API_BASE_URL=...` (opsional jika ingin override).
-/// 2. Default production (`https://simpro.arthamasgraha.tech/api/v1`).
+/// 1. Build-time `--dart-define=API_BASE_URL=...` (opsional).
+/// 2. `env.prod.json` (`API_BASE_URL`) yang dibundel langsung sebagai sumber utama.
+/// 3. Override manual dari dialog Pengaturan Server (jika `env.prod.json` tidak berubah).
 class AppConfig {
   AppConfig._();
 
   static const String _prefsKey = 'simpro_api_base_url_override';
+  static const String _lastEnvUrlKey = 'simpro_last_env_prod_url';
 
-  static const String localDefaultUrl = 'https://simpro.arthamasgraha.tech/api/v1';
+  static const String localDefaultUrl = 'http://127.0.0.1:8080/api/v1';
 
   static const String defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: '',
   );
 
-  static String get resolvedDefaultUrl =>
-      defaultBaseUrl.trim().isNotEmpty ? defaultBaseUrl : localDefaultUrl;
+  static String _envFileBaseUrl = '';
+
+  static String get resolvedDefaultUrl => defaultBaseUrl.trim().isNotEmpty
+      ? defaultBaseUrl
+      : (_envFileBaseUrl.trim().isNotEmpty ? _envFileBaseUrl : localDefaultUrl);
 
   static String _baseUrl = _normalizeOrDefault(resolvedDefaultUrl);
   static bool _hasOverride = false;
@@ -29,35 +37,53 @@ class AppConfig {
   /// `true` bila user mengganti URL manual di dalam aplikasi.
   static bool get hasOverride => _hasOverride;
 
-  /// Muat konfigurasi Base URL. Jika `API_BASE_URL` diset saat build (`--dart-define`),
-  /// bersihkan override lokal lama agar aplikasi selalu memakai server target build.
+  /// Muat konfigurasi Base URL dari `env.prod.json` / `--dart-define` / override tersimpan.
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    await _loadEnvProdFile();
+
+    if (_envFileBaseUrl.isNotEmpty) {
+      final lastEnvUrl = prefs.getString(_lastEnvUrlKey) ?? '';
+      if (lastEnvUrl != _envFileBaseUrl) {
+        await prefs.remove(_prefsKey);
+        await prefs.setString(_lastEnvUrlKey, _envFileBaseUrl);
+      }
+    }
+
     if (defaultBaseUrl.trim().isNotEmpty) {
       await prefs.remove(_prefsKey);
       _baseUrl = _normalizeOrDefault(defaultBaseUrl);
       _hasOverride = false;
       return;
     }
+
     final saved = prefs.getString(_prefsKey);
     if (saved != null && saved.trim().isNotEmpty) {
-      final lower = saved.toLowerCase();
-      if (lower.contains('127.0.0.1') ||
-          lower.contains('10.0.2.2') ||
-          lower.contains('localhost')) {
+      try {
+        _baseUrl = normalize(saved);
+        _hasOverride = true;
+        return;
+      } on FormatException {
         await prefs.remove(_prefsKey);
-      } else {
-        try {
-          _baseUrl = normalize(saved);
-          _hasOverride = true;
-          return;
-        } on FormatException {
-          await prefs.remove(_prefsKey);
-        }
       }
     }
     _baseUrl = _normalizeOrDefault(resolvedDefaultUrl);
     _hasOverride = false;
+  }
+
+  static Future<void> _loadEnvProdFile() async {
+    try {
+      final raw = await rootBundle.loadString('env.prod.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final rawUrl = decoded['API_BASE_URL']?.toString().trim() ?? '';
+        if (rawUrl.isNotEmpty) {
+          _envFileBaseUrl = normalize(rawUrl);
+        }
+      }
+    } catch (_) {
+      // Abaikan jika asset belum tersedia (mis. pada environment unit test murni).
+    }
   }
 
   /// Simpan Base URL baru yang dinormalisasi. Mengembalikan `true` bila host/origin berubah.

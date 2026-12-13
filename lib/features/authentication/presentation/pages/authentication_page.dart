@@ -122,7 +122,11 @@ class _AuthenticationViewState extends State<_AuthenticationView>
 
     if (state is AuthFailure) {
       _feedbackVisible = true;
-      final status = await LoginThrottleService.recordFailure();
+      final isCredentialFailure =
+          state.error.kind == AuthErrorKind.invalidCredentials;
+      final status = isCredentialFailure
+          ? await LoginThrottleService.recordFailure()
+          : await LoginThrottleService.getStatus();
       if (!context.mounted) {
         _feedbackVisible = false;
         return;
@@ -130,7 +134,9 @@ class _AuthenticationViewState extends State<_AuthenticationView>
       await AuthFeedbackDialogs.showFailure(
         context,
         error: state.error,
-        remainingAttempts: status.isLocked ? null : status.remainingAttempts,
+        remainingAttempts: isCredentialFailure && !status.isLocked
+            ? status.remainingAttempts
+            : null,
         lockDuration: status.isLocked ? status.remainingLockDuration : null,
       );
       _feedbackVisible = false;
@@ -318,16 +324,37 @@ class _WelcomeIntroStage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'SIMPRO',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 6,
-                          height: 1.1,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          if (!AppServices.isInitialized) {
+                            return const Text(
+                              'SIMPRO',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 38,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 6,
+                                height: 1.1,
+                              ),
+                            );
+                          }
+                          return ValueListenableBuilder<AppBranding>(
+                            valueListenable:
+                                AppServices.instance.brandingNotifier,
+                            builder: (_, branding, _) => Text(
+                              branding.appName.toUpperCase(),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 38,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 6,
+                                height: 1.1,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 10),
                       const Text(
@@ -567,16 +594,36 @@ class _CenteredBrandIdentity extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'SIMPRO',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 32,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 5,
-            height: 1.1,
-          ),
+        Builder(
+          builder: (context) {
+            if (!AppServices.isInitialized) {
+              return const Text(
+                'SIMPRO',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 5,
+                  height: 1.1,
+                ),
+              );
+            }
+            return ValueListenableBuilder<AppBranding>(
+              valueListenable: AppServices.instance.brandingNotifier,
+              builder: (_, branding, _) => Text(
+                branding.appName.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 5,
+                  height: 1.1,
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 6),
         const Text(
@@ -658,7 +705,15 @@ class _UnconfiguredAuthRepository implements AuthenticationRepository {
 
   @override
   Future<Either<String, Authentication>> updateUsername(
-    String username,
-  ) async =>
+    String username, {
+    String? name,
+  }) async =>
+      const Left('Layanan belum siap.');
+
+  @override
+  Future<Either<String, Authentication>> updateProfile({
+    required String name,
+    String? email,
+  }) async =>
       const Left('Layanan belum siap.');
 }

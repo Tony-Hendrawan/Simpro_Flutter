@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -13,9 +15,43 @@ import '../db/app_database.dart';
 import '../media/auth_media_service.dart';
 import '../network/api_client.dart';
 import '../network/connectivity_service.dart';
+import '../notifications/local_notification_service.dart';
 import '../storage/session_store.dart';
 import '../storage/token_store.dart';
 import '../sync/outbox_service.dart';
+
+class AppBranding {
+  final String appName;
+  final String? appLogoUrl;
+  final bool hasCustomLogo;
+  final String companyName;
+
+  const AppBranding({
+    this.appName = 'SIMPRO',
+    this.appLogoUrl,
+    this.hasCustomLogo = false,
+    this.companyName = 'CV Arthamas Graha',
+  });
+
+  factory AppBranding.fromMap(Map<String, dynamic> map) {
+    final name = map['app_name']?.toString().trim() ?? '';
+    final company = map['company_name']?.toString().trim() ?? '';
+    final logoUrl = map['app_logo_url']?.toString().trim() ?? '';
+    return AppBranding(
+      appName: name.isEmpty ? 'SIMPRO' : name,
+      appLogoUrl: logoUrl.isEmpty ? null : logoUrl,
+      hasCustomLogo: map['has_custom_logo'] == true,
+      companyName: company.isEmpty ? 'CV Arthamas Graha' : company,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'app_name': appName,
+    'app_logo_url': appLogoUrl,
+    'has_custom_logo': hasCustomLogo,
+    'company_name': companyName,
+  };
+}
 
 /// Kontainer layanan inti aplikasi (Database Drift, HTTP ApiClient, Outbox Sync, Session).
 class AppServices {
@@ -26,6 +62,7 @@ class AppServices {
     required this.connectivity,
     bool enableWorkmanager = true,
     bool enableDiskMediaCache = true,
+    bool enableSystemNotifications = true,
     http.Client? httpClient,
   }) {
     apiClient = ApiClient(
@@ -48,13 +85,36 @@ class AppServices {
         syncTickNotifier.value = syncTickNotifier.value + 1;
       },
     );
+    localNotifications = LocalNotificationService(
+      db: db,
+      apiClient: apiClient,
+      connectivity: connectivity,
+      enableSystemNotifications: enableSystemNotifications,
+      canCheck: () async => (await tokenStore.read())?.trim().isNotEmpty == true,
+      currentUserKey: () => '${currentUser?.id ?? 'guest'}',
+      onUnreadCountChanged: (count) {
+        unreadNotificationCountNotifier.value = count;
+      },
+      onNotificationTap: (route) {
+        final target = (route ?? '').isEmpty ? '/notifications' : route!;
+        final nav = navigatorKey.currentState;
+        if (nav != null && nav.mounted) {
+          nav.pushNamed(target);
+        }
+      },
+    );
     _authRemoteDataSource = AuthenticationRemoteDataSourceImpl(
       apiClient: apiClient,
     );
     authRepository = AuthenticationRepositoryImpl(
       remoteDataSource: _authRemoteDataSource,
       sessionStore: sessionStore,
-      onUserChanged: (user) => currentUserNotifier.value = user,
+      onUserChanged: (user) {
+        currentUserNotifier.value = user;
+        if (user != null) {
+          unawaited(localNotifications.checkAndNotifyUnread());
+        }
+      },
     );
     loginUseCase = LoginUseCase(authRepository);
   }
@@ -80,6 +140,7 @@ class AppServices {
   late final ApiClient apiClient;
   late final AuthMediaService media;
   late final OutboxService outbox;
+  late final LocalNotificationService localNotifications;
   late final AuthenticationRemoteDataSource _authRemoteDataSource;
   late final AuthenticationRepository authRepository;
   late final LoginUseCase loginUseCase;
@@ -90,6 +151,11 @@ class AppServices {
 
   /// Bertambah setiap kali item Outbox berhasil diunggah ke server agar halaman terbuka ikut menyegarkan data.
   final ValueNotifier<int> syncTickNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> unreadNotificationCountNotifier = ValueNotifier<int>(
+    0,
+  );
+  final ValueNotifier<AppBranding> brandingNotifier =
+      ValueNotifier<AppBranding>(const AppBranding());
 
   bool _handlingUnauthorized = false;
   DateTime? _lastUnauthorizedAt;
@@ -97,6 +163,7 @@ class AppServices {
   Authentication? get currentUser => currentUserNotifier.value;
 
   Future<void> disposeRuntime() async {
+    localNotifications.dispose();
     await outbox.dispose();
     await connectivity.dispose();
     apiClient.close();
@@ -120,7 +187,11 @@ class AppServices {
 
     await services.connectivity.init();
     await services._hydrateSession();
+    await services._hydrateBranding();
     await services.outbox.init();
+    await services.localNotifications.init();
+    unawaited(services.localNotifications.checkAndNotifyUnread());
+    unawaited(services.refreshBranding());
     return services;
   }
 
@@ -146,6 +217,7 @@ class AppServices {
       connectivity: connectivity ?? ConnectivityService(),
       enableWorkmanager: false,
       enableDiskMediaCache: false,
+      enableSystemNotifications: false,
       httpClient: httpClient,
     );
     _instance = services;
@@ -166,6 +238,31 @@ class AppServices {
     final cached = await sessionStore.readSession();
     currentUserNotifier.value = cached;
     return cached;
+  }
+
+  Future<void> _hydrateBranding() async {
+    try {
+      final cached = await db.readCacheMap('app.branding');
+      if (cached != null) {
+        brandingNotifier.value = AppBranding.fromMap(cached);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> refreshBranding() async {
+    try {
+      final res = await apiClient.get('/branding');
+      final branding = AppBranding.fromMap(res.dataMap);
+      brandingNotifier.value = branding;
+      await db.writeCache('app.branding', branding.toMap());
+    } catch (_) {}
+  }
+
+  Future<void> updateBranding(AppBranding branding) async {
+    brandingNotifier.value = branding;
+    try {
+      await db.writeCache('app.branding', branding.toMap());
+    } catch (_) {}
   }
 
   Future<void> clearForServerSwitch() async {

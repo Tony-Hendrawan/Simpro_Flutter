@@ -1,51 +1,19 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../models/user_account_model.dart';
+import '../../domain/entities/user_permission_config.dart';
+import '../../domain/entities/users_fetch_result.dart';
+import '../../domain/repositories/users_repository_contract.dart';
 
-class UsersFetchResult {
-  final List<UserAccountModel> users;
-  final Map<String, String> roleLabels;
-  final List<String> availableRoles;
-
-  const UsersFetchResult({
-    required this.users,
-    this.roleLabels = const {},
-    this.availableRoles = const [],
-  });
-}
-
-class UserPermissionConfigData {
-  final UserAccountModel user;
-  final Map<String, List<String>> groups;
-  final Set<String> effectivePermissions;
-  final List<DashboardWidgetToggle> dashboardWidgets;
-
-  const UserPermissionConfigData({
-    required this.user,
-    required this.groups,
-    required this.effectivePermissions,
-    required this.dashboardWidgets,
-  });
-}
-
-class DashboardWidgetToggle {
-  final String key;
-  final String label;
-  final String description;
-  final bool visible;
-
-  const DashboardWidgetToggle({
-    required this.key,
-    required this.label,
-    required this.description,
-    required this.visible,
-  });
-}
-
-class UsersRepository {
+class UsersRepository implements UsersRepositoryContract {
   static const _cacheKey = 'users.list';
 
-  Future<UsersFetchResult> fetchUsers({String search = '', String role = ''}) async {
+  @override
+  Future<UsersFetchResult> fetchUsers({
+    String search = '',
+    String role = '',
+  }) async {
     if (!AppServices.isInitialized) return const UsersFetchResult(users: []);
     final services = AppServices.instance;
     final trimmedSearch = search.trim();
@@ -94,8 +62,8 @@ class UsersRepository {
         .where((u) {
           if (roleFilter.isNotEmpty && u.role != roleFilter) return false;
           if (needle.isNotEmpty) {
-            final hay =
-                '${u.name} ${u.username} ${u.role} ${u.roleLabel}'.toLowerCase();
+            final hay = '${u.name} ${u.username} ${u.role} ${u.roleLabel}'
+                .toLowerCase();
             if (!hay.contains(needle)) return false;
           }
           return true;
@@ -115,27 +83,55 @@ class UsersRepository {
     );
   }
 
+  @override
   Future<String> createUser(Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.post('/users', body: payload);
-    return res.message;
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'user.create',
+      entityType: 'user',
+      operation: 'create',
+      label: 'Tambah pengguna',
+      method: 'POST',
+      path: '/users',
+      payload: payload,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
+  @override
   Future<String> updateUser(int id, Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.put('/users/$id', body: payload);
-    return res.message;
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'user.update',
+      entityType: 'user',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui pengguna',
+      method: 'PUT',
+      path: '/users/$id',
+      payload: payload,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
+  @override
   Future<UserPermissionConfigData> fetchUserPermissions(int id) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.get('/users/$id/permissions');
+    final res = await AppServices.instance.apiClient.get(
+      '/users/$id/permissions',
+    );
     final data = res.dataMap;
     final user = UserAccountModel.fromJson(
       data['user'] is Map
@@ -180,6 +176,7 @@ class UsersRepository {
     );
   }
 
+  @override
   Future<String> saveUserPermissions({
     required int id,
     required List<String> permissions,
@@ -188,22 +185,34 @@ class UsersRepository {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/users/$id/permissions',
-      body: {
-        'permissions': permissions,
-        'dashboard_widgets': visibleDashboardWidgets,
-      },
+    final payload = {
+      'permissions': permissions,
+      'dashboard_widgets': visibleDashboardWidgets,
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'user.permissions.update',
+      entityType: 'user_permission',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui izin pengguna',
+      method: 'PUT',
+      path: '/users/$id/permissions',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
+  @override
   Future<Map<String, dynamic>> fetchRoles() async {
     if (!AppServices.isInitialized) return const {};
     final res = await AppServices.instance.apiClient.get('/roles');
     return res.dataMap;
   }
 
+  @override
   Future<String> saveRole({
     int? id,
     required String name,
@@ -212,15 +221,20 @@ class UsersRepository {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan belum siap. Silakan coba lagi.');
     }
-    final res = id == null
-        ? await AppServices.instance.apiClient.post(
-            '/roles',
-            body: {'name': name, 'permissions': permissions},
-          )
-        : await AppServices.instance.apiClient.put(
-            '/roles/$id',
-            body: {'name': name, 'permissions': permissions},
-          );
-    return res.message;
+    final payload = {'name': name, 'permissions': permissions};
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: id == null ? 'role.create' : 'role.update',
+      entityType: 'role',
+      operation: id == null ? 'create' : 'update',
+      serverEntityId: id?.toString(),
+      label: id == null ? 'Tambah peran' : 'Perbarui peran',
+      method: id == null ? 'POST' : 'PUT',
+      path: id == null ? '/roles' : '/roles/$id',
+      payload: payload,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }

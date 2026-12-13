@@ -1,28 +1,19 @@
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/outbox_service.dart';
 import '../../../material_requests/data/models/material_request_model.dart';
+import '../../domain/entities/material_attachment.dart';
+import '../../domain/entities/materials_catalog_result.dart';
+import '../../domain/repositories/materials_repository_contract.dart';
 import '../models/material_model.dart';
 
-class MaterialsCatalogResult {
-  final List<MaterialModel> materials;
-  final List<String> knownUnits;
-  final Map<String, dynamic> stats;
-  final bool fromCache;
-
-  const MaterialsCatalogResult({
-    required this.materials,
-    this.knownUnits = const [],
-    this.stats = const {},
-    this.fromCache = false,
-  });
-}
-
-class MaterialsRepository {
+class MaterialsRepository implements MaterialsRepositoryContract {
   static const _cacheCatalog = 'materials.catalog';
   static const _cacheProjectItems = 'materials.project_items';
   static const _cacheTransactions = 'materials.transactions';
 
+  @override
   Future<MaterialsCatalogResult> fetchCatalog({
     String search = '',
     String stockStatus = '',
@@ -106,17 +97,42 @@ class MaterialsRepository {
     }
   }
 
+  @override
   Future<MaterialModel> createCatalog(Map<String, dynamic> payload) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/materials',
-      body: payload,
+    final services = AppServices.instance;
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.post('/materials', body: payload);
+        final model = MaterialModel.fromJson(res.dataMap);
+        await _upsertCatalogCache(model);
+        return model;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+    final localId = -DateTime.now().microsecondsSinceEpoch;
+    final model = _localMaterial(localId, payload);
+    final outcome = await services.outbox.submitOrQueue(
+      kind: 'material.catalog.create',
+      entityType: 'material',
+      operation: 'create',
+      localEntityId: '$localId',
+      label: 'Tambah material',
+      method: 'POST',
+      path: '/materials',
+      payload: payload,
     );
-    return MaterialModel.fromJson(res.dataMap);
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    await _upsertCatalogCache(model);
+    return model;
   }
 
+  @override
   Future<MaterialModel> updateCatalog(
     int id,
     Map<String, dynamic> payload,
@@ -124,13 +140,80 @@ class MaterialsRepository {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.put(
-      '/materials/$id',
-      body: payload,
+    final services = AppServices.instance;
+    final path = '/materials/$id';
+    try {
+      if (await services.connectivity.checkOnline()) {
+        final res = await services.apiClient.put(path, body: payload);
+        final model = MaterialModel.fromJson(res.dataMap);
+        await _upsertCatalogCache(model);
+        return model;
+      }
+    } on ApiException catch (e) {
+      if (!e.isRetryable) rethrow;
+    }
+    final model = _localMaterial(id, payload);
+    final outcome = await services.outbox.submitOrQueue(
+      kind: 'material.catalog.update',
+      entityType: 'material',
+      operation: 'update',
+      serverEntityId: '$id',
+      label: 'Perbarui material',
+      method: 'PUT',
+      path: path,
+      payload: payload,
     );
-    return MaterialModel.fromJson(res.dataMap);
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    await _upsertCatalogCache(model);
+    return model;
   }
 
+  MaterialModel _localMaterial(int id, Map<String, dynamic> payload) {
+    return MaterialModel(
+      id: id,
+      name: payload['name']?.toString() ?? '-',
+      catalogScope: payload['catalog_scope']?.toString() ?? 'warehouse',
+      stock: (payload['stock'] as num?)?.toDouble() ?? 0,
+      minimumStock: (payload['minimum_stock'] as num?)?.toDouble() ?? 0,
+      pricePerUnit: (payload['price_per_unit'] as num?)?.toDouble() ?? 0,
+      unit: payload['unit']?.toString() ?? 'Pcs',
+      specification: payload['specification']?.toString(),
+      supplier: payload['supplier']?.toString(),
+      rentalPricePerUnit: (payload['rental_price_per_unit'] as num?)
+          ?.toDouble(),
+    );
+  }
+
+  Future<void> _upsertCatalogCache(MaterialModel model) async {
+    final services = AppServices.instance;
+    final cached = await services.db.readCacheMap(_cacheCatalog);
+    final items = (cached?['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((e) => (e['id'] as num?)?.toInt() != model.id)
+        .toList();
+    items.add({
+      'id': model.id,
+      'name': model.name,
+      'catalog_scope': model.catalogScope,
+      'stock': model.stock,
+      'minimum_stock': model.minimumStock,
+      'price_per_unit': model.pricePerUnit,
+      'unit': model.unit,
+      'specification': model.specification,
+      'supplier': model.supplier,
+      'rental_price_per_unit': model.rentalPricePerUnit,
+    });
+    await services.db.writeCache(_cacheCatalog, {
+      'items': items,
+      'units': cached?['units'] ?? const [],
+      'stats': cached?['stats'] ?? const {},
+    });
+  }
+
+  @override
   Future<List<MaterialRequestModel>> fetchProjectItems({
     String search = '',
   }) async {
@@ -162,9 +245,8 @@ class MaterialsRepository {
           var items = raw
               .whereType<Map>()
               .map(
-                (e) => MaterialRequestModel.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (e) =>
+                    MaterialRequestModel.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList();
           if (search.trim().isNotEmpty) {
@@ -184,6 +266,7 @@ class MaterialsRepository {
     }
   }
 
+  @override
   Future<String> returnProjectLeftover({
     required int materialRequestId,
     required int quantity,
@@ -192,16 +275,27 @@ class MaterialsRepository {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
     }
-    final res = await AppServices.instance.apiClient.post(
-      '/materials/project-items/$materialRequestId/return-to-warehouse',
-      body: {
-        'quantity': quantity,
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
-      },
+    final payload = <String, dynamic>{
+      'quantity': quantity,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+    };
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'material.leftover.return',
+      entityType: 'material_request',
+      operation: 'update',
+      serverEntityId: '$materialRequestId',
+      label: 'Kembalikan sisa material',
+      method: 'POST',
+      path: '/materials/project-items/$materialRequestId/return-to-warehouse',
+      payload: payload,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 
+  @override
   Future<List<MaterialTransactionModel>> fetchTransactions({
     String type = '',
   }) async {
@@ -212,10 +306,7 @@ class MaterialsRepository {
     try {
       final res = await services.apiClient.get(
         '/materials/transactions',
-        query: {
-          if (type.isNotEmpty) 'type': type,
-          'per_page': 40,
-        },
+        query: {if (type.isNotEmpty) 'type': type, 'per_page': 40},
       );
       if (type.isEmpty) {
         await services.db.writeCache(_cacheTransactions, res.dataList);
@@ -223,9 +314,8 @@ class MaterialsRepository {
       return res.dataList
           .whereType<Map>()
           .map(
-            (e) => MaterialTransactionModel.fromJson(
-              Map<String, dynamic>.from(e),
-            ),
+            (e) =>
+                MaterialTransactionModel.fromJson(Map<String, dynamic>.from(e)),
           )
           .toList();
     } on ApiException catch (e) {
@@ -250,6 +340,7 @@ class MaterialsRepository {
     }
   }
 
+  @override
   Future<String> recordTransaction({
     required int materialId,
     required String type,
@@ -258,7 +349,7 @@ class MaterialsRepository {
     String? supplier,
     int? projectId,
     String? deliveryOrderPath,
-    ApiFile? deliveryOrderFile,
+    MaterialAttachment? deliveryOrderFile,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -273,17 +364,31 @@ class MaterialsRepository {
       if (projectId != null) 'project_id': '$projectId',
     };
     final files = deliveryOrderFile != null
-        ? [deliveryOrderFile]
+        ? [
+            ApiFile(
+              field: 'delivery_order_path',
+              path: deliveryOrderFile.path,
+              filename: deliveryOrderFile.filename,
+              bytes: deliveryOrderFile.bytes,
+            ),
+          ]
         : ((deliveryOrderPath != null && deliveryOrderPath.isNotEmpty)
-            ? [ApiFile(field: 'delivery_order_path', path: deliveryOrderPath)]
-            : const <ApiFile>[]);
+              ? [ApiFile(field: 'delivery_order_path', path: deliveryOrderPath)]
+              : const <ApiFile>[]);
 
-    final res = await AppServices.instance.apiClient.request(
-      'POST',
-      '/materials/transactions',
-      body: fields,
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'material.transaction.create',
+      entityType: 'material_transaction',
+      operation: 'create',
+      label: 'Catat transaksi material',
+      method: 'POST',
+      path: '/materials/transactions',
+      payload: fields,
       files: files,
     );
-    return res.message;
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    return outcome.message;
   }
 }

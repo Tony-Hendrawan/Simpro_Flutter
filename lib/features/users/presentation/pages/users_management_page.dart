@@ -4,8 +4,17 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
-import '../../data/models/user_account_model.dart';
+import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/users_repository.dart';
+import '../../domain/entities/user_account_entity.dart';
+import '../../domain/entities/user_permission_config.dart';
+import '../../domain/use_cases/get_roles_use_case.dart';
+import '../../domain/use_cases/get_user_permissions_use_case.dart';
+import '../../domain/use_cases/get_users_use_case.dart';
+import '../../domain/use_cases/save_role_use_case.dart';
+import '../../domain/use_cases/save_user_permissions_use_case.dart';
+import '../../domain/use_cases/save_user_use_case.dart';
+import '../blocs/users_bloc.dart';
 
 class UsersManagementPage extends StatefulWidget {
   const UsersManagementPage({super.key});
@@ -21,8 +30,9 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   TabController? _tabCtrl;
   final _repo = UsersRepository();
   final _searchCtrl = TextEditingController();
+  late final UsersBloc _bloc;
 
-  List<UserAccountModel> _users = const [];
+  List<UserAccountEntity> _users = const [];
   Map<String, String> _roleLabels = const {};
   List<String> _availableRoles = const [];
   List<Map<String, dynamic>> _rolesList = const [];
@@ -39,6 +49,10 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     if (_isOwner) {
       _tabCtrl = TabController(length: 2, vsync: this);
     }
+    _bloc = UsersBloc(
+      getUsersUseCase: GetUsersUseCase(_repo),
+      getRolesUseCase: GetRolesUseCase(_repo),
+    );
     _load();
   }
 
@@ -46,67 +60,39 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   void dispose() {
     _tabCtrl?.dispose();
     _searchCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _rolesError = null;
-    });
-    UsersFetchResult? usersRes;
-    String? usersError;
-    List<Map<String, dynamic>>? roles;
-    List<String>? allPerms;
-    String? rolesError;
-
-    try {
-      usersRes = await _repo.fetchUsers(search: _searchCtrl.text);
-    } catch (e) {
-      usersError = e.toString();
-    }
-
-    if (_isOwner) {
-      try {
-        final rolesData = await _repo.fetchRoles();
-        roles = (rolesData['roles'] as List? ?? const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        allPerms = (rolesData['all_permissions'] as List? ?? const [])
-            .map((e) => '$e')
-            .toList();
-      } catch (e) {
-        rolesError = e.toString();
-      }
-    }
-
+    setState(() => _loading = true);
+    final result = await _bloc.load(
+      isOwner: _isOwner,
+      search: _searchCtrl.text,
+    );
     if (!mounted) return;
     setState(() {
-      if (usersRes != null) {
-        _users = usersRes.users;
-        _roleLabels = usersRes.roleLabels;
-        _availableRoles = usersRes.availableRoles;
-      }
-      _error = usersError;
-      if (roles != null) _rolesList = roles;
-      if (allPerms != null) _allPermissions = allPerms;
-      _rolesError = rolesError;
-      _loading = false;
+      _users = result.usersResult.users;
+      _roleLabels = result.usersResult.roleLabels;
+      _availableRoles = result.usersResult.availableRoles;
+      _rolesList = result.roles;
+      _allPermissions = result.allPermissions;
+      _error = result.error;
+      _rolesError = result.rolesError;
+      _loading = result.loading;
     });
   }
 
-  Future<void> _openUserForm([UserAccountModel? existing]) async {
+  Future<void> _openUserForm([UserAccountEntity? existing]) async {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _UserFormSheet(
-        repo: _repo,
+        saveUserUseCase: SaveUserUseCase(_repo),
         existing: existing,
         availableRoles: _availableRoles,
         roleLabels: _roleLabels,
@@ -116,14 +102,17 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     if (ok == true && mounted) unawaited(_load());
   }
 
-  Future<void> _openPermissionsModal(UserAccountModel user) async {
+  Future<void> _openPermissionsModal(UserAccountEntity user) async {
     UserPermissionConfigData cfg;
     try {
-      cfg = await _repo.fetchUserPermissions(user.id);
+      cfg = await GetUserPermissionsUseCase(_repo)(user.id);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
       return;
     }
@@ -132,22 +121,19 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final savedMsg = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _UserPermissionsSheet(
-        repo: _repo,
+        savePermissionsUseCase: SaveUserPermissionsUseCase(_repo),
         userId: user.id,
         config: cfg,
       ),
     );
     if (savedMsg != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(savedMsg),
-          backgroundColor: AppColors.success,
-        ),
+        SnackBar(content: Text(savedMsg), backgroundColor: AppColors.success),
       );
       unawaited(_load());
     }
@@ -157,12 +143,12 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _RoleFormSheet(
-        repo: _repo,
+        saveRoleUseCase: SaveRoleUseCase(_repo),
         role: role,
         allPermissions: _allPermissions,
         decorationBuilder: _deco,
@@ -178,67 +164,144 @@ class _UsersManagementPageState extends State<UsersManagementPage>
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Kelola Pengguna & Akses',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
-          ),
-        ),
-        actions: [
-          if (canCreate)
-            IconButton(
-              icon: const Icon(Icons.person_add_alt_1_outlined,
-                  color: AppColors.primary),
-              tooltip: 'Tambah Pengguna',
-              onPressed: () => _openUserForm(),
-            ),
-          if (_isOwner)
-            IconButton(
-              icon: const Icon(Icons.add_moderator_outlined,
-                  color: AppColors.primary),
-              tooltip: 'Tambah Role',
-              onPressed: () => _openRoleForm(),
-            ),
-        ],
-        bottom: _isOwner && _tabCtrl != null
-            ? TabBar(
-                controller: _tabCtrl,
-                labelColor: AppColors.primary,
-                unselectedLabelColor: AppColors.muted,
-                indicatorColor: AppColors.primary,
-                tabs: const [
-                  Tab(text: 'Pengguna'),
-                  Tab(text: 'Role Dinamis'),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            ProgressModernHeader(
+              eyebrow: '',
+              title: 'Kelola Pengguna & Akses',
+              backButtonKey: const Key('users_back_button'),
+              onBack: () => Navigator.maybePop(context),
+              solidCard: true,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (canCreate)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.person_add_alt_1_outlined,
+                        color: Color(0xFF1D4ED8),
+                      ),
+                      tooltip: 'Tambah Pengguna',
+                      onPressed: () => _openUserForm(),
+                    ),
+                  if (_isOwner)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.add_moderator_outlined,
+                        color: Color(0xFF1D4ED8),
+                      ),
+                      tooltip: 'Tambah Role',
+                      onPressed: () => _openRoleForm(),
+                    ),
                 ],
-              )
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Container(color: AppColors.border, height: 1),
               ),
-      ),
-      body: Column(
-        children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: _isOwner && _tabCtrl != null
-                ? TabBarView(
-                    controller: _tabCtrl,
-                    children: [
-                      _buildUsersList(canEdit),
-                      _buildRolesList(),
-                    ],
-                  )
-                : _buildUsersList(canEdit),
-          ),
-        ],
+            ),
+            const OfflineSyncBanner(),
+            if (_isOwner && _tabCtrl != null)
+              ColoredBox(
+                color: Colors.white,
+                child: TabBar(
+                  controller: _tabCtrl,
+                  labelColor: const Color(0xFF1D4ED8),
+                  unselectedLabelColor: AppColors.muted,
+                  indicatorColor: const Color(0xFF1D4ED8),
+                  tabs: const [
+                    Tab(text: 'Pengguna'),
+                    Tab(text: 'Role Dinamis'),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: _isOwner && _tabCtrl != null
+                  ? TabBarView(
+                      controller: _tabCtrl,
+                      children: [_buildUsersList(canEdit), _buildRolesList()],
+                    )
+                  : _buildUsersList(canEdit),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  (Color color, IconData icon, String label) _roleVisual(
+    String role,
+    String? customLabel,
+  ) {
+    final normalized = role.trim().toLowerCase();
+    final base = switch (normalized) {
+      'owner' => (
+        const Color(0xFF1D4ED8),
+        Icons.verified_user_rounded,
+        'Owner / Direktur',
+      ),
+      'admin' => (
+        const Color(0xFF4338CA),
+        Icons.admin_panel_settings_rounded,
+        'Administrator Sistem',
+      ),
+      'administrasi' => (
+        const Color(0xFF0369A1),
+        Icons.folder_shared_rounded,
+        'Administrasi Proyek',
+      ),
+      'konsultan' => (
+        const Color(0xFF7C3AED),
+        Icons.engineering_rounded,
+        'Konsultan Teknik',
+      ),
+      'survei' => (
+        const Color(0xFF0F766E),
+        Icons.fact_check_rounded,
+        'Tim Survei Lapangan',
+      ),
+      'pengawas' => (
+        const Color(0xFF0E7490),
+        Icons.construction_rounded,
+        'Pengawas Lapangan',
+      ),
+      'logistik' => (
+        const Color(0xFFD97706),
+        Icons.inventory_2_rounded,
+        'Logistik & Gudang',
+      ),
+      'keuangan' => (
+        const Color(0xFF047857),
+        Icons.account_balance_wallet_rounded,
+        'Keuangan & Kas',
+      ),
+      'marketing' => (
+        const Color(0xFF475569),
+        Icons.campaign_rounded,
+        'Pemasaran / Klien',
+      ),
+      _ => (
+        const Color(0xFF1D4ED8),
+        Icons.person_outline_rounded,
+        normalized.isEmpty ? 'Pengguna' : normalized,
+      ),
+    };
+    final displayLabel =
+        (customLabel != null && customLabel.trim().isNotEmpty)
+            ? customLabel.trim()
+            : base.$3;
+    return (base.$1, base.$2, displayLabel);
+  }
+
+  String _initials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
 
   Widget _buildUsersList(bool canEdit) {
@@ -282,100 +345,230 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               ),
             )
           else
-            ..._users.map(
-              (u) => Container(
-                margin: const EdgeInsets.only(bottom: 10),
+            ..._users.map((u) {
+              final roleInfo = _roleVisual(u.role, u.roleLabel);
+              final roleColor = roleInfo.$1;
+              final roleIcon = roleInfo.$2;
+              final roleLabel = roleInfo.$3;
+
+              return Container(
+                key: Key('user_card_${u.id}'),
+                margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.border),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x080F172A),
+                      blurRadius: 8,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: roleColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: roleColor.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          alignment: Alignment.center,
                           child: Text(
-                            u.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.ink,
+                            _initials(u.name),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: roleColor,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              u.roleLabel.isNotEmpty ? u.roleLabel : u.role,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primary,
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                u.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '@${u.username} · Bergabung ${u.joinDate}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '@${u.username} · Bergabung ${u.joinDate}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.muted,
-                      ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: roleColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: roleColor.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(roleIcon, size: 13.5, color: roleColor),
+                              const SizedBox(width: 5),
+                              Text(
+                                roleLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: roleColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFFA7F3D0),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 7,
+                                color: Color(0xFF047857),
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Aktif',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF047857),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                     if (canEdit || (u.canManagePermissions && !u.isOwner)) ...[
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Wrap(
-                          spacing: 4,
-                          alignment: WrapAlignment.end,
-                          children: [
-                            if (u.canManagePermissions && !u.isOwner)
-                              TextButton.icon(
+                      const Divider(height: 18, color: Color(0xFFE2E8F0)),
+                      Row(
+                        children: [
+                          if (u.canManagePermissions && !u.isOwner)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: Key('user_perms_btn_${u.id}'),
                                 onPressed: () => _openPermissionsModal(u),
-                                icon: const Icon(Icons.tune_rounded, size: 15),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF1D4ED8),
+                                  side: const BorderSide(
+                                    color: Color(0xFFBFDBFE),
+                                  ),
+                                  backgroundColor: const Color(0xFFEFF6FF),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.shield_outlined,
+                                  size: 15,
+                                ),
                                 label: const Text(
                                   'Izin & Dashboard',
-                                  style: TextStyle(fontSize: 12),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            if (canEdit)
-                              TextButton(
+                            ),
+                          if (canEdit &&
+                              u.canManagePermissions &&
+                              !u.isOwner)
+                            const SizedBox(width: 8),
+                          if (canEdit)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                key: Key('user_edit_btn_${u.id}'),
                                 onPressed: () => _openUserForm(u),
-                                child: const Text(
-                                  'Edit',
-                                  style: TextStyle(fontSize: 12),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF047857),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Edit Akun',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ],
                   ],
                 ),
-              ),
-            ),
+              );
+            }),
         ],
       ),
     );
@@ -415,30 +608,48 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               ),
             )
           else
-            ..._rolesList.map(
-              (r) => Container(
+            ..._rolesList.map((r) {
+              final roleName = '${r['name'] ?? ''}';
+              final roleInfo = _roleVisual(roleName, r['label']?.toString());
+              final roleColor = roleInfo.$1;
+              final roleIcon = roleInfo.$2;
+              final roleLabel = roleInfo.$3;
+
+              return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
                   children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: roleColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(roleIcon, size: 19, color: roleColor),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${r['label'] ?? r['name']}',
+                            roleLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             '${(r['permissions'] as List? ?? const []).length} izin aktif · ${r['users_count'] ?? 0} akun',
                             style: const TextStyle(
@@ -449,15 +660,33 @@ class _UsersManagementPageState extends State<UsersManagementPage>
                         ],
                       ),
                     ),
-                    if (r['name'] != 'owner')
-                      TextButton(
+                    if (roleName != 'owner')
+                      OutlinedButton.icon(
                         onPressed: () => _openRoleForm(r),
-                        child: const Text('Atur'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF1D4ED8),
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
+                        icon: const Icon(Icons.tune_rounded, size: 14),
+                        label: const Text(
+                          'Atur Role',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                   ],
                 ),
-              ),
-            ),
+              );
+            }),
         ],
       ),
     );
@@ -483,14 +712,14 @@ class _UsersManagementPageState extends State<UsersManagementPage>
 }
 
 class _UserFormSheet extends StatefulWidget {
-  final UsersRepository repo;
-  final UserAccountModel? existing;
+  final SaveUserUseCase saveUserUseCase;
+  final UserAccountEntity? existing;
   final List<String> availableRoles;
   final Map<String, String> roleLabels;
   final InputDecoration Function(String label) decorationBuilder;
 
   const _UserFormSheet({
-    required this.repo,
+    required this.saveUserUseCase,
     required this.existing,
     required this.availableRoles,
     required this.roleLabels,
@@ -511,7 +740,16 @@ class _UserFormSheetState extends State<_UserFormSheet> {
 
   List<String> get _roles => widget.availableRoles.isNotEmpty
       ? widget.availableRoles
-      : const ['admin', 'pengawas', 'logistik', 'keuangan'];
+      : const [
+          'admin',
+          'administrasi',
+          'konsultan',
+          'survei',
+          'pengawas',
+          'logistik',
+          'keuangan',
+          'marketing',
+        ];
 
   @override
   void initState() {
@@ -523,7 +761,7 @@ class _UserFormSheetState extends State<_UserFormSheet> {
     _passCtrl = TextEditingController();
     _selectedRole =
         safeDropdownValue<String>(widget.existing?.role, _roles) ??
-            _roles.first;
+        _roles.first;
   }
 
   @override
@@ -535,7 +773,15 @@ class _UserFormSheetState extends State<_UserFormSheet> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
@@ -545,9 +791,9 @@ class _UserFormSheetState extends State<_UserFormSheet> {
     };
     try {
       if (widget.existing == null) {
-        await widget.repo.createUser(payload);
+        await widget.saveUserUseCase.create(payload);
       } else {
-        await widget.repo.updateUser(widget.existing!.id, payload);
+        await widget.saveUserUseCase.update(widget.existing!.id, payload);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -555,7 +801,10 @@ class _UserFormSheetState extends State<_UserFormSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -665,12 +914,12 @@ class _UserFormSheetState extends State<_UserFormSheet> {
 }
 
 class _UserPermissionsSheet extends StatefulWidget {
-  final UsersRepository repo;
+  final SaveUserPermissionsUseCase savePermissionsUseCase;
   final int userId;
   final UserPermissionConfigData config;
 
   const _UserPermissionsSheet({
-    required this.repo,
+    required this.savePermissionsUseCase,
     required this.userId,
     required this.config,
   });
@@ -700,7 +949,7 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
         .map((e) => e.key)
         .toList();
     try {
-      final msg = await widget.repo.saveUserPermissions(
+      final msg = await widget.savePermissionsUseCase(
         id: widget.userId,
         permissions: _selectedPerms.toList(),
         visibleDashboardWidgets: visibleWidgets,
@@ -711,7 +960,10 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -790,13 +1042,20 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                     (w) => SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(w.label, style: const TextStyle(fontSize: 12.5)),
+                      title: Text(
+                        w.label,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
                       subtitle: Text(
                         w.description,
-                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
                       ),
                       value: _widgetVisible[w.key] ?? true,
-                      onChanged: (v) => setState(() => _widgetVisible[w.key] = v),
+                      onChanged: (v) =>
+                          setState(() => _widgetVisible[w.key] = v),
                     ),
                   ),
                   const Divider(height: 24),
@@ -814,10 +1073,11 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                   (entry) => ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     title: Text(
-                      entry.key.toUpperCase(),
+                      UserPermissionConfigData.moduleLabel(entry.key),
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
+                        color: AppColors.ink,
                       ),
                     ),
                     children: entry.value
@@ -825,7 +1085,13 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
                           (perm) => CheckboxListTile(
                             dense: true,
                             controlAffinity: ListTileControlAffinity.leading,
-                            title: Text(perm, style: const TextStyle(fontSize: 12)),
+                            title: Text(
+                              UserPermissionConfigData.describe(perm),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.ink,
+                              ),
+                            ),
                             value: _selectedPerms.contains(perm),
                             onChanged: (checked) {
                               setState(() {
@@ -851,13 +1117,13 @@ class _UserPermissionsSheetState extends State<_UserPermissionsSheet> {
 }
 
 class _RoleFormSheet extends StatefulWidget {
-  final UsersRepository repo;
+  final SaveRoleUseCase saveRoleUseCase;
   final Map<String, dynamic>? role;
   final List<String> allPermissions;
   final InputDecoration Function(String label) decorationBuilder;
 
   const _RoleFormSheet({
-    required this.repo,
+    required this.saveRoleUseCase,
     required this.role,
     required this.allPermissions,
     required this.decorationBuilder,
@@ -894,10 +1160,18 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Periksa kembali data yang wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
-      await widget.repo.saveRole(
+      await widget.saveRoleUseCase(
         id: (widget.role?['id'] as num?)?.toInt(),
         name: _nameCtrl.text.trim().toLowerCase(),
         permissions: _perms.toList(),
@@ -908,7 +1182,10 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
   }
@@ -963,7 +1240,9 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
                     enabled: !_isProtectedSystemRole,
                     readOnly: _isProtectedSystemRole,
                     decoration: widget
-                        .decorationBuilder('Nama Role (huruf kecil, tanpa spasi)')
+                        .decorationBuilder(
+                          'Nama Role (huruf kecil, tanpa spasi)',
+                        )
                         .copyWith(
                           helperText: _isProtectedSystemRole
                               ? 'Nama role sistem tidak dapat diubah.'
@@ -979,20 +1258,50 @@ class _RoleFormSheetState extends State<_RoleFormSheet> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  ...widget.allPermissions.map(
-                    (p) => CheckboxListTile(
-                      dense: true,
-                      title: Text(p, style: const TextStyle(fontSize: 12)),
-                      value: _perms.contains(p),
-                      onChanged: (v) => setState(() {
-                        if (v == true) {
-                          _perms.add(p);
-                        } else {
-                          _perms.remove(p);
-                        }
-                      }),
-                    ),
-                  ),
+                  ...(() {
+                    final grouped = <String, List<String>>{};
+                    for (final p in widget.allPermissions) {
+                      final mod = p.contains('.') ? p.split('.').first : 'umum';
+                      grouped.putIfAbsent(mod, () => []).add(p);
+                    }
+                    return grouped.entries.map(
+                      (entry) => ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(
+                          UserPermissionConfigData.moduleLabel(entry.key),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        children: entry.value
+                            .map(
+                              (p) => CheckboxListTile(
+                                dense: true,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Text(
+                                  UserPermissionConfigData.describe(p),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                value: _perms.contains(p),
+                                onChanged: (v) => setState(() {
+                                  if (v == true) {
+                                    _perms.add(p);
+                                  } else {
+                                    _perms.remove(p);
+                                  }
+                                }),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    );
+                  })(),
                 ],
               ),
             ),

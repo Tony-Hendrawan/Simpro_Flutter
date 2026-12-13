@@ -6,27 +6,26 @@ import 'app_components.dart';
 /// Batas ukuran maksimal unggahan gambar per file (20 MB).
 const int kMaxImageUploadBytes = 20 * 1024 * 1024;
 
-/// Dekorasi input modern (isian biru muda, sudut membulat, fokus navy) untuk formulir & dropdown aplikasi.
+/// Dekorasi input standar DESIGN.md v2 (tinggi 52px, radius 12px, border 1px #E2E8F0, fokus 1.5px #1D4ED8, tanpa fill).
 InputDecoration appModernInputDecoration(String label, {IconData? icon}) {
   OutlineInputBorder border(Color color, [double width = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: color, width: width),
       );
   return InputDecoration(
     labelText: label,
-    labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+    labelStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
     prefixIcon: icon == null
         ? null
-        : Icon(icon, size: 18, color: const Color(0xFF1E3A8A)),
-    filled: true,
-    fillColor: const Color(0xFFF4F8FF),
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    border: border(const Color(0xFFD6E3F4)),
-    enabledBorder: border(const Color(0xFFD6E3F4)),
-    focusedBorder: border(const Color(0xFF1E3A8A), 1.4),
+        : Icon(icon, size: 18, color: AppColors.iconDefault),
+    filled: false,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+    border: border(AppColors.border),
+    enabledBorder: border(AppColors.border),
+    focusedBorder: border(AppColors.primary, 1.5),
     errorBorder: border(AppColors.danger),
-    focusedErrorBorder: border(AppColors.danger, 1.4),
+    focusedErrorBorder: border(AppColors.danger, 1.5),
     errorStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
   );
 }
@@ -55,12 +54,12 @@ class AppModernDropdownField<T> extends StatelessWidget {
     return DropdownButtonFormField<T>(
       initialValue: options.contains(value) ? value : null,
       isExpanded: true,
-      borderRadius: BorderRadius.circular(16),
-      dropdownColor: Colors.white,
-      elevation: 6,
+      borderRadius: BorderRadius.circular(12),
+      dropdownColor: AppColors.surface,
+      elevation: 2,
       icon: const Icon(
         Icons.keyboard_arrow_down_rounded,
-        color: Color(0xFF1E3A8A),
+        color: AppColors.iconDefault,
       ),
       decoration: appModernInputDecoration(label, icon: icon),
       style: const TextStyle(
@@ -179,9 +178,9 @@ class AppModernFilterPanel extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFD6E3F4)),
+          border: Border.all(color: AppColors.border),
           boxShadow: const [
             BoxShadow(
               color: Color(0x0B1E3A8A),
@@ -203,7 +202,7 @@ class AppModernFilterPanel extends StatelessWidget {
                 prefixIcon: const Icon(
                   Icons.search_rounded,
                   size: 19,
-                  color: Color(0xFF1E3A8A),
+                  color: AppColors.primary,
                 ),
                 suffixIcon: controller.text.isNotEmpty
                     ? IconButton(
@@ -215,9 +214,9 @@ class AppModernFilterPanel extends StatelessWidget {
                 fillColor: const Color(0xFFF4F8FF),
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                border: border(const Color(0xFFD6E3F4)),
-                enabledBorder: border(const Color(0xFFD6E3F4)),
-                focusedBorder: border(const Color(0xFF1E3A8A), 1.3),
+                border: border(AppColors.border),
+                enabledBorder: border(AppColors.border),
+                focusedBorder: border(AppColors.primary, 1.3),
               ),
             ),
             const SizedBox(height: 10),
@@ -238,16 +237,16 @@ class AppModernFilterPanel extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                               color: selected == f.$1
                                   ? Colors.white
-                                  : const Color(0xFF1E3A8A),
+                                  : AppColors.primary,
                             ),
                           ),
                           selected: selected == f.$1,
-                          selectedColor: const Color(0xFF1E3A8A),
+                          selectedColor: AppColors.primary,
                           backgroundColor: const Color(0xFFF1F5FB),
                           side: BorderSide(
                             color: selected == f.$1
-                                ? const Color(0xFF1E3A8A)
-                                : const Color(0xFFD6E3F4),
+                                ? AppColors.primary
+                                : AppColors.border,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -283,14 +282,14 @@ class AppInfoPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
+        color: AppColors.primarySoft,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFD6E3F4)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: const Color(0xFF1E3A8A)),
+          Icon(icon, size: 13, color: AppColors.primary),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
@@ -300,7 +299,7 @@ class AppInfoPill extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF1E3A8A),
+                color: AppColors.primary,
               ),
             ),
           ),
@@ -377,7 +376,7 @@ Future<void> showImageTooLargePopup(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 340),
               child: Material(
-                color: Colors.white,
+                color: AppColors.surface,
                 elevation: 16,
                 shadowColor: const Color(0x220F172A),
                 borderRadius: BorderRadius.circular(24),
@@ -420,9 +419,9 @@ Future<void> showImageTooLargePopup(
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
+                            color: AppColors.background,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            border: Border.all(color: AppColors.border),
                           ),
                           child: Text(
                             sizeMb != null ? '$fileName ($sizeMb)' : fileName,
@@ -474,7 +473,7 @@ Future<void> showImageTooLargePopup(
                           key: const Key('image_too_large_ok_button'),
                           onPressed: () => Navigator.of(dialogCtx).pop(),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1E3A8A),
+                            backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
                             elevation: 0,
                             padding: const EdgeInsets.symmetric(vertical: 13),

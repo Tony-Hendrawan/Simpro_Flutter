@@ -324,14 +324,12 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
   Widget build(BuildContext context) {
     final isLocked = _remainingLock > Duration.zero;
     final titleText = isLocked
-        ? 'Terlalu Banyak Permintaan'
-        : (widget.error.kind == AuthErrorKind.validation
-            ? widget.error.title
-            : 'Login Gagal');
+        ? 'Percobaan Login Terlalu Banyak'
+        : widget.error.title;
     final messageText = isLocked
         ? 'Login ditunda sementara. Silakan coba lagi dalam ${_formatDuration(_remainingLock)}.'
         : (widget.remainingAttempts != null
-            ? 'Percobaan login tersisa ${widget.remainingAttempts}. Harap coba lagi.'
+            ? 'Username atau kata sandi tidak sesuai. Sisa percobaan: ${widget.remainingAttempts}.'
             : widget.error.message);
 
     return Container(
@@ -396,6 +394,18 @@ class _AuthFailurePopupState extends State<_AuthFailurePopup>
               height: 1.4,
             ),
           ),
+          if (!isLocked && widget.remainingAttempts == null) ...[
+            const SizedBox(height: 6),
+            Text(
+              widget.error.hint,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.muted,
+                height: 1.35,
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,

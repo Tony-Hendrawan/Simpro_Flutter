@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../clients/presentation/pages/clients_page.dart';
@@ -16,6 +17,7 @@ import '../../../materials/presentation/pages/materials_page.dart';
 import '../../../progress/presentation/pages/progress_report_page.dart';
 import '../../../projects/presentation/pages/projects_page.dart';
 import '../../../reports/presentation/pages/reports_export_page.dart';
+import '../../../settings/presentation/pages/database_backup_page.dart';
 import '../../../settings/presentation/pages/system_settings_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
 import '../../../surveys/presentation/pages/survey_submission_page.dart';
@@ -35,7 +37,7 @@ void showDashboardActivitiesFilterSheet(
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     sheetAnimationStyle: const AnimationStyle(
       duration: Duration(milliseconds: 380),
       reverseDuration: Duration(milliseconds: 280),
@@ -62,8 +64,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
   late List<DashboardActivityItem> _items;
-  List<String> _targets = const [];
-  String _selectedTarget = 'all';
+  String _selectedCategory = 'all';
   String _selectedSort = 'latest';
   String _selectedPeriod = 'all';
   int _page = 1;
@@ -72,8 +73,8 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
   String? _errorMsg;
 
   static const List<({String id, String label})> _sortOptions = [
-    (id: 'latest', label: 'Terbaru -> Terlama'),
-    (id: 'oldest', label: 'Terlama -> Terbaru'),
+    (id: 'latest', label: 'Terbaru'),
+    (id: 'oldest', label: 'Terlama'),
   ];
 
   static const List<({String id, String label})> _periodOptions = [
@@ -83,10 +84,21 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     (id: '30d', label: '30 Hari'),
   ];
 
+  static const List<({String id, String label})> _categoryOptions = [
+    (id: 'all', label: 'Semua'),
+    (id: 'operasional', label: 'Operasional'),
+    (id: 'akses', label: 'Akses & Sistem'),
+  ];
+
+  bool get _isSystemAdmin {
+    if (!AppServices.isInitialized) return false;
+    final role = AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ?? '';
+    return role == 'admin';
+  }
+
   @override
   void initState() {
     super.initState();
-    _targets = _deriveLocalTargets();
     _items = _filterLocalItems();
     _fetch(reset: true);
   }
@@ -98,25 +110,16 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     super.dispose();
   }
 
-  List<String> _deriveLocalTargets() {
-    final seen = <String>{};
-    for (final act in widget.initialItems) {
-      final t = act.target.trim();
-      if (t.isNotEmpty) seen.add(t);
-    }
-    return seen.toList()..sort();
-  }
-
   List<DashboardActivityItem> _filterLocalItems() {
     final q = _searchCtrl.text.trim().toLowerCase();
     final now = DateTime.now();
     final filtered = widget.initialItems.where((act) {
-      if (_selectedTarget != 'all' &&
-          act.target.trim().toLowerCase() != _selectedTarget.toLowerCase()) {
+      if (_selectedCategory != 'all' && act.simpleCategory != _selectedCategory) {
         return false;
       }
       if (q.isNotEmpty) {
-        final hay = '${act.user} ${act.action} ${act.target}'.toLowerCase();
+        final display = act.displayAction(showIpAddress: _isSystemAdmin);
+        final hay = '${act.user} $display ${act.target}'.toLowerCase();
         if (!hay.contains(q)) return false;
       }
       if (_selectedPeriod != 'all' && act.createdAt != null) {
@@ -143,7 +146,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
 
   bool get _hasActiveFilters =>
       _searchCtrl.text.trim().isNotEmpty ||
-      _selectedTarget != 'all' ||
+      _selectedCategory != 'all' ||
       _selectedSort != 'latest' ||
       _selectedPeriod != 'all';
 
@@ -151,7 +154,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     _debounce?.cancel();
     _searchCtrl.clear();
     setState(() {
-      _selectedTarget = 'all';
+      _selectedCategory = 'all';
       _selectedSort = 'latest';
       _selectedPeriod = 'all';
       _items = _filterLocalItems();
@@ -176,16 +179,18 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     try {
       final res = await _ds.fetchActivities(
         search: _searchCtrl.text,
-        target: _selectedTarget,
+        target: 'all',
         sort: _selectedSort,
         period: _selectedPeriod,
         page: targetPage,
       );
       if (!mounted) return;
+      final fetched = _selectedCategory == 'all'
+          ? res.items
+          : res.items.where((a) => a.simpleCategory == _selectedCategory).toList();
       setState(() {
         _page = targetPage;
-        _items = reset ? res.items : [..._items, ...res.items];
-        if (res.targets.isNotEmpty) _targets = res.targets;
+        _items = reset ? fetched : [..._items, ...fetched];
         _hasMore = res.hasMore;
         _loading = false;
         _errorMsg = null;
@@ -198,7 +203,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
           _items = _filterLocalItems();
           _hasMore = false;
         }
-        _errorMsg = 'Gagal memuat aktivitas server: $e';
+        _errorMsg = 'Gagal memuat aktivitas server.';
         _loading = false;
       });
     }
@@ -297,8 +302,49 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
-      // Urutan: Terbaru -> Terlama / Terlama -> Terbaru
+      const SizedBox(height: 12),
+      // Baris 1: Kategori Sederhana (Semua / Operasional / Akses & Sistem)
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: _categoryOptions.map((cat) {
+            final selected = _selectedCategory == cat.id;
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                selectedColor: AppColors.primary,
+                backgroundColor: AppColors.background,
+                side: BorderSide(
+                  color: selected ? AppColors.primary : AppColors.border,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                label: Text(
+                  cat.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? Colors.white : AppColors.ink,
+                  ),
+                ),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedCategory = cat.id;
+                    _items = _filterLocalItems();
+                  });
+                  _fetch(reset: true);
+                },
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+      const SizedBox(height: 8),
+      // Baris 2: Urutan & Periode ringkas
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -307,14 +353,28 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
+                  showCheckmark: false,
                   visualDensity: VisualDensity.compact,
+                  selectedColor: AppColors.primarySoft,
+                  backgroundColor: AppColors.surface,
+                  side: BorderSide(
+                    color: _selectedSort == opt.id
+                        ? const Color(0xFFBFDBFE)
+                        : AppColors.border,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   label: Text(
                     opt.label,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: _selectedSort == opt.id
                           ? FontWeight.w700
                           : FontWeight.w500,
+                      color: _selectedSort == opt.id
+                          ? AppColors.primary
+                          : AppColors.muted,
                     ),
                   ),
                   selected: _selectedSort == opt.id,
@@ -327,27 +387,33 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
                   },
                 ),
               ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 6),
-      // Periode Waktu: Semua Waktu / Hari Ini / 7 Hari / 30 Hari
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
+            const SizedBox(width: 4),
             for (final per in _periodOptions)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
+                  showCheckmark: false,
                   visualDensity: VisualDensity.compact,
+                  selectedColor: AppColors.primarySoft,
+                  backgroundColor: AppColors.surface,
+                  side: BorderSide(
+                    color: _selectedPeriod == per.id
+                        ? const Color(0xFFBFDBFE)
+                        : AppColors.border,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   label: Text(
                     per.label,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: _selectedPeriod == per.id
                           ? FontWeight.w700
                           : FontWeight.w500,
+                      color: _selectedPeriod == per.id
+                          ? AppColors.primary
+                          : AppColors.muted,
                     ),
                   ),
                   selected: _selectedPeriod == per.id,
@@ -363,33 +429,6 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
           ],
         ),
       ),
-      if (_targets.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: ['all', ..._targets].map((t) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text(
-                    t == 'all' ? 'Semua Modul' : t,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  selected: _selectedTarget == t,
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedTarget = t;
-                      _items = _filterLocalItems();
-                    });
-                    _fetch(reset: true);
-                  },
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-      ],
       if (_errorMsg != null) ...[
         const SizedBox(height: 8),
         Container(
@@ -432,55 +471,93 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
   }
 
   Widget _buildActivityTile(DashboardActivityItem act) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Column(
+    final isAkses = act.simpleCategory == 'akses';
+    final accentColor = isAkses ? const Color(0xFF4F46E5) : AppColors.primary;
+    final cleanUser = act.user.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
+    final formattedAction = act.displayAction(showIpAddress: _isSystemAdmin);
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  act.user,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              isAkses ? Icons.verified_user_outlined : Icons.work_outline_rounded,
+              size: 17,
+              color: accentColor,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cleanUser.isEmpty ? act.user : cleanUser,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      act.timeAgo,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.subtle,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  formattedAction,
                   style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
+                    color: AppColors.muted,
+                    height: 1.35,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                act.timeAgo,
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  color: AppColors.subtle,
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    isAkses ? 'Akses & Sistem' : 'Operasional',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: accentColor,
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            act.action,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.muted,
-              height: 1.35,
+              ],
             ),
           ),
-          if (act.target.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              act.target,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.primary,
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -848,15 +925,25 @@ const List<AppModuleSection> appModuleCatalog = [
         route: UsersManagementPage.routeName,
       ),
       AppModuleDestination(
-        label: 'Pengaturan Sistem',
+        label: 'Info Perusahaan & Web',
         shortLabel: 'Pengaturan',
-        subtitle: 'Profil perusahaan & kebijakan survei',
+        subtitle: 'Nama web, logo & kop dokumen',
         icon: Icons.settings_rounded,
         svgAsset: 'assets/icons/settings.svg',
         accentColor: Color(0xFF475569),
         permission: AppPermissions.settingsView,
         settingsAccess: true,
         route: SystemSettingsPage.routeName,
+      ),
+      AppModuleDestination(
+        label: 'Backup Database',
+        shortLabel: 'Backup DB',
+        subtitle: 'Jadwal & unggah ke Google Drive',
+        icon: Icons.backup_rounded,
+        svgAsset: 'assets/icons/settings.svg',
+        accentColor: Color(0xFFB45309),
+        permission: AppPermissions.settingsBackupDatabase,
+        route: DatabaseBackupPage.routeName,
       ),
     ],
   ),
@@ -882,155 +969,117 @@ class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
     super.dispose();
   }
 
+  void _resetSearch() {
+    _searchCtrl.clear();
+    setState(() => _query = '');
+  }
+
   @override
   Widget build(BuildContext context) {
     final normalizedQuery = _query.trim().toLowerCase();
-    final filteredSections = <({String title, List<AppModuleDestination> items})>[];
+    final filteredItems = <AppModuleDestination>[];
 
     for (final section in appModuleCatalog) {
-      final visible = section.items.where((item) {
-        if (!item.isAccessibleBy(widget.user)) return false;
-        if (normalizedQuery.isEmpty) return true;
-        return item.label.toLowerCase().contains(normalizedQuery) ||
-            item.shortLabel.toLowerCase().contains(normalizedQuery) ||
-            item.subtitle.toLowerCase().contains(normalizedQuery) ||
-            section.title.toLowerCase().contains(normalizedQuery);
-      }).toList();
-      if (visible.isNotEmpty) {
-        filteredSections.add((title: section.title, items: visible));
+      for (final item in section.items) {
+        if (!item.isAccessibleBy(widget.user)) continue;
+        if (normalizedQuery.isNotEmpty) {
+          final matches =
+              item.label.toLowerCase().contains(normalizedQuery) ||
+              item.shortLabel.toLowerCase().contains(normalizedQuery) ||
+              item.subtitle.toLowerCase().contains(normalizedQuery) ||
+              section.title.toLowerCase().contains(normalizedQuery);
+          if (!matches) continue;
+        }
+        filteredItems.add(item);
       }
     }
 
-    final totalModules = filteredSections.fold<int>(
-      0,
-      (sum, s) => sum + s.items.length,
-    );
-
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFEEF4FD), AppColors.background],
-          stops: [0.0, 0.36],
-        ),
-      ),
+    return ColoredBox(
+      color: Colors.white,
       child: ListView(
         physics: const BouncingScrollPhysics(),
         padding: EdgeInsets.fromLTRB(
-          16,
-          16,
-          16,
+          0,
+          14,
+          0,
           DashboardBottomNavBar.reservedScrollBottomPadding(context),
         ),
         children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFDCE6F4)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x0A0F172A),
-                  blurRadius: 12,
-                  offset: Offset(0, 4),
-                ),
-              ],
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoft,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.grid_view_rounded,
-                        size: 18,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Direktori Layanan Aktif',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          Text(
-                            '$totalModules layanan tersedia untuk peran Anda',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                const Text(
+                  'Modul Layanan',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                    letterSpacing: -0.3,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('modules_search_input'),
-                  controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _query = v),
-                  style: const TextStyle(fontSize: 13, color: AppColors.ink),
-                  decoration: InputDecoration(
-                    hintText: 'Cari modul atau layanan...',
-                    hintStyle: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.subtle,
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      size: 19,
-                      color: AppColors.muted,
-                    ),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Hapus pencarian',
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _query = '');
-                            },
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              size: 18,
-                              color: AppColors.muted,
+                const SizedBox(height: 14),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x0A0F172A),
+                        blurRadius: 12,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: TextField(
+                    key: const Key('modules_search_input'),
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _query = v),
+                    style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+                    decoration: InputDecoration(
+                      hintText: 'Cari modul atau layanan...',
+                      hintStyle: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.subtle,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: AppColors.muted,
+                      ),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Hapus pencarian',
+                              onPressed: _resetSearch,
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: AppColors.muted,
+                              ),
                             ),
-                          ),
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 11,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: AppColors.primary,
-                        width: 1.4,
+                      filled: true,
+                      fillColor: Colors.white,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: const BorderSide(
+                          color: Color(0xFF1D4ED8),
+                          width: 1.4,
+                        ),
                       ),
                     ),
                   ),
@@ -1038,195 +1087,584 @@ class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          if (filteredSections.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFDCE6F4)),
-              ),
-              child: const Column(
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+          if (filteredItems.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.search_off_rounded,
-                    size: 36,
-                    color: AppColors.subtle,
-                  ),
-                  SizedBox(height: 10),
-                  Text(
+                  const Text(
                     'Modul tidak ditemukan',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
                     ),
                   ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Coba kata kunci lain atau hapus filter pencarian.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _resetSearch,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF1D4ED8),
+                      textStyle: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: const Text('Reset Pencarian'),
                   ),
                 ],
               ),
             )
           else
-            for (final section in filteredSections)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            for (var i = 0; i < filteredItems.length; i++) ...[
+              AppModuleListRow(
+                item: filteredItems[i],
+                index: i,
+                onTap: () => Navigator.pushNamed(context, filteredItems[i].route),
+              ),
+              if (i < filteredItems.length - 1)
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 78,
+                  endIndent: 20,
+                  color: Color(0xFFE2E8F0),
+                ),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Baris daftar layanan/modul bersih dengan ikon pastel konsisten Beranda.
+class AppModuleListRow extends StatefulWidget {
+  final AppModuleDestination item;
+  final VoidCallback onTap;
+  final int index;
+  final bool useShortLabel;
+
+  const AppModuleListRow({
+    super.key,
+    required this.item,
+    required this.onTap,
+    this.index = 0,
+    this.useShortLabel = false,
+  });
+
+  @override
+  State<AppModuleListRow> createState() => _AppModuleListRowState();
+}
+
+class _AppModuleListRowState extends State<AppModuleListRow> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final revealMs = 180 + (widget.index.clamp(0, 8) * 26);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: revealMs),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) {
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 8 * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          scale: _pressed ? 0.97 : 1.0,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOutCubic,
+          child: Material(
+            color: Colors.white,
+            child: InkWell(
+              onTap: widget.onTap,
+              splashColor: const Color(0xFF1D4ED8).withValues(alpha: 0.06),
+              highlightColor: const Color(0xFF1D4ED8).withValues(alpha: 0.03),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                child: Row(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              section.title,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.muted,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFDCE6F4),
-                              ),
-                            ),
-                            child: Text(
-                              '${section.items.length}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ),
-                        ],
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: widget.item.accentColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      alignment: Alignment.center,
+                      child: AppModuleIcon(
+                        svgAsset: widget.item.svgAsset,
+                        fallbackIcon: widget.item.icon,
+                        color: widget.item.accentColor,
+                        size: 22,
                       ),
                     ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFDCE6F4)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x0A0F172A),
-                            blurRadius: 12,
-                            offset: Offset(0, 4),
-                          ),
-                        ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        widget.useShortLabel
+                            ? widget.item.shortLabel
+                            : widget.item.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                          height: 1.25,
+                        ),
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < section.items.length; i++) ...[
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () => Navigator.pushNamed(
-                                  context,
-                                  section.items[i].route,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 42,
-                                        height: 42,
-                                        decoration: BoxDecoration(
-                                          color: section.items[i].accentColor
-                                              .withValues(alpha: 0.11),
-                                          borderRadius:
-                                              BorderRadius.circular(13),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: AppModuleIcon(
-                                          svgAsset: section.items[i].svgAsset,
-                                          fallbackIcon: section.items[i].icon,
-                                          color: section.items[i].accentColor,
-                                          size: 21,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              section.items[i].label,
-                                              style: const TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppColors.ink,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              section.items[i].subtitle,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 11.5,
-                                                color: AppColors.muted,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.all(5),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF8FAFC),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: const Icon(
-                                          Icons.chevron_right_rounded,
-                                          size: 18,
-                                          color: AppColors.subtle,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (i < section.items.length - 1)
-                              const Divider(
-                                height: 1,
-                                indent: 68,
-                                endIndent: 14,
-                                color: Color(0xFFF1F5F9),
-                              ),
-                          ],
-                        ],
-                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: Color(0xFF94A3B8),
                     ),
                   ],
                 ),
               ),
-        ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Membuka UI pencarian langsung di Beranda (tanpa berpindah ke tab Modul).
+Future<void> showDashboardHomeSearchSheet(
+  BuildContext context, {
+  required Authentication? user,
+  required DashboardSummary? summary,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surface,
+    sheetAnimationStyle: const AnimationStyle(
+      duration: Duration(milliseconds: 320),
+      reverseDuration: Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    ),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => _DashboardHomeSearchSheet(
+      user: user,
+      summary: summary,
+    ),
+  );
+}
+
+class _DashboardHomeSearchSheet extends StatefulWidget {
+  final Authentication? user;
+  final DashboardSummary? summary;
+
+  const _DashboardHomeSearchSheet({
+    required this.user,
+    required this.summary,
+  });
+
+  @override
+  State<_DashboardHomeSearchSheet> createState() =>
+      _DashboardHomeSearchSheetState();
+}
+
+class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  String _category = 'all';
+
+  bool get _isSystemAdmin {
+    final role = widget.user?.role.trim().toLowerCase() ?? '';
+    if (role == 'admin') return true;
+    if (!AppServices.isInitialized) return false;
+    final liveRole =
+        AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ??
+        '';
+    return liveRole == 'admin';
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  List<AppModuleDestination> get _accessibleModules => [
+        for (final section in appModuleCatalog)
+          for (final item in section.items)
+            if (item.isAccessibleBy(widget.user)) item,
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final canProjects =
+        widget.summary != null && widget.summary!.cap('can_view_projects');
+    final allProjects = canProjects
+        ? widget.summary!.projectProgress
+        : const <ProjectProgressItem>[];
+    final allActivities =
+        widget.summary?.recentActivities ?? const <DashboardActivityItem>[];
+
+    final filteredModules = (_category == 'all' || _category == 'layanan')
+        ? _accessibleModules.where((m) {
+            if (q.isEmpty) return true;
+            return m.label.toLowerCase().contains(q) ||
+                m.shortLabel.toLowerCase().contains(q) ||
+                m.subtitle.toLowerCase().contains(q);
+          }).toList()
+        : const <AppModuleDestination>[];
+
+    final filteredProjects = (_category == 'all' || _category == 'proyek')
+        ? allProjects.where((p) {
+            if (q.isEmpty) return true;
+            return p.projectName.toLowerCase().contains(q) ||
+                p.location.toLowerCase().contains(q) ||
+                p.projectCode.toLowerCase().contains(q);
+          }).toList()
+        : const <ProjectProgressItem>[];
+
+    final filteredActivities = (_category == 'all' || _category == 'aktivitas')
+        ? allActivities.where((a) {
+            if (q.isEmpty) return true;
+            final display = a.displayAction(showIpAddress: _isSystemAdmin);
+            return '${a.user} $display ${a.target}'.toLowerCase().contains(q);
+          }).toList()
+        : const <DashboardActivityItem>[];
+
+    final hasResults = filteredModules.isNotEmpty ||
+        filteredProjects.isNotEmpty ||
+        filteredActivities.isNotEmpty;
+
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.84;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('dashboard_home_search_input'),
+                        controller: _searchCtrl,
+                        autofocus: true,
+                        onChanged: (v) => setState(() => _query = v),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.ink,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Cari layanan, proyek, aktivitas...',
+                          hintStyle: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.subtle,
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: AppColors.iconDefault,
+                          ),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Hapus pencarian',
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: AppColors.primary,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      key: const Key('dashboard_home_search_close'),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Tutup'),
+                    ),
+                  ],
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Row(
+                  children: [
+                    AppFilterChip(
+                      label: 'Semua',
+                      selected: _category == 'all',
+                      onTap: () => setState(() => _category = 'all'),
+                    ),
+                    const SizedBox(width: 8),
+                    AppFilterChip(
+                      label: 'Layanan',
+                      selected: _category == 'layanan',
+                      onTap: () => setState(() => _category = 'layanan'),
+                    ),
+                    if (allProjects.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      AppFilterChip(
+                        label: 'Proyek',
+                        selected: _category == 'proyek',
+                        onTap: () => setState(() => _category = 'proyek'),
+                      ),
+                    ],
+                    if (allActivities.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      AppFilterChip(
+                        label: 'Aktivitas',
+                        selected: _category == 'aktivitas',
+                        onTap: () => setState(() => _category = 'aktivitas'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: AppColors.border),
+              Flexible(
+                child: !hasResults
+                    ? const AppEmptyState(
+                        icon: Icons.search_off_rounded,
+                        message: 'Tidak ada hasil yang cocok untuk pencarian Anda.',
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                        children: [
+                          if (filteredModules.isNotEmpty) ...[
+                            const Text(
+                              'Layanan & Halaman',
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: 8),
+                            for (final m in filteredModules)
+                              ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                leading: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: m.accentColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: Icon(
+                                    m.icon,
+                                    color: m.accentColor,
+                                    size: 19,
+                                  ),
+                                ),
+                                title: Text(
+                                  m.label,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  m.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.metadata,
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                ),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  Navigator.pushNamed(context, m.route);
+                                },
+                              ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (filteredProjects.isNotEmpty) ...[
+                            const Text(
+                              'Proyek Sedang Berjalan',
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: 8),
+                            for (final p in filteredProjects)
+                              ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                leading: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primarySoft,
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: const Icon(
+                                    Icons.apartment_rounded,
+                                    color: AppColors.primary,
+                                    size: 19,
+                                  ),
+                                ),
+                                title: Text(
+                                  p.projectName,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  p.location.isNotEmpty
+                                      ? p.location
+                                      : 'Proyek aktif',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.metadata,
+                                ),
+                                trailing: Text(
+                                  '${p.progressFisik.toStringAsFixed(0)}%',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  Navigator.pushNamed(
+                                    context,
+                                    ProjectsPage.routeName,
+                                  );
+                                },
+                              ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (filteredActivities.isNotEmpty) ...[
+                            const Text(
+                              'Aktivitas Terbaru',
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: 8),
+                            for (final a in filteredActivities.take(6))
+                              ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                leading: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.tileNeutral,
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: const Icon(
+                                    Icons.history_rounded,
+                                    color: AppColors.iconDefault,
+                                    size: 19,
+                                  ),
+                                ),
+                                title: Text(
+                                  a.user,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  a.displayAction(
+                                    showIpAddress: _isSystemAdmin,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.metadata,
+                                ),
+                                trailing: Text(
+                                  a.timeAgo,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.subtle,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

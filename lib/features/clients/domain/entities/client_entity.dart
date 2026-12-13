@@ -6,6 +6,9 @@ class ClientEntity {
   final String address;
   final String category; // 'Klien', 'Vendor', 'Subkontraktor'
   final String company;
+  final int projectsCount;
+  final String notes;
+  final bool isPendingSync;
 
   const ClientEntity({
     required this.id,
@@ -15,5 +18,8 @@ class ClientEntity {
     required this.address,
     required this.category,
     this.company = '',
+    this.projectsCount = 0,
+    this.notes = '',
+    this.isPendingSync = false,
   });
 }

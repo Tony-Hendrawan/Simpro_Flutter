@@ -56,6 +56,78 @@ class AppFormatters {
     return _rupiahFull.format(value);
   }
 
+  /// Mengubah angka nominal menjadi teks terbilang bahasa Indonesia yang mudah dibaca,
+  /// contoh: `4850000000` -> `Empat miliar delapan ratus lima puluh juta rupiah`.
+  static String rupiahTerbilang(num? value) {
+    if (value == null) return '';
+    final n = value.round();
+    if (n == 0) return 'Nol rupiah';
+    final prefix = n < 0 ? 'Minus ' : '';
+    final words = _terbilangInt(n.abs()).trim();
+    if (words.isEmpty) return '';
+    final raw = '$prefix$words rupiah';
+    return '${raw[0].toUpperCase()}${raw.substring(1)}';
+  }
+
+  static String _terbilangInt(int n) {
+    const satuan = [
+      '',
+      'satu',
+      'dua',
+      'tiga',
+      'empat',
+      'lima',
+      'enam',
+      'tujuh',
+      'delapan',
+      'sembilan',
+      'sepuluh',
+      'sebelas',
+    ];
+    if (n < 12) return satuan[n];
+    if (n < 20) return '${_terbilangInt(n - 10)} belas';
+    if (n < 100) {
+      final puluhan = _terbilangInt(n ~/ 10);
+      final sisa = n % 10;
+      return sisa == 0 ? '$puluhan puluh' : '$puluhan puluh ${_terbilangInt(sisa)}';
+    }
+    if (n < 200) {
+      final sisa = n - 100;
+      return sisa == 0 ? 'seratus' : 'seratus ${_terbilangInt(sisa)}';
+    }
+    if (n < 1000) {
+      final ratusan = _terbilangInt(n ~/ 100);
+      final sisa = n % 100;
+      return sisa == 0 ? '$ratusan ratus' : '$ratusan ratus ${_terbilangInt(sisa)}';
+    }
+    if (n < 2000) {
+      final sisa = n - 1000;
+      return sisa == 0 ? 'seribu' : 'seribu ${_terbilangInt(sisa)}';
+    }
+    if (n < 1000000) {
+      final ribuan = _terbilangInt(n ~/ 1000);
+      final sisa = n % 1000;
+      return sisa == 0 ? '$ribuan ribu' : '$ribuan ribu ${_terbilangInt(sisa)}';
+    }
+    if (n < 1000000000) {
+      final jutaan = _terbilangInt(n ~/ 1000000);
+      final sisa = n % 1000000;
+      return sisa == 0 ? '$jutaan juta' : '$jutaan juta ${_terbilangInt(sisa)}';
+    }
+    if (n < 1000000000000) {
+      final miliaran = _terbilangInt(n ~/ 1000000000);
+      final sisa = n % 1000000000;
+      return sisa == 0
+          ? '$miliaran miliar'
+          : '$miliaran miliar ${_terbilangInt(sisa)}';
+    }
+    final triliunan = _terbilangInt(n ~/ 1000000000000);
+    final sisa = n % 1000000000000;
+    return sisa == 0
+        ? '$triliunan triliun'
+        : '$triliunan triliun ${_terbilangInt(sisa)}';
+  }
+
   static String rupiahCompact(num? value) {
     if (value == null) return '-';
     final abs = value.abs();

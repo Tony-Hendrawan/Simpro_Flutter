@@ -25,8 +25,8 @@ class MaterialEntity {
     this.rentalPricePerUnit,
     double? effectivePrice,
     bool? isLowStock,
-  })  : effectivePrice = effectivePrice ?? pricePerUnit,
-        isLowStock = isLowStock ?? (stock <= minimumStock);
+  }) : effectivePrice = effectivePrice ?? pricePerUnit,
+       isLowStock = isLowStock ?? (stock <= minimumStock);
 
   bool get isCritical => stock <= minimumStock;
   bool get isOutOfStock => stock <= 0;

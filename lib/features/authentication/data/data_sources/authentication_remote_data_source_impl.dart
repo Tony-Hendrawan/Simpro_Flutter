@@ -13,7 +13,7 @@ class AuthenticationRemoteDataSourceImpl
   Future<AuthenticationModel> loginWithUsernamePassword({
     required String username,
     required String password,
-    String deviceName = 'flutter_android',
+    String deviceName = 'Aplikasi Mobile',
   }) async {
     final res = await apiClient.post(
       '/auth/login',
@@ -51,11 +51,34 @@ class AuthenticationRemoteDataSourceImpl
   @override
   Future<AuthenticationModel> updateUsername({
     required String username,
+    String? name,
     required String currentToken,
   }) async {
     final res = await apiClient.put(
       '/auth/profile',
-      body: {'username': username.trim()},
+      body: {
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        'username': username.trim(),
+      },
+    );
+    return AuthenticationModel.fromJson(
+      res.raw,
+      overrideToken: currentToken,
+    );
+  }
+
+  @override
+  Future<AuthenticationModel> updateProfile({
+    required String name,
+    String? email,
+    required String currentToken,
+  }) async {
+    final res = await apiClient.put(
+      '/auth/profile',
+      body: {
+        'name': name.trim(),
+        'email': email?.trim() ?? '',
+      },
     );
     return AuthenticationModel.fromJson(
       res.raw,

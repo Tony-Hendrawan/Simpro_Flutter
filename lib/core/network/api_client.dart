@@ -92,6 +92,8 @@ class ApiClient {
     String path, {
     Object? body,
     List<ApiFile> files = const [],
+    void Function(int sent, int total)? onProgress,
+    String? idempotencyKey,
   }) {
     final normalizedMethod = method.toUpperCase();
     if (files.isNotEmpty) {
@@ -100,9 +102,16 @@ class ApiClient {
         path,
         fields: _stringifyFields(body),
         files: files,
+        onProgress: onProgress,
+        idempotencyKey: idempotencyKey,
       );
     }
-    return _send(normalizedMethod, path, body: body);
+    return _send(
+      normalizedMethod,
+      path,
+      body: body,
+      idempotencyKey: idempotencyKey,
+    );
   }
 
   Future<ApiResponse> multipart(
@@ -110,15 +119,20 @@ class ApiClient {
     String path, {
     Map<String, String> fields = const {},
     List<ApiFile> files = const [],
+    void Function(int sent, int total)? onProgress,
+    String? idempotencyKey,
   }) async {
     try {
       final upperMethod = method.toUpperCase();
       final needsMethodSpoof = upperMethod == 'PUT' || upperMethod == 'PATCH';
-      final request = http.MultipartRequest(
+      final request = _ProgressMultipartRequest(
         (upperMethod == 'GET' || needsMethodSpoof) ? 'POST' : upperMethod,
         AppConfig.uri(path),
+        onProgress: onProgress,
       );
-      request.headers.addAll(await _headers(json: false));
+      request.headers.addAll(
+        await _headers(json: false, idempotencyKey: idempotencyKey),
+      );
       request.fields.addAll(fields);
       if (needsMethodSpoof && !fields.containsKey('_method')) {
         request.fields['_method'] = upperMethod;
@@ -245,10 +259,14 @@ class ApiClient {
     Map<String, dynamic>? query,
     Object? body,
     bool auth = true,
+    String? idempotencyKey,
   }) async {
     try {
       final uri = AppConfig.uri(path, query);
-      final headers = await _headers(auth: auth);
+      final headers = await _headers(
+        auth: auth,
+        idempotencyKey: idempotencyKey,
+      );
       final encoded = body == null ? null : jsonEncode(body);
 
       late final Future<http.Response> future;
@@ -284,11 +302,15 @@ class ApiClient {
   Future<Map<String, String>> _headers({
     bool json = true,
     bool auth = true,
+    String? idempotencyKey,
   }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
       if (json) 'Content-Type': 'application/json',
     };
+    if (idempotencyKey != null && idempotencyKey.trim().isNotEmpty) {
+      headers['Idempotency-Key'] = idempotencyKey.trim();
+    }
     if (auth) {
       final token = await tokenReader();
       if (token != null && token.isNotEmpty) {
@@ -412,4 +434,33 @@ class ApiClient {
   }
 
   void close() => _client.close();
+}
+
+class _ProgressMultipartRequest extends http.MultipartRequest {
+  _ProgressMultipartRequest(
+    super.method,
+    super.url, {
+    this.onProgress,
+  });
+
+  final void Function(int sent, int total)? onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final byteStream = super.finalize();
+    if (onProgress == null) return byteStream;
+    final total = contentLength;
+    var bytesSent = 0;
+    return http.ByteStream(
+      byteStream.transform(
+        StreamTransformer.fromHandlers(
+          handleData: (data, sink) {
+            bytesSent += data.length;
+            onProgress?.call(bytesSent, total);
+            sink.add(data);
+          },
+        ),
+      ),
+    );
+  }
 }
