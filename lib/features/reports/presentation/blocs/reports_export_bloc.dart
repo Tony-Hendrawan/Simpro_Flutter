@@ -117,6 +117,7 @@ class ReportsExportBloc extends Bloc<ReportsExportEvent, ReportsExportState> {
         includeSummary: event.includeSummary,
         includeNotes: event.includeNotes,
         includeDetails: event.includeDetails,
+        reportSections: event.reportSections,
       );
       emit(
         state.copyWith(
@@ -165,6 +166,7 @@ class ReportsExportBloc extends Bloc<ReportsExportEvent, ReportsExportState> {
         includeSummary: event.includeSummary,
         includeNotes: event.includeNotes,
         includeDetails: event.includeDetails,
+        reportSections: event.reportSections,
         onProgress: (pct, stage) {
           if (!isClosed) {
             emit(

@@ -12,11 +12,13 @@ class AuthenticationRepositoryImpl implements AuthenticationRepository {
   final AuthenticationRemoteDataSource remoteDataSource;
   final SessionStore sessionStore;
   final ValueChanged<Authentication?>? onUserChanged;
+  final Future<void> Function()? onBeforeLogout;
 
   const AuthenticationRepositoryImpl({
     required this.remoteDataSource,
     required this.sessionStore,
     this.onUserChanged,
+    this.onBeforeLogout,
   });
 
   @override
@@ -138,6 +140,7 @@ class AuthenticationRepositoryImpl implements AuthenticationRepository {
     } catch (_) {
       // Tetap lanjut bersihkan sesi lokal walau sedang offline.
     } finally {
+      await onBeforeLogout?.call();
       await sessionStore.clearSession(clearEntityCache: true);
       onUserChanged?.call(null);
     }

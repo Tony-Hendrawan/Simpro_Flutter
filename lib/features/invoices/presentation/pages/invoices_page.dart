@@ -399,69 +399,69 @@ class _InvoicesPageState extends State<InvoicesPage> {
             const OfflineSyncBanner(),
             Expanded(
               child: ColoredBox(
-              color: Colors.white,
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                  children: [
-                    _InvoicesSummaryCard(stats: _stats),
-                    const SizedBox(height: 12),
-                    _buildCompactFilterBar(),
-                    if (_fromCache)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8, left: 4),
-                        child: Text(
-                          'Menampilkan daftar tersimpan (offline)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.warning,
+                color: Colors.white,
+                child: RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                    children: [
+                      _InvoicesSummaryCard(stats: _stats),
+                      const SizedBox(height: 12),
+                      _buildCompactFilterBar(),
+                      if (_fromCache)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8, left: 4),
+                          child: Text(
+                            'Menampilkan daftar tersimpan (offline)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.warning,
+                            ),
                           ),
                         ),
-                      ),
-                    const SizedBox(height: 14),
-                    if (_loading && _items.isEmpty)
-                      const AppLoadingSkeleton(itemCount: 4)
-                    else if (_error != null && _items.isEmpty)
-                      AppErrorCard(message: _error!, onRetry: _load)
-                    else if (_items.isEmpty)
-                      _EmptyInvoicesCard(
-                        filtered:
-                            _selectedType.isNotEmpty ||
-                            _selectedStatus.isNotEmpty ||
-                            _searchCtrl.text.trim().isNotEmpty,
-                        canManage: canManage,
-                        onReset: () {
-                          setState(() {
-                            _selectedType = '';
-                            _selectedStatus = '';
-                            _searchCtrl.clear();
-                          });
-                          _load();
-                        },
-                        onCreate: _openCreateSheet,
-                      )
-                    else
-                      for (final doc in _items)
-                        _MinimalInvoiceCard(
-                          doc: doc,
+                      const SizedBox(height: 14),
+                      if (_loading && _items.isEmpty)
+                        const AppLoadingSkeleton(itemCount: 4)
+                      else if (_error != null && _items.isEmpty)
+                        AppErrorCard(message: _error!, onRetry: _load)
+                      else if (_items.isEmpty)
+                        _EmptyInvoicesCard(
+                          filtered:
+                              _selectedType.isNotEmpty ||
+                              _selectedStatus.isNotEmpty ||
+                              _searchCtrl.text.trim().isNotEmpty,
                           canManage: canManage,
-                          onTap: () => _openDetailSheet(doc, canManage),
-                          onDownloadPdf: () => _downloadPdf(doc),
-                          onSavePdf: () => _savePdfToDevice(doc),
-                          onTogglePaid: () => _togglePaid(doc),
-                        ),
-                  ],
+                          onReset: () {
+                            setState(() {
+                              _selectedType = '';
+                              _selectedStatus = '';
+                              _searchCtrl.clear();
+                            });
+                            _load();
+                          },
+                          onCreate: _openCreateSheet,
+                        )
+                      else
+                        for (final doc in _items)
+                          _MinimalInvoiceCard(
+                            doc: doc,
+                            canManage: canManage,
+                            onTap: () => _openDetailSheet(doc, canManage),
+                            onDownloadPdf: () => _downloadPdf(doc),
+                            onSavePdf: () => _savePdfToDevice(doc),
+                            onTogglePaid: () => _togglePaid(doc),
+                          ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -2244,10 +2244,10 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
     if (_numberCtrl.text.trim().isEmpty ||
         _issuedCtrl.text.trim().isEmpty ||
         _recipientCtrl.text.trim().isEmpty ||
-        _subjectCtrl.text.trim().isEmpty) {
+        _recipientCtrl.text.trim().isEmpty) {
       setState(
         () => _formError =
-            'Nomor dokumen, tanggal, nama penerima, dan perihal wajib diisi.',
+            'Nomor dokumen, tanggal, dan nama penerima wajib diisi.',
       );
       return;
     }
@@ -2261,28 +2261,25 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
 
     final parsedItems = (_isReceipt && _receiptCompactMode)
         ? <CompanyDocumentItemEntity>[]
-        : _itemRows
-              .where((r) => r.desc.text.trim().isNotEmpty)
-              .map((r) {
-                final isService = r.itemType == 'service';
-                final resolvedUnit = r.unit.text == 'Lainnya'
-                    ? r.customUnit.text.trim()
-                    : r.unit.text.trim();
-                return CompanyDocumentItemEntity(
-                  itemType: r.itemType,
-                  description: r.desc.text.trim(),
-                  qty: isService
-                      ? 1
-                      : (_parseFlexibleAmount(r.qty.text) > 0
-                            ? _parseFlexibleAmount(r.qty.text)
-                            : 1),
-                  unit: isService
-                      ? ''
-                      : (resolvedUnit.isEmpty ? 'Unit' : resolvedUnit),
-                  unitPrice: _parseFlexibleAmount(r.price.text),
-                );
-              })
-              .toList();
+        : _itemRows.where((r) => r.desc.text.trim().isNotEmpty).map((r) {
+            final isService = r.itemType == 'service';
+            final resolvedUnit = r.unit.text == 'Lainnya'
+                ? r.customUnit.text.trim()
+                : r.unit.text.trim();
+            return CompanyDocumentItemEntity(
+              itemType: r.itemType,
+              description: r.desc.text.trim(),
+              qty: isService
+                  ? 1
+                  : (_parseFlexibleAmount(r.qty.text) > 0
+                        ? _parseFlexibleAmount(r.qty.text)
+                        : 1),
+              unit: isService
+                  ? ''
+                  : (resolvedUnit.isEmpty ? 'Unit' : resolvedUnit),
+              unitPrice: _parseFlexibleAmount(r.price.text),
+            );
+          }).toList();
 
     final receiptAmt = _isReceipt && _receiptCompactMode
         ? _parseFlexibleAmount(_receiptAmountCtrl.text)
@@ -2375,7 +2372,9 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    final categoryOptions = _isReceipt ? _receiptCategories : _invoiceCategories;
+    final categoryOptions = _isReceipt
+        ? _receiptCategories
+        : _invoiceCategories;
     final terbilangText = AppFormatters.rupiahTerbilang(_computedTotal);
 
     return Column(
@@ -2828,59 +2827,60 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final preset in (_isReceipt
-                            ? const [
-                                (
-                                  'receipt_suggest_dp30',
-                                  'DP 30%',
-                                  'DP Proyek',
-                                  0.30,
-                                ),
-                                (
-                                  'receipt_suggest_dp50',
-                                  'DP 50%',
-                                  'DP Proyek',
-                                  0.50,
-                                ),
-                                (
-                                  'receipt_suggest_termin',
-                                  'Cicilan / Termin',
-                                  'Cicilan / Termin',
-                                  0.40,
-                                ),
-                                (
-                                  'receipt_suggest_full',
-                                  'Pelunasan 100%',
-                                  'Pelunasan',
-                                  1.00,
-                                ),
-                              ]
-                            : const [
-                                (
-                                  'invoice_suggest_dp30',
-                                  'DP 30%',
-                                  'DP / Uang Muka',
-                                  0.30,
-                                ),
-                                (
-                                  'invoice_suggest_dp50',
-                                  'DP 50%',
-                                  'DP / Uang Muka',
-                                  0.50,
-                                ),
-                                (
-                                  'invoice_suggest_termin1',
-                                  'Termin 1 (40%)',
-                                  'Termin 1',
-                                  0.40,
-                                ),
-                                (
-                                  'invoice_suggest_full',
-                                  'Pelunasan 100%',
-                                  'Pelunasan',
-                                  1.00,
-                                ),
-                              ]))
+                        for (final preset
+                            in (_isReceipt
+                                ? const [
+                                    (
+                                      'receipt_suggest_dp30',
+                                      'DP 30%',
+                                      'DP Proyek',
+                                      0.30,
+                                    ),
+                                    (
+                                      'receipt_suggest_dp50',
+                                      'DP 50%',
+                                      'DP Proyek',
+                                      0.50,
+                                    ),
+                                    (
+                                      'receipt_suggest_termin',
+                                      'Cicilan / Termin',
+                                      'Cicilan / Termin',
+                                      0.40,
+                                    ),
+                                    (
+                                      'receipt_suggest_full',
+                                      'Pelunasan 100%',
+                                      'Pelunasan',
+                                      1.00,
+                                    ),
+                                  ]
+                                : const [
+                                    (
+                                      'invoice_suggest_dp30',
+                                      'DP 30%',
+                                      'DP / Uang Muka',
+                                      0.30,
+                                    ),
+                                    (
+                                      'invoice_suggest_dp50',
+                                      'DP 50%',
+                                      'DP / Uang Muka',
+                                      0.50,
+                                    ),
+                                    (
+                                      'invoice_suggest_termin1',
+                                      'Termin 1 (40%)',
+                                      'Termin 1',
+                                      0.40,
+                                    ),
+                                    (
+                                      'invoice_suggest_full',
+                                      'Pelunasan 100%',
+                                      'Pelunasan',
+                                      1.00,
+                                    ),
+                                  ]))
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ActionChip(
@@ -2899,9 +2899,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                                 ),
                               ),
                               backgroundColor: AppColors.primarySoft,
-                              side: const BorderSide(
-                                color: Color(0xFFBFDBFE),
-                              ),
+                              side: const BorderSide(color: Color(0xFFBFDBFE)),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -2922,11 +2920,10 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
               DropdownButtonFormField<String>(
                 key: const Key('create_invoice_recipient_dropdown'),
                 isExpanded: true,
-                initialValue: safeDropdownValue<String>(
-                  _recipientSelect,
-                  [...widget.clients.map((c) => '${c.id}'), '__manual__'],
-                  fallback: '__manual__',
-                ),
+                initialValue: safeDropdownValue<String>(_recipientSelect, [
+                  ...widget.clients.map((c) => '${c.id}'),
+                  '__manual__',
+                ], fallback: '__manual__'),
                 decoration: _invoiceFieldDeco(
                   _isReceipt ? 'Sudah Terima Dari' : 'Ditagih Kepada',
                   isRequired: true,
@@ -2971,7 +2968,8 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                   });
                 },
               ),
-              if (_recipientSelect == '__manual__' || widget.clients.isEmpty) ...[
+              if (_recipientSelect == '__manual__' ||
+                  widget.clients.isEmpty) ...[
                 const SizedBox(height: 8),
                 TextField(
                   key: const Key('create_invoice_recipient_input'),
@@ -3147,9 +3145,8 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                                       child: GestureDetector(
                                         key: Key('item_type_material_$i'),
                                         onTap: () => setState(
-                                          () =>
-                                              _itemRows[i].itemType =
-                                                  'material',
+                                          () => _itemRows[i].itemType =
+                                              'material',
                                         ),
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(

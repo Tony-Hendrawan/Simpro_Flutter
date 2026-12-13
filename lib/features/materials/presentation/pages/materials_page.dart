@@ -62,13 +62,14 @@ class _MaterialsPageState extends State<MaterialsPage>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(
-      length: 3,
-      vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
-    )..addListener(() {
-      if (mounted) setState(() {});
-    });
+    _tabCtrl =
+        TabController(
+          length: 3,
+          vsync: this,
+          initialIndex: widget.initialTabIndex.clamp(0, 2),
+        )..addListener(() {
+          if (mounted) setState(() {});
+        });
     _bloc = MaterialsBloc(
       getDashboardUseCase: GetMaterialsDashboardUseCase(_repo),
     );
@@ -579,7 +580,9 @@ class _MaterialsPageState extends State<MaterialsPage>
     final total = _stats['total_items'] ?? _materials.length;
     final low = _stats['low_stock_count'] ?? 0;
     final out = _stats['out_of_stock_count'] ?? 0;
-    final safe = _materials.where((m) => !m.isCritical && !m.isOutOfStock).length;
+    final safe = _materials
+        .where((m) => !m.isCritical && !m.isOutOfStock)
+        .length;
 
     Widget stat(String label, Object value, Color color) => Expanded(
       child: Padding(
@@ -671,43 +674,47 @@ class _MaterialsPageState extends State<MaterialsPage>
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                ('', 'Semua (${_stats['total_items'] ?? _materials.length})'),
-                ('low', 'Menipis (${_stats['low_stock_count'] ?? 0})'),
-                ('out', 'Habis (${_stats['out_of_stock_count'] ?? 0})'),
-                ('safe', 'Aman'),
-              ].map((f) {
-                final selected = _stockStatus == f.$1;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(
-                      f.$2,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? Colors.white : AppColors.ink,
+              children:
+                  [
+                    (
+                      '',
+                      'Semua (${_stats['total_items'] ?? _materials.length})',
+                    ),
+                    ('low', 'Menipis (${_stats['low_stock_count'] ?? 0})'),
+                    ('out', 'Habis (${_stats['out_of_stock_count'] ?? 0})'),
+                    ('safe', 'Aman'),
+                  ].map((f) {
+                    final selected = _stockStatus == f.$1;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          f.$2,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? Colors.white : AppColors.ink,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF1D4ED8),
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: selected
+                              ? const Color(0xFF1D4ED8)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        showCheckmark: false,
+                        onSelected: (_) {
+                          setState(() => _stockStatus = f.$1);
+                          _loadAll();
+                        },
                       ),
-                    ),
-                    selected: selected,
-                    selectedColor: const Color(0xFF1D4ED8),
-                    backgroundColor: Colors.white,
-                    side: BorderSide(
-                      color: selected
-                          ? const Color(0xFF1D4ED8)
-                          : const Color(0xFFE2E8F0),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    showCheckmark: false,
-                    onSelected: (_) {
-                      setState(() => _stockStatus = f.$1);
-                      _loadAll();
-                    },
-                  ),
-                );
-              }).toList(),
+                    );
+                  }).toList(),
             ),
           ),
           if (_fromCache)
@@ -982,7 +989,10 @@ class _MaterialsPageState extends State<MaterialsPage>
                         alignment: Alignment.centerRight,
                         child: OutlinedButton.icon(
                           onPressed: () => _returnLeftover(item),
-                          icon: const Icon(Icons.assignment_return_outlined, size: 15),
+                          icon: const Icon(
+                            Icons.assignment_return_outlined,
+                            size: 15,
+                          ),
                           label: Text(
                             'Kembalikan Sisa (${item.remainingReturnableQty} ${item.unit})',
                             style: const TextStyle(
@@ -1058,40 +1068,41 @@ class _MaterialsPageState extends State<MaterialsPage>
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                ('', 'Semua'),
-                ('in', 'Masuk'),
-                ('out', 'Keluar'),
-                ('return', 'Retur'),
-              ].map((f) {
-                final selected = _txTypeFilter == f.$1;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(
-                      f.$2,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? Colors.white : AppColors.ink,
+              children:
+                  [
+                    ('', 'Semua'),
+                    ('in', 'Masuk'),
+                    ('out', 'Keluar'),
+                    ('return', 'Retur'),
+                  ].map((f) {
+                    final selected = _txTypeFilter == f.$1;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          f.$2,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? Colors.white : AppColors.ink,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF1D4ED8),
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: selected
+                              ? const Color(0xFF1D4ED8)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _txTypeFilter = f.$1),
                       ),
-                    ),
-                    selected: selected,
-                    selectedColor: const Color(0xFF1D4ED8),
-                    backgroundColor: Colors.white,
-                    side: BorderSide(
-                      color: selected
-                          ? const Color(0xFF1D4ED8)
-                          : const Color(0xFFE2E8F0),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _txTypeFilter = f.$1),
-                  ),
-                );
-              }).toList(),
+                    );
+                  }).toList(),
             ),
           ),
           const SizedBox(height: 12),
@@ -1544,6 +1555,7 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
 
   late int _selectedMaterialId;
   String _txType = 'in';
+  bool _skipFinanceCharge = false;
   int?
   _selectedProjectId; // Default null pada Barang Masuk agar tidak memicu Auto-Forward.
   XFile? _deliveryPhoto;
@@ -1552,8 +1564,7 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedMaterialId =
-        widget.initialMaterialId ?? widget.materials.first.id;
+    _selectedMaterialId = widget.initialMaterialId ?? widget.materials.first.id;
   }
 
   @override
@@ -1585,11 +1596,9 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
         }
       }
       if (!mounted || picked == null) return;
-      final accepted = await filterPickedImagesWithinLimit(
-        context,
-        [picked],
-        remainingSlots: 1,
-      );
+      final accepted = await filterPickedImagesWithinLimit(context, [
+        picked,
+      ], remainingSlots: 1);
       if (!mounted || accepted.isEmpty) return;
       setState(() => _deliveryPhoto = accepted.first);
     } catch (e) {
@@ -1614,6 +1623,27 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
       return;
     }
     final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
+    final parsedDate = DateTime.tryParse(_dateCtrl.text.trim());
+    final today = DateTime.now();
+    final minDate = DateTime(
+      today.year,
+      today.month,
+      today.day,
+    ).subtract(const Duration(days: 30));
+    final maxDate = DateTime(today.year, today.month, today.day);
+    if (parsedDate == null ||
+        parsedDate.isBefore(minDate) ||
+        parsedDate.isAfter(maxDate)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tanggal transaksi harus antara hari ini dan maksimal 30 hari sebelumnya.',
+          ),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
     if (_txType == 'out' && _selectedProjectId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1642,6 +1672,7 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
         supplier: _txType == 'in' ? _supplierCtrl.text.trim() : null,
         projectId: _selectedProjectId,
         deliveryOrderFile: photoFile,
+        skipFinanceCharge: _skipFinanceCharge,
       );
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -1874,6 +1905,23 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
                   ),
                 ],
               ],
+              if (_txType == 'out') ...[
+                const SizedBox(height: 8),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Jangan catat sebagai biaya keuangan',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Gunakan untuk pemindahan stok internal tanpa beban proyek.',
+                    style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                  value: _skipFinanceCharge,
+                  onChanged: (value) =>
+                      setState(() => _skipFinanceCharge = value),
+                ),
+              ],
               if (_txType == 'out' || widget.projects.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int?>(
@@ -2023,14 +2071,14 @@ class _ReturnLeftoverDialogState extends State<_ReturnLeftoverDialog> {
         ElevatedButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Periksa kembali data yang wajib diisi.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Periksa kembali data yang wajib diisi.'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+              return;
+            }
             Navigator.pop(context, (
               quantity: int.tryParse(_qtyCtrl.text.trim()) ?? 1,
               notes: _notesCtrl.text.trim(),

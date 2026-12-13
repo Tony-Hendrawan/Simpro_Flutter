@@ -17,6 +17,7 @@ class ExportReportUseCase {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
+    List<String> reportSections = const [],
     void Function(int percent, String stage)? onProgress,
   }) {
     return _repository.export(
@@ -30,6 +31,7 @@ class ExportReportUseCase {
       includeSummary: includeSummary,
       includeNotes: includeNotes,
       includeDetails: includeDetails,
+      reportSections: reportSections,
       onProgress: onProgress,
     );
   }

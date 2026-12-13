@@ -21,6 +21,7 @@ class ReportPreviewLoadRequested extends ReportsExportEvent {
   final bool includeSummary;
   final bool includeNotes;
   final bool includeDetails;
+  final List<String> reportSections;
 
   const ReportPreviewLoadRequested({
     required this.reportType,
@@ -32,6 +33,7 @@ class ReportPreviewLoadRequested extends ReportsExportEvent {
     this.includeSummary = true,
     this.includeNotes = true,
     this.includeDetails = true,
+    this.reportSections = const [],
   });
 
   @override
@@ -45,6 +47,7 @@ class ReportPreviewLoadRequested extends ReportsExportEvent {
     includeSummary,
     includeNotes,
     includeDetails,
+    reportSections,
   ];
 }
 
@@ -59,6 +62,7 @@ class ReportExportRequested extends ReportsExportEvent {
   final bool includeSummary;
   final bool includeNotes;
   final bool includeDetails;
+  final List<String> reportSections;
 
   const ReportExportRequested({
     required this.reportType,
@@ -71,6 +75,7 @@ class ReportExportRequested extends ReportsExportEvent {
     this.includeSummary = true,
     this.includeNotes = true,
     this.includeDetails = true,
+    this.reportSections = const [],
   });
 
   @override
@@ -85,5 +90,6 @@ class ReportExportRequested extends ReportsExportEvent {
     includeSummary,
     includeNotes,
     includeDetails,
+    reportSections,
   ];
 }

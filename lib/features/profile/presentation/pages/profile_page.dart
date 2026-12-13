@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
@@ -39,6 +41,16 @@ class ProfileBody extends StatefulWidget {
 
 class _ProfileBodyState extends State<ProfileBody> {
   bool _isOffline = false;
+
+  Future<void> _openLegalPage(String path) async {
+    final uri = Uri.parse(AppConfig.serverOrigin + path);
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Halaman belum dapat dibuka. Periksa konfigurasi server.')),
+      );
+    }
+  }
 
   Future<void> _refreshProfile() async {
     if (!AppServices.isInitialized) return;
@@ -369,6 +381,36 @@ class _ProfileBodyState extends State<ProfileBody> {
                       subtitle: 'Semua Data Tersinkron',
                       onTap: () => OutboxQueueSheet.show(context),
                     ),
+                ]),
+                const SizedBox(height: 14),
+                _buildSectionLabel('Bantuan & Privasi'),
+                _buildCardGroup([
+                  _ProfileMenuTile(
+                    rowKey: const Key('profile_privacy_policy_row'),
+                    icon: Icons.privacy_tip_outlined,
+                    accentColor: const Color(0xFF1D4ED8),
+                    title: 'Kebijakan Privasi',
+                    subtitle: 'Cara SIMPRO memproses dan melindungi data Anda',
+                    onTap: () => _openLegalPage('/privacy-policy'),
+                  ),
+                  const Divider(height: 1, indent: 64),
+                  _ProfileMenuTile(
+                    rowKey: const Key('profile_delete_account_row'),
+                    icon: Icons.person_remove_outlined,
+                    accentColor: const Color(0xFFB91C1C),
+                    title: 'Permintaan Penghapusan Akun',
+                    subtitle: 'Hubungi administrator untuk menghapus akun atau data',
+                    onTap: () => _openLegalPage('/delete-account'),
+                  ),
+                  const Divider(height: 1, indent: 64),
+                  _ProfileMenuTile(
+                    rowKey: const Key('profile_support_row'),
+                    icon: Icons.support_agent_outlined,
+                    accentColor: const Color(0xFF047857),
+                    title: 'Support SIMPRO',
+                    subtitle: 'Dapatkan bantuan penggunaan aplikasi',
+                    onTap: () => _openLegalPage('/support'),
+                  ),
                 ]),
                 const SizedBox(height: 14),
                 const LogoutCard(),
