@@ -50,7 +50,23 @@ jobs:
           set -euo pipefail
           test -n "$API_BASE_URL" || { echo 'Missing repository variable API_BASE_URL'; exit 1; }
           test -n "$FIREBASE_GOOGLE_SERVICES_JSON_B64" || { echo 'Missing secret FIREBASE_GOOGLE_SERVICES_JSON_B64'; exit 1; }
-          printf '{"API_BASE_URL":"%s"}\n' "$API_BASE_URL" > env.prod.json
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          api_base_url = os.environ["API_BASE_URL"].strip()
+          if api_base_url.startswith("API_BASE_URL="):
+              api_base_url = api_base_url.split("=", 1)[1].strip()
+          api_base_url = api_base_url.strip('"\'')
+          if not api_base_url.startswith(("http://", "https://")):
+              raise SystemExit("API_BASE_URL must contain only a valid http:// or https:// URL")
+          Path("env.prod.json").write_text(
+              json.dumps({"API_BASE_URL": api_base_url}) + "\n",
+              encoding="utf-8",
+          )
+          PYTHON
+
           python3 - <<'PYTHON'
           import base64
           import binascii
