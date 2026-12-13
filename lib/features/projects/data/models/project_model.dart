@@ -18,6 +18,8 @@ class ProjectModel extends ProjectEntity {
     required super.manager,
     super.startDate,
     super.endDate,
+    super.isPendingSync,
+    super.localCreatedAt,
   });
 
   factory ProjectModel.fromJson(Map<String, dynamic> json) {
@@ -30,8 +32,11 @@ class ProjectModel extends ProjectEntity {
       code: json['project_code']?.toString() ?? json['code']?.toString() ?? '-',
       name: json['name']?.toString() ?? '-',
       location: json['location']?.toString() ?? '-',
-      clientId: (client?['id'] as num?)?.toInt() ?? (json['client_id'] as num?)?.toInt(),
-      clientName: client?['name']?.toString() ??
+      clientId:
+          (client?['id'] as num?)?.toInt() ??
+          (json['client_id'] as num?)?.toInt(),
+      clientName:
+          client?['name']?.toString() ??
           client?['company']?.toString() ??
           json['client_name']?.toString() ??
           '-',
@@ -45,6 +50,10 @@ class ProjectModel extends ProjectEntity {
       manager: json['manager']?.toString() ?? '-',
       startDate: json['start_date']?.toString(),
       endDate: json['end_date']?.toString(),
+      isPendingSync: json['is_pending_sync'] == true,
+      localCreatedAt: DateTime.tryParse(
+        json['local_created_at']?.toString() ?? '',
+      ),
     );
   }
 }
