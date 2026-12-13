@@ -4,6 +4,8 @@ import '../../domain/entities/report_export_result.dart';
 import '../../domain/entities/report_preview_entity.dart';
 import '../../domain/entities/reports_metadata_entity.dart';
 
+enum ReportExportStatus { idle, waitingConnection, processing, success, failed }
+
 class ReportsExportState extends Equatable {
   final ReportsMetadataEntity? metadata;
   final ReportPreviewEntity? preview;
@@ -19,6 +21,7 @@ class ReportsExportState extends Equatable {
   final String? feedback;
   final bool feedbackSuccess;
   final int feedbackId;
+  final ReportExportStatus exportStatus;
 
   const ReportsExportState({
     this.metadata,
@@ -35,6 +38,7 @@ class ReportsExportState extends Equatable {
     this.feedback,
     this.feedbackSuccess = false,
     this.feedbackId = 0,
+    this.exportStatus = ReportExportStatus.idle,
   });
 
   ReportsExportState copyWith({
@@ -56,6 +60,7 @@ class ReportsExportState extends Equatable {
     String? feedback,
     bool? feedbackSuccess,
     int? feedbackId,
+    ReportExportStatus? exportStatus,
   }) {
     return ReportsExportState(
       metadata: metadata ?? this.metadata,
@@ -78,6 +83,7 @@ class ReportsExportState extends Equatable {
       feedback: feedback,
       feedbackSuccess: feedbackSuccess ?? this.feedbackSuccess,
       feedbackId: feedbackId ?? this.feedbackId,
+      exportStatus: exportStatus ?? this.exportStatus,
     );
   }
 
@@ -97,5 +103,6 @@ class ReportsExportState extends Equatable {
     feedback,
     feedbackSuccess,
     feedbackId,
+    exportStatus,
   ];
 }
