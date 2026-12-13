@@ -628,16 +628,11 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
   @override
   void initState() {
     super.initState();
-    _controller =
-        AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 260),
-          value: 1.0,
-        )..addStatusListener((status) {
-          if (status == AnimationStatus.completed && mounted) {
-            setState(() {});
-          }
-        });
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 120),
+      value: 1.0,
+    );
     _curved = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
@@ -662,56 +657,40 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
 
   @override
   Widget build(BuildContext context) {
-    final goingForward = widget.currentIndex >= widget.previousIndex;
     final isTransitioning =
         _controller.isAnimating &&
         widget.previousIndex != widget.currentIndex;
-
-    final enterSlide = Tween<Offset>(
-      begin: Offset(goingForward ? 0.06 : -0.06, 0),
-      end: Offset.zero,
-    ).animate(_curved);
-    final exitSlide = Tween<Offset>(
-      begin: Offset.zero,
-      end: Offset(goingForward ? -0.05 : 0.05, 0),
-    ).animate(_curved);
 
     return Stack(
       fit: StackFit.expand,
       children: List.generate(widget.children.length, (i) {
         final isActive = i == widget.currentIndex;
         final isExiting = isTransitioning && i == widget.previousIndex;
-        final boundedChild = RepaintBoundary(child: widget.children[i]);
-
         if (!isActive && !isExiting) {
           return Offstage(
             offstage: true,
-            child: TickerMode(enabled: false, child: boundedChild),
-          );
-        }
-
-        if (isExiting) {
-          return IgnorePointer(
-            child: FadeTransition(
-              opacity: _exitOpacity,
-              child: SlideTransition(
-                position: exitSlide,
-                child: boundedChild,
-              ),
+            child: TickerMode(
+              enabled: false,
+              child: widget.children[i],
             ),
           );
         }
 
-        if (!isTransitioning) {
-          return boundedChild;
+        final boundedChild = RepaintBoundary(child: widget.children[i]);
+        if (isExiting) {
+          return IgnorePointer(
+            child: FadeTransition(
+              opacity: _exitOpacity,
+              child: boundedChild,
+            ),
+          );
         }
+
+        if (!isTransitioning) return boundedChild;
 
         return FadeTransition(
           opacity: _curved,
-          child: SlideTransition(
-            position: enterSlide,
-            child: boundedChild,
-          ),
+          child: boundedChild,
         );
       }),
     );
