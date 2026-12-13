@@ -64,7 +64,7 @@ class _ClientsPageState extends State<ClientsPage> {
       _bloc.load(search: _searchCtrl.text, category: _selectedCategory);
 
   Future<void> _openFormSheet([ClientEntity? existing]) async {
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showModalBottomSheet<ClientEntity?>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -76,8 +76,21 @@ class _ClientsPageState extends State<ClientsPage> {
       ),
     );
 
-    if (saved == true && mounted) {
+    if (saved != null && mounted) {
       unawaited(_load());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved.isPendingSync
+                ? 'Data ${saved.category.toLowerCase()} ditampilkan di kartu dan masuk antrean sinkronisasi.'
+                : 'Data ${saved.category.toLowerCase()} berhasil disimpan.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: saved.isPendingSync
+              ? AppColors.warning
+              : AppColors.success,
+        ),
+      );
     }
   }
 
@@ -450,6 +463,14 @@ Color _categoryAccent(String category) => switch (category.toLowerCase()) {
   'klien' => AppColors.primary,
   _ => AppColors.primary,
 };
+
+String _normalizeClientPhone(String input) {
+  var digits = input.trim().replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.startsWith('08')) {
+    digits = '62${digits.substring(1)}';
+  }
+  return digits;
+}
 
 String _clientInitials(String name) {
   final parts = name
@@ -1118,7 +1139,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
       'category': _category,
-      'phone': _phoneCtrl.text.trim(),
+      'phone': _normalizeClientPhone(_phoneCtrl.text),
       if (isEdit) ...{
         'company': company.isEmpty ? null : company,
         'email': email.isEmpty ? null : email,
@@ -1132,13 +1153,11 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
       },
     };
     try {
-      if (!isEdit) {
-        await widget.repo.createClient(payload);
-      } else {
-        await widget.repo.updateClient(widget.existing!.id, payload);
-      }
+      final savedClient = !isEdit
+          ? await widget.repo.createClient(payload)
+          : await widget.repo.updateClient(widget.existing!.id, payload);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, savedClient);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -1390,8 +1409,11 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                           ),
                           validator: (v) {
                             final val = (v ?? '').trim();
-                            if (!RegExp(r'^[0-9+\-\s]{8,20}$').hasMatch(val)) {
-                              return 'Nomor telepon tidak valid (8-20 digit)';
+                            final normalized = _normalizeClientPhone(val);
+                            if (!RegExp(
+                              r'^62[0-9]{7,18}$',
+                            ).hasMatch(normalized)) {
+                              return 'Nomor telepon harus diawali 08 atau 62 dan berisi 9-20 digit';
                             }
                             return null;
                           },
