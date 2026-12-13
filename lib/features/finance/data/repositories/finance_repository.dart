@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
@@ -387,8 +389,10 @@ class FinanceRepository implements FinanceRepositoryContract {
             row.path != '/finance/transactions') {
           continue;
         }
-        final decoded = await AppServices.instance.outbox.decodePayload(row.payloadJson);
-        final m = decoded;
+        final decoded = jsonDecode(row.payloadJson);
+        final m = decoded is Map
+            ? Map<String, dynamic>.from(decoded)
+            : const <String, dynamic>{};
         final rawExtra = m['extra_data'];
         final extraMap = rawExtra is Map
             ? Map<String, dynamic>.from(rawExtra)
@@ -482,33 +486,6 @@ class FinanceRepository implements FinanceRepositoryContract {
       method: 'POST',
       path: '/finance/transactions',
       payload: body,
-    );
-    if (outcome.status == EnqueueStatus.rejectedByServer) {
-      throw ApiException(outcome.message);
-    }
-    if (outcome.status == EnqueueStatus.queuedOffline) {
-      throw FinanceOfflineQueuedException(outcome.message);
-    }
-    return outcome.message;
-  }
-
-  @override
-  Future<String> storeTransactionsBatch({
-    required int projectId,
-    required List<Map<String, dynamic>> items,
-  }) async {
-    if (!AppServices.isInitialized) {
-      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
-    }
-    final payload = <String, dynamic>{'project_id': projectId, 'items': items};
-    final outcome = await AppServices.instance.outbox.submitOrQueue(
-      kind: 'finance.transaction.batch.create',
-      entityType: 'finance_transaction_batch',
-      operation: 'create',
-      label: 'Catat ${items.length} transaksi kas',
-      method: 'POST',
-      path: '/finance/transactions',
-      payload: payload,
     );
     if (outcome.status == EnqueueStatus.rejectedByServer) {
       throw ApiException(outcome.message);

@@ -19,7 +19,6 @@ abstract interface class ReportsRepositoryContract {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
-    List<String> reportSections = const [],
   });
 
   Future<ReportExportResult> export({
@@ -33,7 +32,6 @@ abstract interface class ReportsRepositoryContract {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
-    List<String> reportSections = const [],
     void Function(int percent, String stage)? onProgress,
   });
 }

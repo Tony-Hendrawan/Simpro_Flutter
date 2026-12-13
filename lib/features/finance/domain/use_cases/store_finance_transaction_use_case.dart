@@ -27,19 +27,3 @@ class StoreFinanceTransactionUseCase {
     );
   }
 }
-
-class StoreFinanceTransactionsBatchUseCase {
-  final FinanceRepositoryContract _repository;
-
-  const StoreFinanceTransactionsBatchUseCase(this._repository);
-
-  Future<String> call({
-    required int projectId,
-    required List<Map<String, dynamic>> items,
-  }) {
-    return _repository.storeTransactionsBatch(
-      projectId: projectId,
-      items: items,
-    );
-  }
-}

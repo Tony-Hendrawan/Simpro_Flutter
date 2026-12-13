@@ -50,7 +50,6 @@ class ReportsRepository implements ReportsRepositoryContract {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
-    List<String> reportSections = const [],
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -67,7 +66,6 @@ class ReportsRepository implements ReportsRepositoryContract {
       'include_summary': includeSummary ? '1' : '0',
       'include_notes': includeNotes ? '1' : '0',
       'include_details': includeDetails ? '1' : '0',
-      if (reportSections.isNotEmpty) 'report_sections[]': reportSections,
     };
 
     final response = await AppServices.instance.apiClient.get(
@@ -159,16 +157,17 @@ class ReportsRepository implements ReportsRepositoryContract {
         .whereType<List>()
         .map((r) => List<dynamic>.from(r))
         .toList();
-    final summary = (data['summary'] as List? ?? const []).whereType<Map>().map(
-      (raw) {
-        final m = Map<String, dynamic>.from(raw);
-        return ReportSummaryMetric(
-          label: m['label']?.toString() ?? '',
-          value: m['value']?.toString() ?? '0',
-          tone: m['tone']?.toString() ?? 'slate',
-        );
-      },
-    ).toList();
+    final summary = (data['summary'] as List? ?? const [])
+        .whereType<Map>()
+        .map((raw) {
+          final m = Map<String, dynamic>.from(raw);
+          return ReportSummaryMetric(
+            label: m['label']?.toString() ?? '',
+            value: m['value']?.toString() ?? '0',
+            tone: m['tone']?.toString() ?? 'slate',
+          );
+        })
+        .toList();
 
     return ReportPreviewEntity(
       reportType: data['report_type']?.toString() ?? '',
@@ -194,7 +193,6 @@ class ReportsRepository implements ReportsRepositoryContract {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
-    List<String> reportSections = const [],
     void Function(int percent, String stage)? onProgress,
   }) async {
     if (!AppServices.isInitialized) {
@@ -214,7 +212,6 @@ class ReportsRepository implements ReportsRepositoryContract {
       'include_summary': includeSummary,
       'include_notes': includeNotes,
       'include_details': includeDetails,
-      if (reportSections.isNotEmpty) 'report_sections[]': reportSections,
     };
 
     if (format == 'json') {

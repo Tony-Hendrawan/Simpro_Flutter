@@ -133,16 +133,12 @@ class LocalNotificationService {
         final title = '${raw['title'] ?? 'Pemberitahuan SIMPRO'}'.trim();
         final body = '${raw['message'] ?? ''}'.trim();
         final targetType = '${raw['target_type'] ?? ''}'.trim();
-        final targetId = (raw['target_id'] as num?)?.toInt();
 
         await _showHeadsUp(
           notificationId: id.hashCode & 0x7fffffff,
           title: title.isEmpty ? 'Pemberitahuan SIMPRO' : title,
           body: body.isEmpty ? 'Ada pembaruan status terbaru.' : body,
-          payload: _routeForNotification(
-            targetType: targetType,
-            targetId: targetId,
-          ),
+          payload: targetType == 'site_survey' ? '/surveys' : '/notifications',
         );
       }
 
@@ -156,25 +152,6 @@ class LocalNotificationService {
       // Abaikan kegagalan jaringan sementara; akan dicoba pada siklus berikutnya.
     } finally {
       _checking = false;
-    }
-  }
-
-  String _routeForNotification({required String targetType, int? targetId}) {
-    switch (targetType) {
-      case 'site_survey':
-        return '/surveys';
-      case 'material_request':
-        return '/material-requests';
-      case 'equipment':
-        return '/equipments';
-      case 'invoice':
-        return '/invoices';
-      case 'finance_transaction':
-        return '/finance';
-      case 'project':
-        return targetId == null ? '/projects' : '/projects/$targetId';
-      default:
-        return '/notifications';
     }
   }
 

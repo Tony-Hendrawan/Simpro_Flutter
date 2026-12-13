@@ -128,9 +128,7 @@ class AppConfig {
     }
 
     final uri = Uri.tryParse(value);
-    if (uri == null ||
-        uri.host.isEmpty ||
-        (uri.scheme != 'http' && uri.scheme != 'https')) {
+    if (uri == null || uri.host.isEmpty || (uri.scheme != 'http' && uri.scheme != 'https')) {
       throw const FormatException('Format URL server tidak valid.');
     }
 
@@ -152,41 +150,31 @@ class AppConfig {
 
   /// Bangun [Uri] absolut untuk endpoint API relatif (misal `/dashboard`).
   static Uri uri(String path, [Map<String, dynamic>? query]) {
-    final isAbsolute =
-        path.startsWith('http://') || path.startsWith('https://');
-    final cleanPath = isAbsolute
-        ? Uri.parse(path)
-        : Uri.parse(_baseUrl).replace(
-            path:
-                '${Uri.parse(_baseUrl).path}${path.startsWith('/') ? path : '/$path'}',
-          );
-    if (query == null || query.isEmpty) return cleanPath;
-
-    // Keep list values as repeated query keys so Laravel receives arrays.
-    final pairs = <String>[];
-    for (final entry in query.entries) {
-      final value = entry.value;
-      if (value == null) continue;
-      final values = value is Iterable ? value : [value];
-      for (final item in values) {
-        final text = '$item';
-        if (text.isEmpty) continue;
-        pairs.add(
-          '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(text)}',
-        );
-      }
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      final absolute = Uri.parse(path);
+      if (query == null || query.isEmpty) return absolute;
+      return absolute.replace(
+        queryParameters: {
+          ...absolute.queryParameters,
+          ...query.map((k, v) => MapEntry(k, '$v')),
+        },
+      );
     }
-    if (pairs.isEmpty) return cleanPath;
 
-    final existing = cleanPath.queryParametersAll.entries
-        .expand(
-          (entry) => entry.value.map(
-            (value) =>
-                '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(value)}',
-          ),
-        )
-        .toList();
-    return cleanPath.replace(query: [...existing, ...pairs].join('&'));
+    final cleanPath = path.startsWith('/') ? path : '/$path';
+    final base = Uri.parse(_baseUrl);
+    final sanitizedQuery = query == null || query.isEmpty
+        ? null
+        : Map.fromEntries(
+            query.entries
+                .where((e) => e.value != null && '${e.value}'.isNotEmpty)
+                .map((e) => MapEntry(e.key, '${e.value}')),
+          );
+
+    return base.replace(
+      path: '${base.path}$cleanPath',
+      queryParameters: sanitizedQuery == null || sanitizedQuery.isEmpty ? null : sanitizedQuery,
+    );
   }
 
   /// Origin server aktif tanpa `/api/v1`, mis. `http://10.0.2.2:8000` atau `https://simpro.domain.com`.

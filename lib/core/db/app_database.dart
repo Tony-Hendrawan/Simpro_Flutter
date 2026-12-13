@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import 'app_database_platform.dart';
-import '../security/local_data_protector.dart';
 
 part 'app_database.g.dart';
 
@@ -67,10 +66,6 @@ class OutboxItems extends Table {
   IntColumn get attempts => integer().withDefault(const Constant(0))();
   TextColumn get lastError => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
-  DateTimeColumn get expiresAt => dateTime().nullable()();
-  IntColumn get maxAttempts => integer().withDefault(const Constant(5))();
-  DateTimeColumn get lastAttemptAt => dateTime().nullable()();
-  TextColumn get terminalReason => text().nullable()();
 }
 
 @DriftDatabase(
@@ -79,12 +74,10 @@ class OutboxItems extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
-  static final LocalDataProtector _dataProtector = LocalDataProtector();
-
   factory AppDatabase.open() => createPlatformDatabase();
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -106,12 +99,6 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await m.createTable(localEntities);
       }
-      if (from < 5) {
-        await m.addColumn(outboxItems, outboxItems.expiresAt);
-        await m.addColumn(outboxItems, outboxItems.maxAttempts);
-        await m.addColumn(outboxItems, outboxItems.lastAttemptAt);
-        await m.addColumn(outboxItems, outboxItems.terminalReason);
-      }
     },
   );
 
@@ -123,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
     )..where((t) => t.key.equals(key))).getSingleOrNull();
     if (row == null) return null;
     try {
-      final decoded = await _dataProtector.decryptJson(row.json);
+      final decoded = jsonDecode(row.json);
       return decoded is Map<String, dynamic> ? decoded : null;
     } on FormatException {
       return null;
@@ -136,7 +123,7 @@ class AppDatabase extends _$AppDatabase {
     )..where((t) => t.key.equals(key))).getSingleOrNull();
     if (row == null) return null;
     try {
-      final decoded = await _dataProtector.decryptJson(row.json);
+      final decoded = jsonDecode(row.json);
       return decoded is List<dynamic> ? decoded : null;
     } on FormatException {
       return null;
@@ -150,12 +137,11 @@ class AppDatabase extends _$AppDatabase {
     return row?.fetchedAt;
   }
 
-  Future<void> writeCache(String key, Object value) async {
-    final encrypted = await _dataProtector.encryptJson(value);
-    await into(cacheEntries).insertOnConflictUpdate(
+  Future<void> writeCache(String key, Object value) {
+    return into(cacheEntries).insertOnConflictUpdate(
       CacheEntriesCompanion.insert(
         key: key,
-        json: encrypted,
+        json: jsonEncode(value),
         fetchedAt: DateTime.now(),
       ),
     );
@@ -181,13 +167,12 @@ class AppDatabase extends _$AppDatabase {
               ..where((t) => t.entityType.equals(entityType))
               ..where((t) => t.localId.equals(localId)))
             .getSingleOrNull();
-    final encryptedPayload = await _dataProtector.encryptJson(payload);
     final companion = LocalEntitiesCompanion(
       entityType: Value(entityType),
       localId: Value(localId),
       serverId: Value(serverId),
       status: Value(status),
-      payloadJson: Value(encryptedPayload),
+      payloadJson: Value(jsonEncode(payload)),
       lastError: Value(lastError),
       updatedAt: Value(DateTime.now()),
     );
@@ -198,11 +183,6 @@ class AppDatabase extends _$AppDatabase {
         localEntities,
       )..where((t) => t.id.equals(existing.id))).write(companion);
     }
-  }
-
-  Future<Map<String, dynamic>> decodeLocalEntityPayload(LocalEntity entity) async {
-    final decoded = await _dataProtector.decryptJson(entity.payloadJson);
-    return decoded is Map<String, dynamic> ? decoded : const {};
   }
 
   Future<List<LocalEntity>> localEntitiesByType(String entityType) {
@@ -270,8 +250,6 @@ class AppDatabase extends _$AppDatabase {
     String? serverEntityId,
     int? dependsOn,
     int priority = 100,
-    int maxAttempts = 5,
-    DateTime? expiresAt,
   }) {
     return into(outboxItems).insert(
       OutboxItemsCompanion.insert(
@@ -288,14 +266,11 @@ class AppDatabase extends _$AppDatabase {
         payloadJson: Value(jsonEncode(payload)),
         filesJson: Value(jsonEncode(files)),
         createdAt: DateTime.now(),
-        expiresAt: Value(expiresAt ?? DateTime.now().add(const Duration(days: 7))),
-        maxAttempts: Value(maxAttempts),
       ),
     );
   }
 
   Future<List<OutboxItem>> pendingOutbox() async {
-    await expireOutbox();
     final rows =
         await (select(outboxItems)
               ..where((t) => t.status.equals('pending'))
@@ -351,57 +326,24 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> clearOutbox() => delete(outboxItems).go();
 
-  Future<List<OutboxItem>> expiredOutbox() {
-    final now = DateTime.now();
-    return (select(outboxItems)
-          ..where((t) => t.status.isIn(['pending', 'failed']))
-          ..where((t) => t.expiresAt.isSmallerThanValue(now)))
-        .get();
-  }
-
-  Future<void> expireOutbox() async {
-    await customUpdate(
-      "UPDATE outbox_items SET status = 'expired', terminal_reason = ?, last_error = ? WHERE status IN ('pending', 'failed') AND expires_at IS NOT NULL AND expires_at < ?",
-      variables: [
-        const Variable<String>('expired'),
-        const Variable<String>('Data kedaluwarsa dan tidak dikirim otomatis.'),
-        Variable<DateTime>(DateTime.now()),
-      ],
-      updates: {outboxItems},
-    );
-  }
-
   Future<void> markOutboxSyncing(int id) {
     return (update(outboxItems)..where((t) => t.id.equals(id))).write(
-      OutboxItemsCompanion(
-        status: const Value('syncing'),
-        lastAttemptAt: Value(DateTime.now()),
-      ),
+      const OutboxItemsCompanion(status: Value('syncing')),
     );
   }
 
   Future<void> markOutboxPendingRetry(int id, String error) {
     return customUpdate(
-      "UPDATE outbox_items SET status = CASE WHEN attempts + 1 >= max_attempts THEN 'failed' ELSE 'pending' END, attempts = attempts + 1, last_attempt_at = ?, terminal_reason = CASE WHEN attempts + 1 >= max_attempts THEN ? ELSE NULL END, last_error = ? WHERE id = ?",
-      variables: [
-        Variable<DateTime>(DateTime.now()),
-        const Variable<String>('max_attempts'),
-        Variable<String>(error),
-        Variable<int>(id),
-      ],
+      "UPDATE outbox_items SET status = 'pending', attempts = attempts + 1, last_error = ? WHERE id = ?",
+      variables: [Variable<String>(error), Variable<int>(id)],
       updates: {outboxItems},
     );
   }
 
   Future<void> markOutboxFailed(int id, String error) {
     return customUpdate(
-      "UPDATE outbox_items SET status = 'failed', attempts = attempts + 1, last_attempt_at = ?, terminal_reason = ?, last_error = ? WHERE id = ?",
-      variables: [
-        Variable<DateTime>(DateTime.now()),
-        const Variable<String>('server_rejected'),
-        Variable<String>(error),
-        Variable<int>(id),
-      ],
+      "UPDATE outbox_items SET status = 'failed', attempts = attempts + 1, last_error = ? WHERE id = ?",
+      variables: [Variable<String>(error), Variable<int>(id)],
       updates: {outboxItems},
     );
   }
@@ -412,8 +354,6 @@ class AppDatabase extends _$AppDatabase {
         status: const Value('conflict'),
         attempts: const Value.absent(),
         lastError: Value(error),
-        lastAttemptAt: Value(DateTime.now()),
-        terminalReason: const Value('conflict'),
         conflictPayload: Value(payload),
       ),
     );
@@ -426,13 +366,9 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> retryOutbox(int id) {
     return (update(outboxItems)..where((t) => t.id.equals(id))).write(
-      OutboxItemsCompanion(
-        status: const Value('pending'),
-        attempts: const Value(0),
-        lastError: const Value(null),
-        lastAttemptAt: const Value(null),
-        terminalReason: const Value(null),
-        expiresAt: Value(DateTime.now().add(const Duration(days: 7))),
+      const OutboxItemsCompanion(
+        status: Value('pending'),
+        lastError: Value(null),
       ),
     );
   }

@@ -48,8 +48,6 @@ dependencies:
   pdfrx: ^3.0.0
   shared_preferences: ^2.5.5
   workmanager: ^0.10.10
-  url_launcher: ^6.3.2
-  cryptography: ^2.7.0
 
 dev_dependencies:
 

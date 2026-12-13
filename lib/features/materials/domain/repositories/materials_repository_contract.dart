@@ -27,6 +27,5 @@ abstract interface class MaterialsRepositoryContract {
     int? projectId,
     String? deliveryOrderPath,
     MaterialAttachment? deliveryOrderFile,
-    bool skipFinanceCharge = false,
   });
 }

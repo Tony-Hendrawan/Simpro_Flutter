@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../../../core/di/app_services.dart';
@@ -41,10 +42,7 @@ class DocumentsRepository implements DocumentsRepositoryContract {
         },
       );
       if (category == 'semua' && search.trim().isEmpty) {
-        // Cache is best effort; an unavailable local key must not hide fresh API data.
-        try {
-          await services.db.writeCache(cacheKey, response.dataList);
-        } catch (_) {}
+        await services.db.writeCache(cacheKey, response.dataList);
       }
       final serverDocs = response.dataList
           .whereType<Map>()
@@ -91,8 +89,10 @@ class DocumentsRepository implements DocumentsRepositoryContract {
             row.path != '/documents') {
           continue;
         }
-        final decoded = await AppServices.instance.outbox.decodePayload(row.payloadJson);
-        final fields = decoded;
+        final decoded = jsonDecode(row.payloadJson);
+        final fields = decoded is Map
+            ? Map<String, dynamic>.from(decoded)
+            : const <String, dynamic>{};
         pending.add(
           DocumentEntity(
             id: -row.id,

@@ -24,20 +24,15 @@ class AppPermissions {
   static const materialsView = 'materials.view';
   static const materialsCreate = 'materials.create';
   static const materialsEdit = 'materials.edit';
-  static const materialsDelete = 'materials.delete';
-  static const materialsDeleteRequested = 'materials.delete_requested';
 
   static const materialRequestsView = 'material_requests.view';
   static const materialRequestsCreate = 'material_requests.create';
   static const materialRequestsViewAll = 'material_requests.view_all';
   static const materialRequestsApprove = 'material_requests.approve';
-  static const materialRequestsEdit = 'material_requests.edit';
-  static const materialRequestsDelete = 'material_requests.delete';
 
   static const equipmentsView = 'equipments.view';
   static const equipmentsCreate = 'equipments.create';
   static const equipmentsEdit = 'equipments.edit';
-  static const equipmentsDelete = 'equipments.delete';
 
   static const financeView = 'finance.view';
   static const financeCreate = 'finance.create';
@@ -45,17 +40,14 @@ class AppPermissions {
   static const documentsView = 'documents.view';
   static const documentsCreate = 'documents.create';
   static const documentsDelete = 'documents.delete';
-  static const documentsArchive = 'documents.archive';
 
   static const reportsView = 'reports.view';
   static const reportsExport = 'reports.export';
-  static const reportsRecentExports = 'reports.recent_exports';
 
   static const usersView = 'users.view';
   static const usersCreate = 'users.create';
   static const usersEdit = 'users.edit';
   static const usersManagePermissions = 'users.manage_permissions';
-  static const usersDelete = 'users.delete';
 
   static const siteSurveysView = 'site-surveys.view';
   static const siteSurveysCreate = 'site-surveys.create';
@@ -68,7 +60,6 @@ class AppPermissions {
   static const siteSurveysRequestsEdit = 'site-surveys.requests.edit';
 
   static const settingsView = 'settings.view';
-  static const settingsEdit = 'settings.edit';
   static const settingsBackupDatabase = 'settings.backup_database';
 }
 
@@ -177,108 +168,59 @@ class AccessControl {
       AppPermissions.dashboardView,
       AppPermissions.dashboardActivities,
       AppPermissions.clientsView,
-      AppPermissions.clientsCreate,
-      AppPermissions.clientsEdit,
-      AppPermissions.clientsDelete,
       AppPermissions.projectsView,
-      AppPermissions.projectsCreate,
-      AppPermissions.projectsEdit,
-      AppPermissions.projectsDelete,
       AppPermissions.progressView,
       AppPermissions.progressCreate,
       AppPermissions.materialsView,
-      AppPermissions.materialsCreate,
-      AppPermissions.materialsEdit,
-      AppPermissions.materialsDelete,
-      AppPermissions.materialsDeleteRequested,
       AppPermissions.materialRequestsView,
       AppPermissions.materialRequestsViewAll,
-      AppPermissions.materialRequestsCreate,
-      AppPermissions.materialRequestsEdit,
-      AppPermissions.materialRequestsDelete,
       AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
-      AppPermissions.equipmentsCreate,
-      AppPermissions.equipmentsEdit,
-      AppPermissions.equipmentsDelete,
       AppPermissions.financeView,
-      AppPermissions.financeCreate,
       AppPermissions.documentsView,
-      AppPermissions.documentsCreate,
-      AppPermissions.documentsDelete,
-      AppPermissions.documentsArchive,
       AppPermissions.reportsView,
       AppPermissions.reportsExport,
-      AppPermissions.reportsRecentExports,
       AppPermissions.usersView,
-      AppPermissions.usersCreate,
-      AppPermissions.usersEdit,
-      AppPermissions.usersDelete,
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
-      AppPermissions.siteSurveysEdit,
-      AppPermissions.siteSurveysApprove,
-      AppPermissions.siteSurveysDelete,
       AppPermissions.siteSurveysRequestsView,
       AppPermissions.siteSurveysRequestsViewAll,
       AppPermissions.siteSurveysRequestsCreate,
       AppPermissions.siteSurveysRequestsEdit,
+      AppPermissions.siteSurveysEdit,
+      AppPermissions.siteSurveysApprove,
+      AppPermissions.siteSurveysDelete,
       AppPermissions.settingsView,
-      AppPermissions.settingsEdit,
       AppPermissions.settingsBackupDatabase,
     },
     'admin': {
       AppPermissions.dashboardView,
       AppPermissions.dashboardActivities,
       AppPermissions.clientsView,
-      AppPermissions.clientsCreate,
-      AppPermissions.clientsEdit,
-      AppPermissions.clientsDelete,
       AppPermissions.projectsView,
-      AppPermissions.projectsCreate,
-      AppPermissions.projectsEdit,
-      AppPermissions.projectsDelete,
       AppPermissions.progressView,
       AppPermissions.progressCreate,
       AppPermissions.materialsView,
-      AppPermissions.materialsCreate,
-      AppPermissions.materialsEdit,
-      AppPermissions.materialsDelete,
       AppPermissions.materialRequestsView,
       AppPermissions.materialRequestsViewAll,
-      AppPermissions.materialRequestsCreate,
-      AppPermissions.materialRequestsEdit,
-      AppPermissions.materialRequestsDelete,
       AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
-      AppPermissions.equipmentsCreate,
-      AppPermissions.equipmentsEdit,
-      AppPermissions.equipmentsDelete,
       AppPermissions.financeView,
-      AppPermissions.financeCreate,
       AppPermissions.documentsView,
-      AppPermissions.documentsCreate,
-      AppPermissions.documentsDelete,
-      AppPermissions.documentsArchive,
       AppPermissions.reportsView,
       AppPermissions.reportsExport,
-      AppPermissions.reportsRecentExports,
       AppPermissions.usersView,
-      AppPermissions.usersCreate,
-      AppPermissions.usersEdit,
-      AppPermissions.usersDelete,
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
-      AppPermissions.siteSurveysEdit,
-      AppPermissions.siteSurveysApprove,
       AppPermissions.siteSurveysRequestsView,
       AppPermissions.siteSurveysRequestsViewAll,
       AppPermissions.siteSurveysRequestsCreate,
       AppPermissions.siteSurveysRequestsEdit,
+      AppPermissions.siteSurveysEdit,
+      AppPermissions.siteSurveysApprove,
       AppPermissions.settingsView,
-      AppPermissions.settingsEdit,
       AppPermissions.settingsBackupDatabase,
     },
     'pengawas': {
@@ -289,11 +231,8 @@ class AccessControl {
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
       AppPermissions.materialRequestsCreate,
-      AppPermissions.materialRequestsEdit,
-      AppPermissions.materialRequestsDelete,
       AppPermissions.equipmentsView,
       AppPermissions.documentsView,
-      AppPermissions.documentsCreate,
       AppPermissions.reportsView,
       AppPermissions.siteSurveysRequestsView,
       AppPermissions.siteSurveysRequestsCreate,
@@ -303,17 +242,10 @@ class AccessControl {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
       AppPermissions.materialsView,
-      AppPermissions.materialsCreate,
-      AppPermissions.materialsEdit,
-      AppPermissions.materialsDelete,
       AppPermissions.materialRequestsView,
       AppPermissions.materialRequestsViewAll,
-      AppPermissions.materialRequestsEdit,
       AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
-      AppPermissions.equipmentsCreate,
-      AppPermissions.equipmentsEdit,
-      AppPermissions.equipmentsDelete,
       AppPermissions.documentsView,
       AppPermissions.reportsView,
     },
@@ -321,7 +253,6 @@ class AccessControl {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
       AppPermissions.materialRequestsView,
-      AppPermissions.materialRequestsEdit,
       AppPermissions.financeView,
       AppPermissions.financeCreate,
       AppPermissions.documentsView,
@@ -380,7 +311,9 @@ class PermissionGuard extends StatelessWidget {
   Scaffold _buildDeniedScaffold(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(title: const Text('Akses Ditolak')),
+      appBar: AppBar(
+        title: const Text('Akses Ditolak'),
+      ),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

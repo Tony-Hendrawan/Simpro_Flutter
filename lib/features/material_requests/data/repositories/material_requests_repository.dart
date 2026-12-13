@@ -231,7 +231,7 @@ class MaterialRequestsRepository implements MaterialRequestsRepositoryContract {
       entityType: 'material_request',
       operation: 'update',
       serverEntityId: '$id',
-      label: 'Perbarui status Pengajuan Material',
+      label: 'Perbarui status pengajuan material',
       method: 'PATCH',
       path: '/material-requests/$id/status',
       payload: body,

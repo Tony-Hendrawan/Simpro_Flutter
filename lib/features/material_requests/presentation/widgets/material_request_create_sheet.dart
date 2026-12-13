@@ -248,7 +248,8 @@ class _MaterialRequestCreateSheetState
         if (item.equipmentId == null) {
           setState(() {
             _expandedIndex = i;
-            _errorText = 'Pilih alat berat yang tersedia pada Item #${i + 1}.';
+            _errorText =
+                'Pilih alat berat yang tersedia pada Item #${i + 1}.';
           });
           return;
         }
@@ -294,7 +295,8 @@ class _MaterialRequestCreateSheetState
           if (item.matchedMaterialId == null) {
             setState(() {
               _expandedIndex = i;
-              _errorText = 'Pilih barang dari stok gudang pada Item #${i + 1}.';
+              _errorText =
+                  'Pilih barang dari stok gudang pada Item #${i + 1}.';
             });
             return;
           }
@@ -342,8 +344,11 @@ class _MaterialRequestCreateSheetState
         : '${summaryNames.first} (+${summaryNames.length - 1} item)';
 
     final outcome = await widget.repo.createRequest(
-      label: 'Pengajuan Material $labelSummary — ${proj?['name'] ?? ''}',
-      payload: {'project_id': _projectId, 'items': itemsPayload},
+      label: 'Pengajuan $labelSummary — ${proj?['name'] ?? ''}',
+      payload: {
+        'project_id': _projectId,
+        'items': itemsPayload,
+      },
     );
     if (!mounted) return;
 
@@ -645,14 +650,11 @@ class _MaterialRequestCreateSheetState
                         width: double.infinity,
                         child: ElevatedButton.icon(
                           key: const Key('mr_submit_close_button'),
-                          onPressed: _saving
-                              ? null
-                              : () => _submit(keepOpen: false),
+                          onPressed:
+                              _saving ? null : () => _submit(keepOpen: false),
                           icon: const Icon(Icons.send_rounded, size: 16),
                           label: Text(
-                            _saving
-                                ? 'Mengirim...'
-                                : 'Kirim Pengajuan Material',
+                            _saving ? 'Mengirim...' : 'Kirim Pengajuan',
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -672,9 +674,8 @@ class _MaterialRequestCreateSheetState
                       const SizedBox(height: 4),
                       TextButton.icon(
                         key: const Key('mr_submit_keep_open_button'),
-                        onPressed: _saving
-                            ? null
-                            : () => _submit(keepOpen: true),
+                        onPressed:
+                            _saving ? null : () => _submit(keepOpen: true),
                         icon: const Icon(Icons.add_rounded, size: 16),
                         label: const Text(
                           'Kirim & Buat Baru',
@@ -830,7 +831,10 @@ class _MaterialRequestCreateSheetState
         ),
       ),
     ];
-    final validUnitValues = [...units, _RequestDraftItem.customUnitSentinel];
+    final validUnitValues = [
+      ...units,
+      _RequestDraftItem.customUnitSentinel,
+    ];
     final safeUnit = safeDropdownValue<String>(
       item.selectedUnit,
       validUnitValues,
@@ -844,7 +848,8 @@ class _MaterialRequestCreateSheetState
         'Setelah disetujui & dibayar, barang masuk ke Stok Khusus Gudang.',
       'equipment' =>
         'Setelah disetujui & dibayar, barang dicatat sebagai aset alat baru.',
-      _ => 'Barang langsung dikirim & dipakai habis di proyek tujuan.',
+      _ =>
+        'Barang langsung dikirim & dipakai habis di proyek tujuan.',
     };
 
     return AnimatedSize(
@@ -1000,12 +1005,13 @@ class _MaterialRequestCreateSheetState
                           ),
                           TextButton.icon(
                             key: const Key('mr_refresh_options_button'),
-                            onPressed: _refreshingOptions
-                                ? null
-                                : _refreshOptions,
+                            onPressed:
+                                _refreshingOptions ? null : _refreshOptions,
                             icon: const Icon(Icons.refresh_rounded, size: 15),
                             label: Text(
-                              _refreshingOptions ? 'Memuat...' : 'Muat Ulang',
+                              _refreshingOptions
+                                  ? 'Memuat...'
+                                  : 'Muat Ulang',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
@@ -1063,15 +1069,16 @@ class _MaterialRequestCreateSheetState
                   ),
                   child: const Text(
                     'Pinjam Alat internal tidak dikenakan biaya pembelian/tarif sewa (kecuali pengajuan kategori Sewa). Setelah disetujui Owner, status alat berubah menjadi Dipinjam ke proyek.',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF1E40AF)),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF1E40AF),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 TextFormField(
                   controller: item.notesCtrl,
-                  decoration: widget.decoBuilder(
-                    'Catatan pemakaian (opsional)',
-                  ),
+                  decoration: widget.decoBuilder('Catatan pemakaian (opsional)'),
                 ),
               ],
             ] else ...[
@@ -1151,7 +1158,8 @@ class _MaterialRequestCreateSheetState
                           if (u.isNotEmpty) {
                             final match = _unitOptions
                                 .where(
-                                  (opt) => opt.toLowerCase() == u.toLowerCase(),
+                                  (opt) =>
+                                      opt.toLowerCase() == u.toLowerCase(),
                                 )
                                 .firstOrNull;
                             if (match != null) {
@@ -1175,87 +1183,75 @@ class _MaterialRequestCreateSheetState
                   },
                 ),
               ] else ...[
-                Autocomplete<Map<String, dynamic>>(
-                  optionsBuilder: (textEditingValue) {
-                    final q = textEditingValue.text.trim().toLowerCase();
-                    if (q.isEmpty) {
-                      return _options.warehouseMaterials.take(6);
+              Autocomplete<Map<String, dynamic>>(
+                optionsBuilder: (textEditingValue) {
+                  final q = textEditingValue.text.trim().toLowerCase();
+                  if (q.isEmpty) {
+                    return _options.warehouseMaterials.take(6);
+                  }
+                  return _options.warehouseMaterials.where((m) {
+                    final name = (m['name'] ?? '').toString().toLowerCase();
+                    return name.contains(q);
+                  }).take(6);
+                },
+                displayStringForOption: (m) => '${m['name'] ?? ''}',
+                onSelected: (m) {
+                  setState(() {
+                    item.nameCtrl.text = '${m['name'] ?? ''}';
+                    item.matchedMaterialId = _safeInt(m['id']);
+                    final u = (m['unit'] ?? '').toString().trim();
+                    if (u.isNotEmpty) {
+                      final match = _unitOptions
+                          .where((opt) => opt.toLowerCase() == u.toLowerCase())
+                          .firstOrNull;
+                      if (match != null) {
+                        item.selectedUnit = match;
+                      } else {
+                        item.selectedUnit =
+                            _RequestDraftItem.customUnitSentinel;
+                        item.customUnitCtrl.text = u;
+                      }
                     }
-                    return _options.warehouseMaterials
-                        .where((m) {
-                          final name = (m['name'] ?? '')
-                              .toString()
-                              .toLowerCase();
-                          return name.contains(q);
-                        })
-                        .take(6);
-                  },
-                  displayStringForOption: (m) => '${m['name'] ?? ''}',
-                  onSelected: (m) {
-                    setState(() {
-                      item.nameCtrl.text = '${m['name'] ?? ''}';
-                      item.matchedMaterialId = _safeInt(m['id']);
-                      final u = (m['unit'] ?? '').toString().trim();
-                      if (u.isNotEmpty) {
-                        final match = _unitOptions
-                            .where(
-                              (opt) => opt.toLowerCase() == u.toLowerCase(),
-                            )
-                            .firstOrNull;
-                        if (match != null) {
-                          item.selectedUnit = match;
-                        } else {
-                          item.selectedUnit =
-                              _RequestDraftItem.customUnitSentinel;
-                          item.customUnitCtrl.text = u;
-                        }
+                    final price =
+                        (m['effective_price'] as num?)?.toInt() ?? 0;
+                    if (price > 0) {
+                      item.priceCtrl.text = RupiahInputFormatter.formatDigits(
+                        '$price',
+                      );
+                    }
+                  });
+                },
+                fieldViewBuilder: (ctx, textCtrl, focusNode, onFieldSubmitted) {
+                  if (textCtrl.text != item.nameCtrl.text &&
+                      !focusNode.hasFocus) {
+                    textCtrl.text = item.nameCtrl.text;
+                  }
+                  return TextFormField(
+                    key: idx == 0 ? const Key('mr_item0_name_field') : null,
+                    controller: textCtrl,
+                    focusNode: focusNode,
+                    onChanged: (v) {
+                      item.nameCtrl.text = v;
+                      if (item.matchedMaterialId != null) {
+                        item.matchedMaterialId = null;
                       }
-                      final price =
-                          (m['effective_price'] as num?)?.toInt() ?? 0;
-                      if (price > 0) {
-                        item.priceCtrl.text = RupiahInputFormatter.formatDigits(
-                          '$price',
-                        );
-                      }
-                    });
-                  },
-                  fieldViewBuilder:
-                      (ctx, textCtrl, focusNode, onFieldSubmitted) {
-                        if (textCtrl.text != item.nameCtrl.text &&
-                            !focusNode.hasFocus) {
-                          textCtrl.text = item.nameCtrl.text;
-                        }
-                        return TextFormField(
-                          key: idx == 0
-                              ? const Key('mr_item0_name_field')
-                              : null,
-                          controller: textCtrl,
-                          focusNode: focusNode,
-                          onChanged: (v) {
-                            item.nameCtrl.text = v;
-                            if (item.matchedMaterialId != null) {
-                              item.matchedMaterialId = null;
-                            }
-                          },
-                          decoration: widget
-                              .decoBuilder(
-                                'Nama Material / Jasa',
-                                labelWidget: const _RequiredLabel(
-                                  'Nama Material / Jasa',
-                                ),
-                              )
-                              .copyWith(
-                                hintText: 'Cth: Semen, Paku, Besi 10mm...',
-                              ),
-                          validator: (v) =>
-                              (item.mode == 'material' &&
-                                  item.procurementType != 'warehouse' &&
-                                  (v == null || v.trim().isEmpty))
-                              ? 'Wajib diisi'
-                              : null,
-                        );
-                      },
-                ),
+                    },
+                    decoration: widget
+                        .decoBuilder(
+                          'Nama Material / Jasa',
+                          labelWidget: const _RequiredLabel(
+                            'Nama Material / Jasa',
+                          ),
+                        )
+                        .copyWith(hintText: 'Cth: Semen, Paku, Besi 10mm...'),
+                    validator: (v) => (item.mode == 'material' &&
+                            item.procurementType != 'warehouse' &&
+                            (v == null || v.trim().isEmpty))
+                        ? 'Wajib diisi'
+                        : null,
+                  );
+                },
+              ),
               ],
               const SizedBox(height: 10),
               Row(
@@ -1422,7 +1418,10 @@ class _MaterialRequestCreateSheetState
                         ),
                         DropdownMenuItem(
                           value: 'sewa',
-                          child: Text('Sewa', style: TextStyle(fontSize: 12.5)),
+                          child: Text(
+                            'Sewa',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
                         ),
                         DropdownMenuItem(
                           value: 'warehouse',
@@ -1458,9 +1457,7 @@ class _MaterialRequestCreateSheetState
                     Expanded(
                       flex: 5,
                       child: TextFormField(
-                        key: idx == 0
-                            ? const Key('mr_item0_price_field')
-                            : null,
+                        key: idx == 0 ? const Key('mr_item0_price_field') : null,
                         controller: item.priceCtrl,
                         keyboardType: TextInputType.number,
                         inputFormatters: [
@@ -1492,7 +1489,9 @@ class _MaterialRequestCreateSheetState
                           decoration: BoxDecoration(
                             color: const Color(0xFFF8FAFC),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            border: Border.all(
+                              color: const Color(0xFFE2E8F0),
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
