@@ -464,7 +464,7 @@ class _FinancePageState extends State<FinancePage> {
     }
     if (!mounted) return;
 
-    final saved = await showDialog<bool>(
+    final saved = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => Dialog(
@@ -483,8 +483,14 @@ class _FinancePageState extends State<FinancePage> {
       ),
     );
 
-    if (saved == true && mounted) {
-      _load();
+    if (saved != null && mounted) {
+      unawaited(_load());
+      _showSnack(
+        saved == 'queued'
+            ? 'Transaksi disimpan di perangkat dan masuk antrean sinkronisasi.'
+            : 'Transaksi berhasil disimpan.',
+        bg: saved == 'queued' ? AppColors.warning : AppColors.success,
+      );
     }
   }
 
@@ -2576,7 +2582,18 @@ class _BatchCreateTransactionSheetState
       controller.text.replaceAll(RegExp(r'[^0-9]'), '');
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Periksa nominal, kategori, tanggal, dan keterangan transaksi.'),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
     final items = <Map<String, dynamic>>[];
     for (final draft in _drafts) {
       final category = _categoryFor(draft);
@@ -2605,16 +2622,10 @@ class _BatchCreateTransactionSheetState
         projectId: _projectId,
         items: items,
       );
-      if (mounted) Navigator.pop(context, true);
-    } on FinanceOfflineQueuedException catch (error) {
+      if (mounted) Navigator.pop(context, 'success');
+    } on FinanceOfflineQueuedException {
       if (!mounted) return;
-      Navigator.pop(context, true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.message),
-          backgroundColor: const Color(0xFFD97706),
-        ),
-      );
+      Navigator.pop(context, 'queued');
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -2756,7 +2767,13 @@ class _BatchCreateTransactionSheetState
               controller: draft.amount,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: _input(hint: '0'),
+              decoration: _input(hint: '0').copyWith(
+                prefixText: 'Rp ',
+                prefixStyle: const TextStyle(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               validator: (value) =>
                   (double.tryParse(_amountText(draft.amount)) ?? 0) <= 0
                   ? 'Nominal wajib lebih dari 0'
@@ -2921,6 +2938,28 @@ class _BatchCreateTransactionSheetState
                 ),
               ),
               const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.cloud_sync_outlined, size: 16, color: AppColors.primary),
+                    SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Data tersimpan lokal lebih dahulu dan akan otomatis disinkronkan saat internet tersedia.',
+                        style: TextStyle(fontSize: 11, color: AppColors.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               Expanded(
                 child: ListView(
                   controller: _scrollController,
@@ -2968,6 +3007,7 @@ class _BatchCreateTransactionSheetState
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
+                  key: const Key('finance_transaction_save_button'),
                   onPressed: _saving ? null : _submit,
                   icon: _saving
                       ? const SizedBox(
@@ -2981,7 +3021,7 @@ class _BatchCreateTransactionSheetState
                       : const Icon(Icons.save_rounded),
                   label: Text(
                     _saving
-                        ? 'Menyimpan...'
+                        ? 'Menyimpan transaksi...'
                         : 'Simpan ${_drafts.length} Transaksi',
                   ),
                 ),
