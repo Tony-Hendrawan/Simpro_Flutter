@@ -341,7 +341,10 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                         _DetailInfoRow(label: 'Merk / Tipe', value: eq.brand!),
                         const SizedBox(height: 8),
                       ],
-                      _DetailInfoRow(label: 'Kondisi Fisik', value: eq.condition),
+                      _DetailInfoRow(
+                        label: 'Kondisi Fisik',
+                        value: eq.condition,
+                      ),
                       const SizedBox(height: 8),
                       _DetailInfoRow(
                         label: 'Tarif Harian',
@@ -546,7 +549,10 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                       ),
                       if ((r.notes ?? '').trim().isNotEmpty) ...[
                         const SizedBox(height: 10),
-                        _DetailInfoRow(label: 'Catatan', value: r.notes!.trim()),
+                        _DetailInfoRow(
+                          label: 'Catatan',
+                          value: r.notes!.trim(),
+                        ),
                       ],
                     ],
                   ),
@@ -699,7 +705,8 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           animation: _tabCtrl.animation ?? _tabCtrl,
           builder: (context, _) {
             final current =
-                (_tabCtrl.animation?.value ?? _tabCtrl.index.toDouble()).round();
+                (_tabCtrl.animation?.value ?? _tabCtrl.index.toDouble())
+                    .round();
             return Row(
               children: [
                 _SegmentedTabItem(
@@ -1198,10 +1205,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                           ),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 10),
-                            child: Divider(
-                              height: 1,
-                              color: Color(0xFFE2E8F0),
-                            ),
+                            child: Divider(height: 1, color: Color(0xFFE2E8F0)),
                           ),
                           Row(
                             children: [
@@ -1780,9 +1784,7 @@ class _EquipmentCreateSheetState extends State<_EquipmentCreateSheet> {
                       key: const Key('equipment_create_qty_field'),
                       controller: _qtyCtrl,
                       keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: widget
                           .decoBuilder(
                             'Jumlah Unit',
@@ -1940,6 +1942,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
   final _rateCtrl = TextEditingController();
   late final List<ProjectModel> _effectiveProjects;
   late String _status;
+  late String _condition;
   int? _projectId;
   bool _hasRate = false;
   bool _saving = false;
@@ -1981,6 +1984,10 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
       if (AccessControl.isOwner || eq.status == 'dipinjam') 'dipinjam',
       'diservis',
     ];
+    _condition =
+        const ['Baik', 'Perlu Perhatian', 'Rusak Ringan'].contains(eq.condition)
+        ? eq.condition
+        : 'Baik';
     _status = safeDropdownValue<String>(
       eq.status,
       allowedStatuses,
@@ -2020,6 +2027,7 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
         status: _status,
         currentProjectId: _status == 'dipinjam' ? _projectId : null,
         dailyCost: borrowRate,
+        condition: _condition,
         notes: _notesCtrl.text,
         allowWithoutDp: allowWithoutDp,
       );
@@ -2314,6 +2322,29 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
                   ],
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Kondisi Fisik Terkini',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 7,
+              runSpacing: 6,
+              children: const ['Baik', 'Perlu Perhatian', 'Rusak Ringan']
+                  .map(
+                    (condition) => ChoiceChip(
+                      label: Text(condition, style: TextStyle(fontSize: 11.5)),
+                      selected: _condition == condition,
+                      onSelected: (_) => setState(() => _condition = condition),
+                    ),
+                  )
+                  .toList(),
             ),
             const SizedBox(height: 12),
             TextField(

@@ -48,7 +48,8 @@ class _FinancePageState extends State<FinancePage> {
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
   late final FinanceBloc _bloc;
-  late final StoreFinanceTransactionUseCase _storeTransactionUseCase;
+  late final StoreFinanceTransactionsBatchUseCase
+  _storeTransactionsBatchUseCase;
   late final VoidFinanceTransactionUseCase _voidTransactionUseCase;
   late final GetFinanceCategoriesUseCase _getCategoriesUseCase;
 
@@ -74,14 +75,16 @@ class _FinancePageState extends State<FinancePage> {
 
   Timer? _debounce;
   bool _loading = true;
-  bool _loadingCategories = false;
+
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _bloc = FinanceBloc(getDashboardUseCase: GetFinanceDashboardUseCase(_repo));
-    _storeTransactionUseCase = StoreFinanceTransactionUseCase(_repo);
+    _storeTransactionsBatchUseCase = StoreFinanceTransactionsBatchUseCase(
+      _repo,
+    );
     _voidTransactionUseCase = VoidFinanceTransactionUseCase(_repo);
     _getCategoriesUseCase = GetFinanceCategoriesUseCase(_repo);
     _load();
@@ -122,14 +125,10 @@ class _FinancePageState extends State<FinancePage> {
 
   Future<void> _loadCategories() async {
     if (!mounted) return;
-    setState(() => _loadingCategories = true);
     try {
       final cats = await _getCategoriesUseCase();
       if (mounted) setState(() => _categories = cats);
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _loadingCategories = false);
-    }
+    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -288,7 +287,9 @@ class _FinancePageState extends State<FinancePage> {
         if (_dateTo != null && _dateTo!.isBefore(picked)) _dateTo = picked;
       } else {
         _dateTo = picked;
-        if (_dateFrom != null && picked.isBefore(_dateFrom!)) _dateFrom = picked;
+        if (_dateFrom != null && picked.isBefore(_dateFrom!)) {
+          _dateFrom = picked;
+        }
       }
     });
     _load();
@@ -463,18 +464,22 @@ class _FinancePageState extends State<FinancePage> {
     }
     if (!mounted) return;
 
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showDialog<bool>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) => _CreateTransactionSheet(
-        projects: projects,
-        categories: _categories,
-        storeTransactionUseCase: _storeTransactionUseCase,
-        initialType: _tabIndex == 1 ? 'income' : 'expense',
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 720),
+          child: _BatchCreateTransactionSheet(
+            projects: projects,
+            categories: _categories,
+            storeTransactionsBatchUseCase: _storeTransactionsBatchUseCase,
+            initialType: _tabIndex == 1 ? 'income' : 'expense',
+          ),
+        ),
       ),
     );
 
@@ -811,93 +816,6 @@ class _FinancePageState extends State<FinancePage> {
     reasonCtrl.dispose();
   }
 
-  Future<void> _openCategoryForm({Map<String, dynamic>? existing}) async {
-    final nameCtrl = TextEditingController(
-      text: existing?['name']?.toString() ?? '',
-    );
-    String type = existing?['type']?.toString() == 'income'
-        ? 'income'
-        : 'expense';
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(
-            existing == null ? 'Tambah Kategori Keuangan' : 'Ubah Kategori',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Kategori *',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Nama kategori wajib diisi'
-                      : null,
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: type,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipe *',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'income', child: Text('Pemasukan')),
-                    DropdownMenuItem(
-                      value: 'expense',
-                      child: Text('Pengeluaran'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => type = v);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (saved == true && mounted) {
-      try {
-        final msg = existing == null
-            ? await _repo.createCategory(name: nameCtrl.text, type: type)
-            : await _repo.updateCategory(
-                (existing['id'] as num).toInt(),
-                name: nameCtrl.text,
-                type: type,
-              );
-        _showSnack(msg);
-        await _loadCategories();
-      } catch (e) {
-        _showSnack(e.toString(), isError: true);
-      }
-    }
-    nameCtrl.dispose();
-  }
-
   Widget _detailRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 7),
@@ -956,10 +874,10 @@ class _FinancePageState extends State<FinancePage> {
     final selectedProjectLabel = _projectIdFilter == null
         ? 'Semua Proyek'
         : _projects
-              .where((p) => p.id == _projectIdFilter)
-              .map((p) => p.name)
-              .firstOrNull ??
-          'Proyek Dipilih';
+                  .where((p) => p.id == _projectIdFilter)
+                  .map((p) => p.name)
+                  .firstOrNull ??
+              'Proyek Dipilih';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -1470,10 +1388,7 @@ class _FinancePageState extends State<FinancePage> {
                   color: const Color(0xFF047857).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
-                  Icons.copy_rounded,
-                  color: Color(0xFF047857),
-                ),
+                child: const Icon(Icons.copy_rounded, color: Color(0xFF047857)),
               ),
               title: const Text(
                 'Salin Ringkasan Periode Ini',
@@ -1876,9 +1791,7 @@ class _FinancePageState extends State<FinancePage> {
     final targetType = _tabIndex == 1 ? 'income' : 'expense';
     final matching = _data.transactions.where((tx) {
       final txCat = tx.category.trim().isEmpty ? 'Lainnya' : tx.category;
-      return tx.type == targetType &&
-          txCat == stat.category &&
-          !tx.isVoided;
+      return tx.type == targetType && txCat == stat.category && !tx.isVoided;
     }).toList();
 
     await showModalBottomSheet<void>(
@@ -2049,51 +1962,42 @@ class _FinancePageState extends State<FinancePage> {
     );
   }
 
-  Widget _buildHistoryTopBar(bool canManageCategories) {
+  Widget _buildHistoryTopBar(bool canCreate) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Expanded(
-          child: Text(
-            'Riwayat Transaksi',
-            style: TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Riwayat Buku Kas',
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              SizedBox(height: 3),
+              Text(
+                'Catatan manual, sistem, dan buku kas terintegrasi dalam satu daftar.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              ),
+            ],
           ),
         ),
-        if (canManageCategories)
-          OutlinedButton.icon(
-            onPressed: () {
-              showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.white,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-                ),
-                builder: (_) => Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                  child: SingleChildScrollView(
-                    child: _buildCategoriesTab(canManageCategories),
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Icons.category_outlined, size: 16),
-            label: const Text('Kelola Kategori'),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
+        if (canCreate)
+          IconButton(
+            tooltip: 'Catat transaksi',
+            onPressed: _openCreateTransaction,
+            icon: const Icon(
+              Icons.add_circle_outline_rounded,
+              color: Color(0xFF1D4ED8),
             ),
           ),
       ],
     );
   }
-
-
 
   Widget _buildFilterCard(String selectedProjectLabel) {
     final presets = const [
@@ -2562,428 +2466,433 @@ class _FinancePageState extends State<FinancePage> {
       }).toList(),
     );
   }
+}
 
-  Widget _buildCategoriesTab(bool canManage) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Kategori Keuangan',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              if (canManage)
-                ElevatedButton.icon(
-                  key: const Key('finance_add_category_button'),
-                  onPressed: () => _openCategoryForm(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1D4ED8),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text(
-                    'Tambah',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_loadingCategories)
-            const Center(child: CircularProgressIndicator())
-          else if (_categories.isEmpty)
-            const Text(
-              'Belum ada kategori keuangan.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-            )
-          else
-            ..._categories.map((cat) {
-              final id = (cat['id'] as num?)?.toInt() ?? 0;
-              final name = cat['name']?.toString() ?? '-';
-              final type = cat['type']?.toString() ?? 'expense';
-              final isActive = cat['is_active'] != false;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              _typeBadge(type),
-                              const SizedBox(width: 6),
-                              Text(
-                                isActive ? 'Aktif' : 'Nonaktif',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: isActive
-                                      ? const Color(0xFF047857)
-                                      : AppColors.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (canManage) ...[
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        onPressed: () => _openCategoryForm(existing: cat),
-                      ),
-                      Switch(
-                        value: isActive,
-                        onChanged: (_) async {
-                          try {
-                            final msg = await _repo.toggleCategory(id);
-                            _showSnack(msg);
-                            await _loadCategories();
-                          } catch (e) {
-                            _showSnack(e.toString(), isError: true);
-                          }
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
-    );
+class _FinanceDraft {
+  _FinanceDraft({required this.type}) : date = DateTime.now();
+
+  String type;
+  String categoryKey = '__manual__';
+  DateTime date;
+  final amount = TextEditingController();
+  final description = TextEditingController();
+  final customCategory = TextEditingController();
+  final customExtras = <String, TextEditingController>{};
+
+  void dispose() {
+    amount.dispose();
+    description.dispose();
+    customCategory.dispose();
+    for (final controller in customExtras.values) {
+      controller.dispose();
+    }
   }
 }
 
-
-
-
-
-class _CreateTransactionSheet extends StatefulWidget {
+class _BatchCreateTransactionSheet extends StatefulWidget {
   final List<ProjectModel> projects;
   final List<Map<String, dynamic>> categories;
-  final StoreFinanceTransactionUseCase storeTransactionUseCase;
+  final StoreFinanceTransactionsBatchUseCase storeTransactionsBatchUseCase;
   final String initialType;
 
-  const _CreateTransactionSheet({
+  const _BatchCreateTransactionSheet({
     required this.projects,
     required this.categories,
-    required this.storeTransactionUseCase,
-    this.initialType = 'expense',
+    required this.storeTransactionsBatchUseCase,
+    required this.initialType,
   });
 
   @override
-  State<_CreateTransactionSheet> createState() =>
-      _CreateTransactionSheetState();
+  State<_BatchCreateTransactionSheet> createState() =>
+      _BatchCreateTransactionSheetState();
 }
 
-class _CreateTransactionSheetState extends State<_CreateTransactionSheet> {
+class _BatchCreateTransactionSheetState
+    extends State<_BatchCreateTransactionSheet> {
   final _formKey = GlobalKey<FormState>();
-  final _amountCtrl = TextEditingController();
-  final _descCtrl = TextEditingController();
-  final _customCatCtrl = TextEditingController();
-
+  final _scrollController = ScrollController();
   late int _projectId;
-  String _type = 'expense';
-  String _selectedCatKey = '__manual__';
-  DateTime _date = DateTime.now();
+  late final List<_FinanceDraft> _drafts;
   bool _saving = false;
-
-  final List<(TextEditingController k, TextEditingController v)> _customRows =
-      [];
 
   @override
   void initState() {
     super.initState();
     _projectId = widget.projects.first.id;
-    _type = widget.initialType;
-    _syncDefaultCategoryForType();
+    _drafts = [_newDraft()];
   }
 
-  void _syncDefaultCategoryForType() {
-    final filtered = _categoriesForType();
-    if (filtered.isNotEmpty) {
-      _selectedCatKey = '${filtered.first['id']}';
-    } else {
-      _selectedCatKey = '__manual__';
+  _FinanceDraft _newDraft() {
+    final draft = _FinanceDraft(type: widget.initialType);
+    final categories = _categoriesFor(draft.type);
+    if (categories.isNotEmpty) draft.categoryKey = '${categories.first['id']}';
+    _syncDynamicFields(draft);
+    return draft;
+  }
+
+  List<Map<String, dynamic>> _categoriesFor(String type) => widget.categories
+      .where(
+        (category) =>
+            category['type']?.toString() == type &&
+            category['is_active'] != false,
+      )
+      .toList();
+
+  Map<String, dynamic>? _categoryFor(_FinanceDraft draft) {
+    for (final category in widget.categories) {
+      if ('${category['id']}' == draft.categoryKey) return category;
+    }
+    return null;
+  }
+
+  List<Map<String, dynamic>> _fieldsFor(_FinanceDraft draft) {
+    final raw = _categoryFor(draft)?['custom_fields'];
+    return raw is List
+        ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : const [];
+  }
+
+  void _syncDynamicFields(_FinanceDraft draft) {
+    final fields = _fieldsFor(draft);
+    final keys = fields
+        .map((field) => field['key']?.toString() ?? '')
+        .where((key) => key.isNotEmpty)
+        .toSet();
+    for (final key in draft.customExtras.keys.toList()) {
+      if (!keys.contains(key)) draft.customExtras.remove(key)?.dispose();
+    }
+    for (final key in keys) {
+      draft.customExtras.putIfAbsent(key, TextEditingController.new);
     }
   }
 
-  List<Map<String, dynamic>> _categoriesForType() {
-    return widget.categories
-        .where((c) => c['type']?.toString() == _type && c['is_active'] != false)
-        .toList();
-  }
+  String _date(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
-  @override
-  void dispose() {
-    _amountCtrl.dispose();
-    _descCtrl.dispose();
-    _customCatCtrl.dispose();
-    for (final (k, v) in _customRows) {
-      k.dispose();
-      v.dispose();
-    }
-    super.dispose();
-  }
+  String _displayDate(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
-  Widget _requiredLabel(String text) {
-    return Text.rich(
-      TextSpan(
-        text: '$text ',
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: AppColors.ink,
-        ),
-        children: const [
-          TextSpan(
-            text: '*',
-            style: TextStyle(
-              color: Color(0xFFDC2626),
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _formatDots(int val) {
-    final s = val.toString();
-    final buf = StringBuffer();
-    for (int i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) buf.write('.');
-      buf.write(s[i]);
-    }
-    return buf.toString();
-  }
-
-  String _toDisplayDate(DateTime d) {
-    final day = d.day.toString().padLeft(2, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    final y = d.year.toString().padLeft(4, '0');
-    return '$day/$m/$y';
-  }
-
-  String _toApiDate(DateTime d) {
-    final y = d.year.toString().padLeft(4, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    final day = d.day.toString().padLeft(2, '0');
-    return '$y-$m-$day';
-  }
-
-  String _terbilang(int n) {
-    if (n <= 0) return 'Nol rupiah';
-    const satuan = [
-      '',
-      'satu',
-      'dua',
-      'tiga',
-      'empat',
-      'lima',
-      'enam',
-      'tujuh',
-      'delapan',
-      'sembilan',
-      'sepuluh',
-      'sebelas',
-    ];
-    String conv(int x) {
-      if (x < 12) return satuan[x];
-      if (x < 20) return '${satuan[x - 10]} belas';
-      if (x < 100) {
-        return '${satuan[x ~/ 10]} puluh${x % 10 > 0 ? ' ${conv(x % 10)}' : ''}';
-      }
-      if (x < 200) {
-        return 'seratus${x - 100 > 0 ? ' ${conv(x - 100)}' : ''}';
-      }
-      if (x < 1000) {
-        return '${satuan[x ~/ 100]} ratus${x % 100 > 0 ? ' ${conv(x % 100)}' : ''}';
-      }
-      if (x < 2000) {
-        return 'seribu${x - 1000 > 0 ? ' ${conv(x - 1000)}' : ''}';
-      }
-      if (x < 1000000) {
-        return '${conv(x ~/ 1000)} ribu${x % 1000 > 0 ? ' ${conv(x % 1000)}' : ''}';
-      }
-      if (x < 1000000000) {
-        return '${conv(x ~/ 1000000)} juta${x % 1000000 > 0 ? ' ${conv(x % 1000000)}' : ''}';
-      }
-      return '${conv(x ~/ 1000000000)} miliar${x % 1000000000 > 0 ? ' ${conv(x % 1000000000)}' : ''}';
-    }
-
-    final words = conv(n).trim();
-    return '${words[0].toUpperCase()}${words.substring(1)} rupiah';
-  }
+  String _amountText(TextEditingController controller) =>
+      controller.text.replaceAll(RegExp(r'[^0-9]'), '');
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Periksa kembali data yang wajib diisi.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
+    if (!_formKey.currentState!.validate()) return;
+    final items = <Map<String, dynamic>>[];
+    for (final draft in _drafts) {
+      final category = _categoryFor(draft);
+      final amount = double.tryParse(_amountText(draft.amount)) ?? 0;
+      final extraData = <String, dynamic>{};
+      for (final field in _fieldsFor(draft)) {
+        final key = field['key']?.toString() ?? '';
+        final value = draft.customExtras[key]?.text.trim() ?? '';
+        if (key.isNotEmpty && value.isNotEmpty) extraData[key] = value;
+      }
+      items.add({
+        if (category != null) 'finance_category_id': category['id'],
+        if (category == null)
+          'custom_category_name': draft.customCategory.text.trim(),
+        'custom_category_type': draft.type,
+        'type': draft.type,
+        'amount': amount,
+        'date': _date(draft.date),
+        'description': draft.description.text.trim(),
+        if (extraData.isNotEmpty) 'extra_data': extraData,
+      });
     }
-    final cleanDigits = _amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-    final amount = double.tryParse(cleanDigits) ?? 0;
-    if (amount <= 0) return;
-
-    final isManualCat = _selectedCatKey == '__manual__';
-    final int? categoryId = isManualCat ? null : int.tryParse(_selectedCatKey);
-    final String? customName = isManualCat ? _customCatCtrl.text.trim() : null;
-
-    final extraData = <String, dynamic>{};
-    for (final (k, v) in _customRows) {
-      final ks = k.text.trim();
-      final vs = v.text.trim();
-      if (ks.isNotEmpty && vs.isNotEmpty) extraData[ks] = vs;
-    }
-
     setState(() => _saving = true);
     try {
-      await widget.storeTransactionUseCase(
+      await widget.storeTransactionsBatchUseCase(
         projectId: _projectId,
-        financeCategoryId: categoryId,
-        customCategoryName: customName,
-        type: _type,
-        amount: amount,
-        date: _toApiDate(_date),
-        description: _descCtrl.text.trim().isEmpty
-            ? (customName ?? 'Transaksi Proyek')
-            : _descCtrl.text.trim(),
-        extraData: extraData,
+        items: items,
       );
-      if (!mounted) return;
-      Navigator.pop(context, true);
-    } on FinanceOfflineQueuedException catch (e) {
+      if (mounted) Navigator.pop(context, true);
+    } on FinanceOfflineQueuedException catch (error) {
       if (!mounted) return;
       Navigator.pop(context, true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 18),
-              const SizedBox(width: 8),
-              Expanded(child: Text(e.message)),
-            ],
-          ),
+          content: Text(error.message),
           backgroundColor: const Color(0xFFD97706),
         ),
       );
-    } catch (e) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(error.toString()),
           backgroundColor: AppColors.danger,
         ),
       );
     }
   }
 
+  InputDecoration _input({String? hint}) => InputDecoration(
+    hintText: hint,
+    filled: true,
+    fillColor: const Color(0xFFF8FAFC),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(11),
+      borderSide: const BorderSide(color: AppColors.border),
+    ),
+  );
+
+  Widget _label(String text, {bool required = false}) => Text(
+    required ? '$text *' : text,
+    style: const TextStyle(
+      fontSize: 11.5,
+      fontWeight: FontWeight.w700,
+      color: AppColors.ink,
+    ),
+  );
+
+  Widget _dynamicField(_FinanceDraft draft, Map<String, dynamic> field) {
+    final key = field['key']?.toString() ?? '';
+    final type = field['field_type']?.toString() ?? 'text';
+    final label = field['label']?.toString() ?? key;
+    final options = (field['options'] as List? ?? const [])
+        .map((e) => '$e')
+        .toList();
+    final controller = draft.customExtras[key]!;
+    if (type == 'select' && options.isNotEmpty) {
+      return DropdownButtonFormField<String>(
+        initialValue: options.contains(controller.text)
+            ? controller.text
+            : null,
+        decoration: _input(),
+        items: options
+            .map(
+              (option) => DropdownMenuItem(value: option, child: Text(option)),
+            )
+            .toList(),
+        onChanged: (value) => setState(() => controller.text = value ?? ''),
+      );
+    }
+    return TextFormField(
+      controller: controller,
+      keyboardType: type == 'number'
+          ? TextInputType.number
+          : TextInputType.text,
+      readOnly: type == 'date',
+      onTap: type == 'date'
+          ? () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: draft.date,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2035),
+              );
+              if (picked != null) controller.text = _date(picked);
+            }
+          : null,
+      decoration: _input(
+        hint: type == 'date' ? 'Pilih tanggal' : null,
+      ).copyWith(labelText: label),
+    );
+  }
+
+  Widget _draftCard(int index, _FinanceDraft draft) {
+    final categories = _categoriesFor(draft.type);
+    final isManual = draft.categoryKey == '__manual__';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Transaksi ${index + 1}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (_drafts.length > 1)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: AppColors.danger,
+                      size: 19,
+                    ),
+                    onPressed: () => setState(() {
+                      final removed = _drafts.removeAt(index);
+                      removed.dispose();
+                    }),
+                  ),
+              ],
+            ),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'income', label: Text('Pemasukan')),
+                ButtonSegment(value: 'expense', label: Text('Pengeluaran')),
+              ],
+              selected: {draft.type},
+              onSelectionChanged: (value) => setState(() {
+                draft.type = value.first;
+                draft.categoryKey = '__manual__';
+                _syncDynamicFields(draft);
+                final next = _categoriesFor(draft.type);
+                if (next.isNotEmpty) draft.categoryKey = '${next.first['id']}';
+                _syncDynamicFields(draft);
+              }),
+            ),
+            const SizedBox(height: 10),
+            _label('Nominal (Rp)', required: true),
+            const SizedBox(height: 4),
+            TextFormField(
+              controller: draft.amount,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: _input(hint: '0'),
+              validator: (value) =>
+                  (double.tryParse(_amountText(draft.amount)) ?? 0) <= 0
+                  ? 'Nominal wajib lebih dari 0'
+                  : null,
+            ),
+            const SizedBox(height: 10),
+            _label('Kategori', required: true),
+            const SizedBox(height: 4),
+            DropdownButtonFormField<String>(
+              initialValue:
+                  categories.any(
+                    (category) => '${category['id']}' == draft.categoryKey,
+                  )
+                  ? draft.categoryKey
+                  : '__manual__',
+              isExpanded: true,
+              decoration: _input(),
+              items: [
+                ...categories.map(
+                  (category) => DropdownMenuItem(
+                    value: '${category['id']}',
+                    child: Text(category['name']?.toString() ?? '-'),
+                  ),
+                ),
+                const DropdownMenuItem(
+                  value: '__manual__',
+                  child: Text('Lainnya (Ketik)'),
+                ),
+              ],
+              onChanged: (value) => setState(() {
+                draft.categoryKey = value ?? '__manual__';
+                _syncDynamicFields(draft);
+              }),
+            ),
+            if (isManual) ...[
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: draft.customCategory,
+                decoration: _input(hint: 'Nama kategori baru'),
+                validator: (value) =>
+                    isManual && (value == null || value.trim().isEmpty)
+                    ? 'Nama kategori wajib diisi'
+                    : null,
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Tanggal', required: true),
+                      const SizedBox(height: 4),
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: draft.date,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setState(() => draft.date = picked);
+                          }
+                        },
+                        child: InputDecorator(
+                          decoration: _input(),
+                          child: Text(_displayDate(draft.date)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Keterangan', required: true),
+                      const SizedBox(height: 4),
+                      TextFormField(
+                        controller: draft.description,
+                        decoration: _input(hint: 'Keterangan transaksi'),
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'Keterangan wajib diisi'
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (_fieldsFor(draft).isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Text(
+                'Rincian Kategori',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1D4ED8),
+                ),
+              ),
+              const SizedBox(height: 6),
+              ..._fieldsFor(draft).map(
+                (field) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _dynamicField(draft, field),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final draft in _drafts) {
+      draft.dispose();
+    }
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cats = _categoriesForType();
-    final safeCat =
-        (cats.any((c) => '${c['id']}' == _selectedCatKey) ||
-            _selectedCatKey == '__manual__')
-        ? _selectedCatKey
-        : '__manual__';
-    final parsedDigits = int.tryParse(
-      _amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
-    ) ??
-        0;
-
-    InputDecoration softInput({String? hint, String? prefixText}) =>
-        InputDecoration(
-          hintText: hint,
-          prefixText: prefixText,
-          filled: true,
-          fillColor: const Color(0xFFF8FAFC),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 12,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(13),
-            borderSide: const BorderSide(color: AppColors.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(13),
-            borderSide: const BorderSide(color: AppColors.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(13),
-            borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.4),
-          ),
-        );
-
-    final isIncome = _type == 'income';
-
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 12,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SingleChildScrollView(
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Form(
           key: _formKey,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
               Row(
                 children: [
                   const Expanded(
@@ -2992,416 +2901,88 @@ class _CreateTransactionSheetState extends State<_CreateTransactionSheet> {
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
                       ),
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: AppColors.muted,
-                    ),
+                    icon: const Icon(Icons.close_rounded),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Row(
-                  children: [
-                    for (final item in const [
-                      ('income', 'Pemasukan', Color(0xFF047857)),
-                      ('expense', 'Pengeluaran', Color(0xFFDC2626)),
-                    ])
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() {
-                            _type = item.$1;
-                            _syncDefaultCategoryForType();
-                          }),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            padding: const EdgeInsets.symmetric(vertical: 9),
-                            decoration: BoxDecoration(
-                              color: _type == item.$1
-                                  ? Colors.white
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                              boxShadow: _type == item.$1
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.05,
-                                        ),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 1),
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Text(
-                              item.$2,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: _type == item.$1
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                color: _type == item.$1
-                                    ? item.$3
-                                    : AppColors.muted,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              _requiredLabel('Nominal (Rp)'),
-              const SizedBox(height: 6),
-              TextFormField(
-                controller: _amountCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-                onChanged: (val) {
-                  final d = int.tryParse(val.replaceAll('.', '')) ?? 0;
-                  final formatted = d > 0 ? _formatDots(d) : '';
-                  if (formatted != val) {
-                    _amountCtrl.value = TextEditingValue(
-                      text: formatted,
-                      selection: TextSelection.collapsed(
-                        offset: formatted.length,
-                      ),
-                    );
-                  }
-                  setState(() {});
-                },
-                decoration: softInput(hint: '0', prefixText: 'Rp '),
-                validator: (v) {
-                  final n =
-                      int.tryParse((v ?? '').replaceAll(RegExp(r'[^0-9]'), '')) ??
-                      0;
-                  return n <= 0 ? 'Nominal wajib lebih dari 0' : null;
-                },
-              ),
-              if (parsedDigits > 0) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _terbilang(parsedDigits),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${_drafts.length}/20 formulir transaksi',
                   style: const TextStyle(
                     fontSize: 11.5,
                     color: AppColors.muted,
                   ),
                 ),
-              ],
+              ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: const [
-                  (500000, '500rb'),
-                  (1000000, '1jt'),
-                  (5000000, '5jt'),
-                  (10000000, '10jt'),
-                ].map((q) {
-                  return InkWell(
-                    onTap: () {
-                      final formatted = _formatDots(q.$1);
-                      setState(() => _amountCtrl.text = formatted);
-                    },
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Text(
-                        q.$2,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 14),
-              _requiredLabel('Proyek Tujuan'),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int>(
-                initialValue: _projectId,
-                isExpanded: true,
-                decoration: softInput(),
-                items: widget.projects
-                    .map(
-                      (p) => DropdownMenuItem<int>(
-                        value: p.id,
-                        child: Text(
-                          '${p.code} — ${p.name}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13.5),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _projectId = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _requiredLabel('Tanggal'),
-                        const SizedBox(height: 6),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(13),
-                          onTap: () async {
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: _date,
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime(2035),
-                            );
-                            if (picked != null && mounted) {
-                              setState(() => _date = picked);
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 13,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.calendar_today_rounded,
-                                  size: 15,
-                                  color: AppColors.muted,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    _toDisplayDate(_date),
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 6,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _requiredLabel('Kategori'),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          key: Key('finance_create_cat_$_type'),
-                          initialValue: safeCat,
-                          isExpanded: true,
-                          decoration: softInput(),
-                          items: [
-                            ...cats.map(
-                              (c) => DropdownMenuItem<String>(
-                                value: '${c['id']}',
-                                child: Text(
-                                  c['name']?.toString() ?? '-',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13.5),
-                                ),
-                              ),
-                            ),
-                            const DropdownMenuItem<String>(
-                              value: '__manual__',
-                              child: Text(
-                                'Lainnya (Ketik)',
-                                style: TextStyle(fontSize: 13.5),
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setState(() => _selectedCatKey = v);
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (safeCat == '__manual__') ...[
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _customCatCtrl,
-                  decoration: softInput(hint: 'Tulis nama kategori baru...'),
-                  validator: (v) => (safeCat == '__manual__' &&
-                          (v == null || v.trim().isEmpty))
-                      ? 'Nama kategori wajib diisi'
-                      : null,
-                ),
-              ],
-              const SizedBox(height: 12),
-              const Text(
-                'Keterangan Singkat',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextFormField(
-                controller: _descCtrl,
-                decoration: softInput(
-                  hint: 'Contoh: Pembelian semen 20 sak',
-                ),
-              ),
-              const SizedBox(height: 6),
-              Theme(
-                data: Theme.of(context).copyWith(
-                  dividerColor: Colors.transparent,
-                ),
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 8),
-                  title: const Text(
-                    '+ Rincian Tambahan (Opsional)',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted,
-                    ),
-                  ),
+              Expanded(
+                child: ListView(
+                  controller: _scrollController,
                   children: [
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: () => setState(() {
-                          _customRows.add((
-                            TextEditingController(),
-                            TextEditingController(),
-                          ));
-                        }),
-                        icon: const Icon(Icons.add_circle_outline, size: 16),
-                        label: const Text(
-                          'Tambah Kolom',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                    DropdownButtonFormField<int>(
+                      initialValue: _projectId,
+                      isExpanded: true,
+                      decoration: _input().copyWith(
+                        labelText: 'Proyek Tujuan *',
+                      ),
+                      items: widget.projects
+                          .map(
+                            (project) => DropdownMenuItem(
+                              value: project.id,
+                              child: Text(
+                                '${project.code} — ${project.name}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) setState(() => _projectId = value);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    ..._drafts.asMap().entries.map(
+                      (entry) => _draftCard(entry.key, entry.value),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _drafts.length >= 20
+                          ? null
+                          : () => setState(() => _drafts.add(_newDraft())),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(
+                        _drafts.length >= 20
+                            ? 'Maksimal 20 transaksi'
+                            : 'Tambah formulir transaksi',
                       ),
                     ),
-                    ...List.generate(_customRows.length, (i) {
-                      final (kCtrl, vCtrl) = _customRows[i];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextFormField(
-                                controller: kCtrl,
-                                decoration: softInput(hint: 'Label'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 3,
-                              child: TextFormField(
-                                controller: vCtrl,
-                                decoration: softInput(hint: 'Isi / Nilai'),
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                color: Color(0xFFDC2626),
-                                size: 20,
-                              ),
-                              onPressed: () {
-                                setState(() {
-                                  final r = _customRows.removeAt(i);
-                                  r.$1.dispose();
-                                  r.$2.dispose();
-                                });
-                              },
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
                   ],
                 ),
               ),
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
-                child: ElevatedButton(
-                  key: const Key('finance_create_submit_button'),
+                child: FilledButton.icon(
                   onPressed: _saving ? null : _submit,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isIncome
-                        ? const Color(0xFF047857)
-                        : const Color(0xFF1E40AF),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                  ),
-                  child: Text(
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_rounded),
+                  label: Text(
                     _saving
                         ? 'Menyimpan...'
-                        : (isIncome
-                              ? 'Simpan Pemasukan'
-                              : 'Simpan Pengeluaran'),
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
+                        : 'Simpan ${_drafts.length} Transaksi',
                   ),
                 ),
               ),

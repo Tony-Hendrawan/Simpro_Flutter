@@ -28,7 +28,6 @@ import '../../domain/entities/dashboard_summary.dart';
 
 import 'dashboard_bottom_nav.dart';
 
-
 /// Menampilkan sheet filter & pencarian aktivitas dashboard dengan animasi halus.
 void showDashboardActivitiesFilterSheet(
   BuildContext context,
@@ -92,7 +91,11 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
 
   bool get _isSystemAdmin {
     if (!AppServices.isInitialized) return false;
-    final role = AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ?? '';
+    final role =
+        AppServices.instance.currentUserNotifier.value?.role
+            .trim()
+            .toLowerCase() ??
+        '';
     return role == 'admin';
   }
 
@@ -114,7 +117,8 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
     final q = _searchCtrl.text.trim().toLowerCase();
     final now = DateTime.now();
     final filtered = widget.initialItems.where((act) {
-      if (_selectedCategory != 'all' && act.simpleCategory != _selectedCategory) {
+      if (_selectedCategory != 'all' &&
+          act.simpleCategory != _selectedCategory) {
         return false;
       }
       if (q.isNotEmpty) {
@@ -129,9 +133,13 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
             final startOfDay = DateTime(now.year, now.month, now.day);
             if (dt.isBefore(startOfDay)) return false;
           } else if (_selectedPeriod == '7d') {
-            if (dt.isBefore(now.subtract(const Duration(days: 7)))) return false;
+            if (dt.isBefore(now.subtract(const Duration(days: 7)))) {
+              return false;
+            }
           } else if (_selectedPeriod == '30d') {
-            if (dt.isBefore(now.subtract(const Duration(days: 30)))) return false;
+            if (dt.isBefore(now.subtract(const Duration(days: 30)))) {
+              return false;
+            }
           }
         }
       }
@@ -187,7 +195,9 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
       if (!mounted) return;
       final fetched = _selectedCategory == 'all'
           ? res.items
-          : res.items.where((a) => a.simpleCategory == _selectedCategory).toList();
+          : res.items
+                .where((a) => a.simpleCategory == _selectedCategory)
+                .toList();
       setState(() {
         _page = targetPage;
         _items = reset ? fetched : [..._items, ...fetched];
@@ -245,10 +255,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
               ),
               child: const Text(
                 'Reset',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ),
           if (_loading) ...[
@@ -269,10 +276,7 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
         style: const TextStyle(fontSize: 13),
         decoration: InputDecoration(
           hintText: 'Cari user, proyek, atau aktivitas...',
-          hintStyle: const TextStyle(
-            fontSize: 12.5,
-            color: AppColors.subtle,
-          ),
+          hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.subtle),
           prefixIcon: const Icon(Icons.search_rounded, size: 18),
           suffixIcon: _searchCtrl.text.isNotEmpty
               ? IconButton(
@@ -455,13 +459,21 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
                 ),
               ),
               TextButton(
-                onPressed: _loading ? null : () => _fetch(reset: _items.isEmpty),
+                onPressed: _loading
+                    ? null
+                    : () => _fetch(reset: _items.isEmpty),
                 style: TextButton.styleFrom(
                   minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text('Coba Lagi', style: TextStyle(fontSize: 11.5)),
+                child: const Text(
+                  'Coba Lagi',
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
             ],
           ),
@@ -495,7 +507,9 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              isAkses ? Icons.verified_user_outlined : Icons.work_outline_rounded,
+              isAkses
+                  ? Icons.verified_user_outlined
+                  : Icons.work_outline_rounded,
               size: 17,
               color: accentColor,
             ),
@@ -540,7 +554,10 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
                 ),
                 const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(10),
@@ -606,7 +623,9 @@ class _ActivitiesFilterSheetState extends State<_ActivitiesFilterSheet> {
                       if (_hasMore)
                         Center(
                           child: TextButton(
-                            onPressed: _loading ? null : () => _fetch(reset: false),
+                            onPressed: _loading
+                                ? null
+                                : () => _fetch(reset: false),
                             child: const Text(
                               'Tampilkan Lebih Banyak',
                               style: TextStyle(fontSize: 12.5),
@@ -746,10 +765,7 @@ class AppModuleSection {
   final String title;
   final List<AppModuleDestination> items;
 
-  const AppModuleSection({
-    required this.title,
-    required this.items,
-  });
+  const AppModuleSection({required this.title, required this.items});
 }
 
 /// Katalog tunggal seluruh halaman layanan yang disaring oleh [AccessControl].
@@ -798,6 +814,7 @@ const List<AppModuleSection> appModuleCatalog = [
         alternatePermission: AppPermissions.siteSurveysCreate,
         route: SurveySubmissionPage.routeName,
       ),
+
       AppModuleDestination(
         label: 'Validasi Survei',
         shortLabel: 'Validasi Survei',
@@ -820,6 +837,7 @@ const List<AppModuleSection> appModuleCatalog = [
       ),
     ],
   ),
+
   AppModuleSection(
     title: 'Logistik & Aset',
     items: [
@@ -845,7 +863,7 @@ const List<AppModuleSection> appModuleCatalog = [
       ),
       AppModuleDestination(
         label: 'Pengajuan Material',
-        shortLabel: 'Pengajuan',
+        shortLabel: 'Pengajuan Material',
         subtitle: 'Ajukan kebutuhan material & nota',
         icon: Icons.local_mall_rounded,
         svgAsset: 'assets/icons/material_requests.svg',
@@ -853,6 +871,7 @@ const List<AppModuleSection> appModuleCatalog = [
         permission: AppPermissions.materialRequestsView,
         route: MaterialRequestsPage.routeName,
       ),
+
       AppModuleDestination(
         label: 'Validasi Material',
         shortLabel: 'Validasi Material',
@@ -1045,7 +1064,10 @@ class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
                     key: const Key('modules_search_input'),
                     controller: _searchCtrl,
                     onChanged: (v) => setState(() => _query = v),
-                    style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.ink,
+                    ),
                     decoration: InputDecoration(
                       hintText: 'Cari modul atau layanan...',
                       hintStyle: const TextStyle(
@@ -1132,7 +1154,8 @@ class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
               AppModuleListRow(
                 item: filteredItems[i],
                 index: i,
-                onTap: () => Navigator.pushNamed(context, filteredItems[i].route),
+                onTap: () =>
+                    Navigator.pushNamed(context, filteredItems[i].route),
               ),
               if (i < filteredItems.length - 1)
                 const Divider(
@@ -1257,7 +1280,6 @@ class _AppModuleListRowState extends State<AppModuleListRow> {
   }
 }
 
-
 /// Membuka UI pencarian langsung di Beranda (tanpa berpindah ke tab Modul).
 Future<void> showDashboardHomeSearchSheet(
   BuildContext context, {
@@ -1276,10 +1298,7 @@ Future<void> showDashboardHomeSearchSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (_) => _DashboardHomeSearchSheet(
-      user: user,
-      summary: summary,
-    ),
+    builder: (_) => _DashboardHomeSearchSheet(user: user, summary: summary),
   );
 }
 
@@ -1287,10 +1306,7 @@ class _DashboardHomeSearchSheet extends StatefulWidget {
   final Authentication? user;
   final DashboardSummary? summary;
 
-  const _DashboardHomeSearchSheet({
-    required this.user,
-    required this.summary,
-  });
+  const _DashboardHomeSearchSheet({required this.user, required this.summary});
 
   @override
   State<_DashboardHomeSearchSheet> createState() =>
@@ -1307,7 +1323,9 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
     if (role == 'admin') return true;
     if (!AppServices.isInitialized) return false;
     final liveRole =
-        AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ??
+        AppServices.instance.currentUserNotifier.value?.role
+            .trim()
+            .toLowerCase() ??
         '';
     return liveRole == 'admin';
   }
@@ -1319,10 +1337,10 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
   }
 
   List<AppModuleDestination> get _accessibleModules => [
-        for (final section in appModuleCatalog)
-          for (final item in section.items)
-            if (item.isAccessibleBy(widget.user)) item,
-      ];
+    for (final section in appModuleCatalog)
+      for (final item in section.items)
+        if (item.isAccessibleBy(widget.user)) item,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1361,7 +1379,8 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
           }).toList()
         : const <DashboardActivityItem>[];
 
-    final hasResults = filteredModules.isNotEmpty ||
+    final hasResults =
+        filteredModules.isNotEmpty ||
         filteredProjects.isNotEmpty ||
         filteredActivities.isNotEmpty;
 
@@ -1434,11 +1453,15 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
                           ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
-                            borderSide: const BorderSide(color: AppColors.border),
+                            borderSide: const BorderSide(
+                              color: AppColors.border,
+                            ),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
-                            borderSide: const BorderSide(color: AppColors.border),
+                            borderSide: const BorderSide(
+                              color: AppColors.border,
+                            ),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
@@ -1499,7 +1522,8 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
                 child: !hasResults
                     ? const AppEmptyState(
                         icon: Icons.search_off_rounded,
-                        message: 'Tidak ada hasil yang cocok untuk pencarian Anda.',
+                        message:
+                            'Tidak ada hasil yang cocok untuk pencarian Anda.',
                       )
                     : ListView(
                         shrinkWrap: true,
@@ -1522,7 +1546,9 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
                                   width: 38,
                                   height: 38,
                                   decoration: BoxDecoration(
-                                    color: m.accentColor.withValues(alpha: 0.14),
+                                    color: m.accentColor.withValues(
+                                      alpha: 0.14,
+                                    ),
                                     borderRadius: BorderRadius.circular(11),
                                   ),
                                   child: Icon(

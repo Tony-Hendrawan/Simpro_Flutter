@@ -350,6 +350,7 @@ class MaterialsRepository implements MaterialsRepositoryContract {
     int? projectId,
     String? deliveryOrderPath,
     MaterialAttachment? deliveryOrderFile,
+    bool skipFinanceCharge = false,
   }) async {
     if (!AppServices.isInitialized) {
       throw const ApiException('Layanan aplikasi belum siap.');
@@ -362,6 +363,7 @@ class MaterialsRepository implements MaterialsRepositoryContract {
       if (supplier != null && supplier.trim().isNotEmpty)
         'supplier': supplier.trim(),
       if (projectId != null) 'project_id': '$projectId',
+      if (skipFinanceCharge) 'skip_finance_charge': '1',
     };
     final files = deliveryOrderFile != null
         ? [

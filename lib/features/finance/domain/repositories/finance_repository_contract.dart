@@ -28,6 +28,11 @@ abstract interface class FinanceRepositoryContract {
     Map<String, dynamic> extraData = const {},
   });
 
+  Future<String> storeTransactionsBatch({
+    required int projectId,
+    required List<Map<String, dynamic>> items,
+  });
+
   Future<String> updateExtraData(
     int id, {
     required String fieldKey,
@@ -36,10 +41,7 @@ abstract interface class FinanceRepositoryContract {
 
   Future<String> voidTransaction(int id, String reason);
 
-  Future<String> createCategory({
-    required String name,
-    required String type,
-  });
+  Future<String> createCategory({required String name, required String type});
 
   Future<String> updateCategory(
     int id, {

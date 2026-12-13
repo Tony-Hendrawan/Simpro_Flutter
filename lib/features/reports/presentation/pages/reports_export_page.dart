@@ -43,6 +43,14 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
   bool _includeSummary = true;
   bool _includeNotes = true;
   bool _includeDetails = true;
+  final Set<String> _reportSections = {
+    'keuangan',
+    'material',
+    'invoice',
+    'aset',
+    'proyek',
+    'progres',
+  };
   int _tabIndex = 0;
 
   final _searchCtrl = TextEditingController();
@@ -54,6 +62,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     'keuangan': 'Keuangan',
     'material': 'Material',
     'progres': 'Progres',
+    'invoice': 'Invoice & Kwitansi',
+    'aset': 'Alat Berat & Aset',
+    'bulanan': 'Laporan Bulanan Terpadu',
   };
 
   static const _typeIcons = {
@@ -61,6 +72,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     'keuangan': Icons.account_balance_wallet_rounded,
     'material': Icons.inventory_2_rounded,
     'progres': Icons.trending_up_rounded,
+    'invoice': Icons.receipt_long_rounded,
+    'aset': Icons.construction_rounded,
+    'bulanan': Icons.summarize_rounded,
   };
 
   static const Map<String, Map<String, String>> _fallbackFilterOptions = {
@@ -71,20 +85,14 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
       'selesai': 'Selesai',
       'dibatalkan': 'Dibatalkan',
     },
-    'keuangan': {
-      'income': 'Pemasukan',
-      'expense': 'Pengeluaran',
-    },
+    'keuangan': {'income': 'Pemasukan', 'expense': 'Pengeluaran'},
     'material': {
       'pending': 'Menunggu ACC',
       'approved': 'Disetujui',
       'delivered': 'Diterima / Terkirim',
       'rejected': 'Ditolak',
     },
-    'progres': {
-      'completed': 'Selesai (100%)',
-      'ongoing': 'Sedang Berjalan',
-    },
+    'progres': {'completed': 'Selesai (100%)', 'ongoing': 'Sedang Berjalan'},
   };
 
   @override
@@ -142,6 +150,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
           includeSummary: _includeSummary,
           includeNotes: _includeNotes,
           includeDetails: _includeDetails,
+          reportSections: _selectedType == 'bulanan'
+              ? _reportSections.toList()
+              : const [],
         ),
       );
     }
@@ -222,12 +233,24 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
       _includeSummary = true;
       _includeNotes = true;
       _includeDetails = true;
+      _reportSections
+        ..clear()
+        ..addAll(const [
+          'keuangan',
+          'material',
+          'invoice',
+          'aset',
+          'proyek',
+          'progres',
+        ]);
       _searchCtrl.clear();
     });
     _loadPreview();
   }
 
-  Future<void> _openProjectPickerSheet(List<ReportProjectEntity> projects) async {
+  Future<void> _openProjectPickerSheet(
+    List<ReportProjectEntity> projects,
+  ) async {
     final searchCtrl = TextEditingController();
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -378,6 +401,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         includeSummary: _includeSummary,
         includeNotes: _includeNotes,
         includeDetails: _includeDetails,
+        reportSections: _selectedType == 'bulanan'
+            ? _reportSections.toList()
+            : const [],
       ),
     );
   }
@@ -393,7 +419,8 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         await PdfPreviewPage.openBytes(
           context,
           bytes: result.bytes!,
-          title: 'Laporan ${_typeLabels[result.reportType] ?? result.reportType}',
+          title:
+              'Laporan ${_typeLabels[result.reportType] ?? result.reportType}',
           savedLocationHint: savedLocation,
         );
         return;
@@ -570,14 +597,15 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         final selectedProjectLabel = _selectedProject == 'all'
             ? 'Semua Proyek'
             : projects
-                  .where((p) => p.id == _selectedProject)
-                  .map(
-                    (p) => p.projectCode != null && p.projectCode!.isNotEmpty
-                        ? '${p.projectCode} — ${p.name}'
-                        : p.name,
-                  )
-                  .firstOrNull ??
-              'Semua Proyek';
+                      .where((p) => p.id == _selectedProject)
+                      .map(
+                        (p) =>
+                            p.projectCode != null && p.projectCode!.isNotEmpty
+                            ? '${p.projectCode} — ${p.name}'
+                            : p.name,
+                      )
+                      .firstOrNull ??
+                  'Semua Proyek';
 
         return Scaffold(
           backgroundColor: AppColors.background,
@@ -793,10 +821,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         border: Border.all(color: AppColors.border),
       ),
       child: Row(
-        children: [
-          tabBtn(0, 'Buat & Pratinjau'),
-          tabBtn(1, 'Riwayat Ekspor'),
-        ],
+        children: [tabBtn(0, 'Buat & Pratinjau'), tabBtn(1, 'Riwayat Ekspor')],
       ),
     );
   }
@@ -883,6 +908,69 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
               }).toList(),
             ),
           ),
+          if (_selectedType == 'bulanan') ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Bagian Laporan Bulanan',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Pilih data yang ingin dimasukkan ke laporan terpadu.',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 0,
+                    children:
+                        const [
+                              ('keuangan', 'Keuangan'),
+                              ('material', 'Material'),
+                              ('invoice', 'Invoice & Kwitansi'),
+                              ('aset', 'Alat & Aset'),
+                              ('proyek', 'Proyek'),
+                              ('progres', 'Progres'),
+                            ]
+                            .map(
+                              (entry) => FilterChip(
+                                label: Text(
+                                  entry.$2,
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                                selected: _reportSections.contains(entry.$1),
+                                onSelected: (selected) {
+                                  setState(() {
+                                    if (selected) {
+                                      _reportSections.add(entry.$1);
+                                    } else if (_reportSections.length > 1) {
+                                      _reportSections.remove(entry.$1);
+                                    }
+                                  });
+                                  _loadPreview();
+                                },
+                              ),
+                            )
+                            .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
