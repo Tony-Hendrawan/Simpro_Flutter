@@ -178,6 +178,37 @@ class LocalNotificationService {
     }
   }
 
+  Future<void> rememberNotification(String id) async {
+    final cleanId = id.trim();
+    if (cleanId.isEmpty) return;
+    final userSuffix = currentUserKey?.call() ?? 'default';
+    final cacheKey = 'notifications.shown_ids.$userSuffix';
+    final cached = await db.readCacheMap(cacheKey);
+    final ids = ((cached?['ids'] as List?) ?? const [])
+        .map((e) => '$e')
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (ids.contains(cleanId)) return;
+    ids.add(cleanId);
+    final trimmed = ids.length > _maxTrackedIds
+        ? ids.sublist(ids.length - _maxTrackedIds)
+        : ids;
+    await db.writeCache(cacheKey, {'ids': trimmed});
+  }
+
+  Future<void> showMessage({
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    await _showHeadsUp(
+      notificationId: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+      title: title,
+      body: body,
+      payload: payload,
+    );
+  }
+
   Future<void> _showHeadsUp({
     required int notificationId,
     required String title,
