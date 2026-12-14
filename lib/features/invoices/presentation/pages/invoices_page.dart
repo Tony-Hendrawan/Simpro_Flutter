@@ -4,13 +4,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/app_formatters.dart';
-import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -46,29 +45,21 @@ class _InvoicesPageState extends State<InvoicesPage> {
   late final InvoicesRepository _repo;
   late final ProjectsRepository _projectsRepo;
   late final InvoicesBloc _bloc;
-  late final ToggleInvoicePaidUseCase _togglePaidUseCase;
-  late final ManageInvoiceUseCase _manageInvoiceUseCase;
   final _searchCtrl = TextEditingController();
-
-  List<CompanyDocumentEntity> _items = const [];
-  CompanyDocumentStats _stats = const CompanyDocumentStats();
-  Map<String, String> _catalog = InvoicesRepository.defaultTypeLabels;
-  Map<String, String> _nextNumbers = const {};
 
   String _selectedType = '';
   String _selectedStatus = '';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? InvoicesRepository();
     _projectsRepo = widget.projectsRepository ?? ProjectsRepository();
-    _bloc = InvoicesBloc(getInvoicesUseCase: GetInvoicesUseCase(_repo));
-    _togglePaidUseCase = ToggleInvoicePaidUseCase(_repo);
-    _manageInvoiceUseCase = ManageInvoiceUseCase(_repo);
+    _bloc = InvoicesBloc(
+      getInvoicesUseCase: GetInvoicesUseCase(_repo),
+      togglePaidUseCase: ToggleInvoicePaidUseCase(_repo),
+      manageInvoiceUseCase: ManageInvoiceUseCase(_repo),
+    );
     _load();
   }
 
@@ -79,29 +70,12 @@ class _InvoicesPageState extends State<InvoicesPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _bloc.load(
+  Future<void> _load() {
+    return _bloc.load(
       documentType: _selectedType,
       status: _selectedStatus,
       search: _searchCtrl.text,
     );
-    if (!mounted) return;
-    setState(() {
-      final res = result.result;
-      if (res != null) {
-        _items = res.items;
-        _stats = res.stats;
-        if (res.catalogLabels.isNotEmpty) _catalog = res.catalogLabels;
-        if (res.nextNumbers.isNotEmpty) _nextNumbers = res.nextNumbers;
-        _fromCache = res.fromCache;
-      }
-      _error = result.error;
-      _loading = result.loading;
-    });
   }
 
   void _showSnack(String message, {required bool isSuccess}) {
@@ -197,9 +171,9 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   Future<void> _togglePaid(CompanyDocumentEntity doc) async {
     try {
-      final res = await _togglePaidUseCase(doc.id);
+      final message = await _bloc.togglePaid(doc.id);
       if (!mounted) return;
-      _showSnack(res.message, isSuccess: true);
+      _showSnack(message, isSuccess: true);
       await _load();
     } on InvoiceOfflineQueuedException catch (e) {
       if (!mounted) return;
@@ -213,7 +187,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   Future<void> _archiveToProject(CompanyDocumentEntity doc) async {
     try {
-      final msg = await _manageInvoiceUseCase.archive(doc.id);
+      final msg = await _bloc.archive(doc.id);
       if (!mounted) return;
       _showSnack(msg, isSuccess: true);
     } catch (e) {
@@ -230,12 +204,12 @@ class _InvoicesPageState extends State<InvoicesPage> {
     if (confirmedReason == null || !mounted) return;
 
     try {
-      final res = await _manageInvoiceUseCase.revoke(
+      final message = await _bloc.revoke(
         doc.id,
         reason: confirmedReason.isEmpty ? null : confirmedReason,
       );
       if (!mounted) return;
-      _showSnack(res.message, isSuccess: true);
+      _showSnack(message, isSuccess: true);
       await _load();
     } on InvoiceOfflineQueuedException catch (e) {
       if (!mounted) return;
@@ -282,7 +256,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
     if (confirm != true || !mounted) return;
 
     try {
-      final msg = await _manageInvoiceUseCase.delete(doc.id);
+      final msg = await _bloc.deleteDocument(doc.id);
       if (!mounted) return;
       _showSnack(msg, isSuccess: true);
       await _load();
@@ -295,7 +269,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
   Future<void> _openCreateSheet({CompanyDocumentEntity? editDoc}) async {
     List<ProjectModel> projects = const [];
     Map<int, ProjectAutofillEntry> autofillMap = const {};
-    var suggestedNumbers = Map<String, String>.from(_nextNumbers);
+    var suggestedNumbers = Map<String, String>.from(_bloc.state.nextNumbers);
     List<UnpaidInvoiceRef> unpaidInvoices = const [];
     List<RecipientClientOption> clients = const [];
 
@@ -322,14 +296,14 @@ class _InvoicesPageState extends State<InvoicesPage> {
     final saved = await _showPartialBottomSheet<bool>(
       child: _CreateInvoiceSheetBody(
         createInvoiceUseCase: CreateInvoiceUseCase(_repo),
-        manageInvoiceUseCase: _manageInvoiceUseCase,
-        catalog: _catalog,
+        manageInvoiceUseCase: ManageInvoiceUseCase(_repo),
+        catalog: _bloc.state.catalog,
         projects: projects,
         autofillMap: autofillMap,
         suggestedNumbers: suggestedNumbers,
         unpaidInvoices: unpaidInvoices,
         clients: clients,
-        existingCount: _items.length,
+        existingCount: _bloc.state.items.length,
         initialDoc: editDoc,
       ),
     );
@@ -351,7 +325,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
   ) async {
     CompanyDocumentEntity detail = summaryDoc;
     try {
-      detail = await _manageInvoiceUseCase.detail(summaryDoc.id);
+      detail = await _bloc.detail(summaryDoc.id);
     } catch (_) {}
     if (!mounted) return;
 
@@ -376,100 +350,114 @@ class _InvoicesPageState extends State<InvoicesPage> {
         widget.canCreateOverride ??
         AccessControl.canPermission(AppPermissions.financeCreate);
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Invoice & Kwitansi',
-              subtitle: 'Pembuatan Invoice Tagihan & Kwitansi Pembayaran',
-              backButtonKey: const Key('invoices_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canManage
-                  ? _ModernCreateButton(
-                      key: const Key('invoices_create_button'),
-                      onTap: () => _openCreateSheet(),
-                    )
-                  : null,
-            ),
-            const OfflineSyncBanner(),
-            Expanded(
-              child: ColoredBox(
-                color: Colors.white,
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                    children: [
-                      _InvoicesSummaryCard(stats: _stats),
-                      const SizedBox(height: 12),
-                      _buildCompactFilterBar(),
-                      if (_fromCache)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8, left: 4),
-                          child: Text(
-                            'Menampilkan daftar tersimpan (offline)',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.warning,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 14),
-                      if (_loading && _items.isEmpty)
-                        const AppLoadingSkeleton(itemCount: 4)
-                      else if (_error != null && _items.isEmpty)
-                        AppErrorCard(message: _error!, onRetry: _load)
-                      else if (_items.isEmpty)
-                        _EmptyInvoicesCard(
-                          filtered:
-                              _selectedType.isNotEmpty ||
-                              _selectedStatus.isNotEmpty ||
-                              _searchCtrl.text.trim().isNotEmpty,
-                          canManage: canManage,
-                          onReset: () {
-                            setState(() {
-                              _selectedType = '';
-                              _selectedStatus = '';
-                              _searchCtrl.clear();
-                            });
-                            _load();
-                          },
-                          onCreate: _openCreateSheet,
-                        )
-                      else
-                        for (final doc in _items)
-                          _MinimalInvoiceCard(
-                            doc: doc,
-                            canManage: canManage,
-                            onTap: () => _openDetailSheet(doc, canManage),
-                            onDownloadPdf: () => _downloadPdf(doc),
-                            onSavePdf: () => _savePdfToDevice(doc),
-                            onTogglePaid: () => _togglePaid(doc),
-                          ),
-                    ],
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<InvoicesBloc, InvoicesState>(
+        builder: (context, state) {
+          final items = state.items;
+          final stats = state.stats;
+          final catalog = state.catalog;
+          final loading = state.loading;
+          final fromCache = state.fromCache;
+          final error = state.error;
+
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Invoice & Kwitansi',
+                    subtitle: 'Pembuatan Invoice Tagihan & Kwitansi Pembayaran',
+                    backButtonKey: const Key('invoices_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: canManage
+                        ? _ModernCreateButton(
+                            key: const Key('invoices_create_button'),
+                            onTap: () => _openCreateSheet(),
+                          )
+                        : null,
                   ),
-                ),
+                  const OfflineSyncBanner(),
+                  Expanded(
+                    child: ColoredBox(
+                      color: Colors.white,
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                          children: [
+                            _InvoicesSummaryCard(stats: stats),
+                            const SizedBox(height: 12),
+                            _buildCompactFilterBar(catalog),
+                            if (fromCache)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8, left: 4),
+                                child: Text(
+                                  'Menampilkan daftar tersimpan (offline)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.warning,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 14),
+                            if (loading && items.isEmpty)
+                              const AppLoadingSkeleton(itemCount: 4)
+                            else if (error != null && items.isEmpty)
+                              AppErrorCard(message: error, onRetry: _load)
+                            else if (items.isEmpty)
+                              _EmptyInvoicesCard(
+                                filtered:
+                                    _selectedType.isNotEmpty ||
+                                    _selectedStatus.isNotEmpty ||
+                                    _searchCtrl.text.trim().isNotEmpty,
+                                canManage: canManage,
+                                onReset: () {
+                                  setState(() {
+                                    _selectedType = '';
+                                    _selectedStatus = '';
+                                    _searchCtrl.clear();
+                                  });
+                                  _load();
+                                },
+                                onCreate: _openCreateSheet,
+                              )
+                            else
+                              for (final doc in items)
+                                _MinimalInvoiceCard(
+                                  doc: doc,
+                                  canManage: canManage,
+                                  onTap: () => _openDetailSheet(doc, canManage),
+                                  onDownloadPdf: () => _downloadPdf(doc),
+                                  onSavePdf: () => _savePdfToDevice(doc),
+                                  onTogglePaid: () => _togglePaid(doc),
+                                ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildCompactFilterBar() {
+  Widget _buildCompactFilterBar(Map<String, String> catalog) {
     final activeTypeLabel = _selectedType.isEmpty
         ? 'Semua Jenis'
-        : (_catalog[_selectedType] ?? _selectedType);
+        : (catalog[_selectedType] ?? _selectedType);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -702,7 +690,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                     selected: _selectedType.isEmpty,
                     onTap: () => Navigator.pop(ctx, ''),
                   ),
-                  for (final entry in _catalog.entries)
+                  for (final entry in _bloc.state.catalog.entries)
                     _TypeFilterOptionTile(
                       label: entry.value,
                       selected: _selectedType == entry.key,

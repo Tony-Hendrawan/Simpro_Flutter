@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
@@ -32,14 +33,14 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   final _searchCtrl = TextEditingController();
   late final UsersBloc _bloc;
 
-  List<UserAccountEntity> _users = const [];
-  Map<String, String> _roleLabels = const {};
-  List<String> _availableRoles = const [];
-  List<Map<String, dynamic>> _rolesList = const [];
-  List<String> _allPermissions = const [];
-  bool _loading = true;
-  String? _error;
-  String? _rolesError;
+  List<UserAccountEntity> get _users => _bloc.state.usersResult.users;
+  Map<String, String> get _roleLabels => _bloc.state.usersResult.roleLabels;
+  List<String> get _availableRoles => _bloc.state.usersResult.availableRoles;
+  List<Map<String, dynamic>> get _rolesList => _bloc.state.roles;
+  List<String> get _allPermissions => _bloc.state.allPermissions;
+  bool get _loading => _bloc.state.loading;
+  String? get _error => _bloc.state.error;
+  String? get _rolesError => _bloc.state.rolesError;
 
   bool get _isOwner => AccessControl.isOwner;
 
@@ -64,23 +65,11 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    final result = await _bloc.load(
+  Future<void> _load() {
+    return _bloc.load(
       isOwner: _isOwner,
       search: _searchCtrl.text,
     );
-    if (!mounted) return;
-    setState(() {
-      _users = result.usersResult.users;
-      _roleLabels = result.usersResult.roleLabels;
-      _availableRoles = result.usersResult.availableRoles;
-      _rolesList = result.roles;
-      _allPermissions = result.allPermissions;
-      _error = result.error;
-      _rolesError = result.rolesError;
-      _loading = result.loading;
-    });
   }
 
   Future<void> _openUserForm([UserAccountEntity? existing]) async {
@@ -162,67 +151,77 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final canCreate = AccessControl.canPermission(AppPermissions.usersCreate);
     final canEdit = AccessControl.canPermission(AppPermissions.usersEdit);
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Kelola Pengguna & Akses',
-              backButtonKey: const Key('users_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<UsersBloc, UsersState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
                 children: [
-                  if (canCreate)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.person_add_alt_1_outlined,
-                        color: Color(0xFF1D4ED8),
-                      ),
-                      tooltip: 'Tambah Pengguna',
-                      onPressed: () => _openUserForm(),
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Kelola Pengguna & Akses',
+                    backButtonKey: const Key('users_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (canCreate)
+                          IconButton(
+                            icon: const Icon(
+                              Icons.person_add_alt_1_outlined,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                            tooltip: 'Tambah Pengguna',
+                            onPressed: () => _openUserForm(),
+                          ),
+                        if (_isOwner)
+                          IconButton(
+                            icon: const Icon(
+                              Icons.add_moderator_outlined,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                            tooltip: 'Tambah Role',
+                            onPressed: () => _openRoleForm(),
+                          ),
+                      ],
                     ),
-                  if (_isOwner)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.add_moderator_outlined,
-                        color: Color(0xFF1D4ED8),
+                  ),
+                  const OfflineSyncBanner(),
+                  if (_isOwner && _tabCtrl != null)
+                    ColoredBox(
+                      color: Colors.white,
+                      child: TabBar(
+                        controller: _tabCtrl,
+                        labelColor: const Color(0xFF1D4ED8),
+                        unselectedLabelColor: AppColors.muted,
+                        indicatorColor: const Color(0xFF1D4ED8),
+                        tabs: const [
+                          Tab(text: 'Pengguna'),
+                          Tab(text: 'Role Dinamis'),
+                        ],
                       ),
-                      tooltip: 'Tambah Role',
-                      onPressed: () => _openRoleForm(),
                     ),
+                  Expanded(
+                    child: _isOwner && _tabCtrl != null
+                        ? TabBarView(
+                            controller: _tabCtrl,
+                            children: [
+                              _buildUsersList(canEdit),
+                              _buildRolesList(),
+                            ],
+                          )
+                        : _buildUsersList(canEdit),
+                  ),
                 ],
               ),
             ),
-            const OfflineSyncBanner(),
-            if (_isOwner && _tabCtrl != null)
-              ColoredBox(
-                color: Colors.white,
-                child: TabBar(
-                  controller: _tabCtrl,
-                  labelColor: const Color(0xFF1D4ED8),
-                  unselectedLabelColor: AppColors.muted,
-                  indicatorColor: const Color(0xFF1D4ED8),
-                  tabs: const [
-                    Tab(text: 'Pengguna'),
-                    Tab(text: 'Role Dinamis'),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: _isOwner && _tabCtrl != null
-                  ? TabBarView(
-                      controller: _tabCtrl,
-                      children: [_buildUsersList(canEdit), _buildRolesList()],
-                    )
-                  : _buildUsersList(canEdit),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

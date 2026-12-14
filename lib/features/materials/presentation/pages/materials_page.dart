@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/app_formatters.dart';
-import '../../../../core/ui/modern_form_widgets.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../material_requests/domain/entities/material_request_entity.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
@@ -47,17 +46,8 @@ class _MaterialsPageState extends State<MaterialsPage>
   final _txSearchCtrl = TextEditingController();
   late final MaterialsBloc _bloc;
 
-  List<MaterialEntity> _materials = const [];
-  List<MaterialRequestEntity> _projectItems = const [];
-  List<MaterialTransactionEntity> _transactions = const [];
-  List<String> _knownUnits = const ['Sak', 'Kg', 'Batang', 'Pcs', 'M3'];
-  Map<String, dynamic> _stats = const {};
-
   String _stockStatus = '';
   String _txTypeFilter = '';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
 
   @override
   void initState() {
@@ -86,31 +76,11 @@ class _MaterialsPageState extends State<MaterialsPage>
     super.dispose();
   }
 
-  Future<void> _loadAll() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _bloc.load(
+  Future<void> _loadAll() {
+    return _bloc.load(
       search: _searchCtrl.text,
       stockStatus: _stockStatus,
     );
-    if (!mounted) return;
-    setState(() {
-      final data = result.data;
-      if (data?.catalog != null) {
-        _materials = data!.catalog!.materials;
-        if (data.catalog!.knownUnits.isNotEmpty) {
-          _knownUnits = data.catalog!.knownUnits;
-        }
-        _stats = data.catalog!.stats;
-        _fromCache = data.catalog!.fromCache;
-      }
-      if (data?.projectItems != null) _projectItems = data!.projectItems!;
-      if (data?.transactions != null) _transactions = data!.transactions!;
-      _error = result.error;
-      _loading = result.loading;
-    });
   }
 
   Future<void> _openCatalogForm([MaterialEntity? existing]) async {
@@ -123,7 +93,7 @@ class _MaterialsPageState extends State<MaterialsPage>
       ),
       builder: (_) => _MaterialCatalogSheet(
         saveCatalogUseCase: SaveMaterialCatalogUseCase(_repo),
-        knownUnits: _knownUnits,
+        knownUnits: _bloc.state.knownUnits,
         decoBuilder: _deco,
         existing: existing,
       ),
@@ -132,7 +102,8 @@ class _MaterialsPageState extends State<MaterialsPage>
   }
 
   Future<void> _openStockMovementSheet({int? initialMaterialId}) async {
-    if (_materials.isEmpty) return;
+    final materials = _bloc.state.materials;
+    if (materials.isEmpty) return;
     List<ProjectModel> projects = const [];
     try {
       projects = (await _projectsRepo.fetchProjects()).projects;
@@ -150,7 +121,7 @@ class _MaterialsPageState extends State<MaterialsPage>
       ),
       builder: (_) => _StockMovementSheet(
         recordTransactionUseCase: RecordMaterialTransactionUseCase(_repo),
-        materials: _materials,
+        materials: materials,
         projects: projects,
         decoBuilder: _deco,
         initialMaterialId: initialMaterialId,
@@ -427,109 +398,124 @@ class _MaterialsPageState extends State<MaterialsPage>
     );
     final canEdit = AccessControl.canPermission(AppPermissions.materialsEdit);
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        bottom: false,
-        child: AnimatedBuilder(
-          animation: _tabCtrl.animation ?? _tabCtrl,
-          builder: (context, _) {
-            final activeIndex =
-                (_tabCtrl.animation?.value ?? _tabCtrl.index.toDouble())
-                    .round()
-                    .clamp(0, 2);
-            final isTxTab = activeIndex == 2;
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<MaterialsBloc, MaterialsState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              bottom: false,
+              child: AnimatedBuilder(
+                animation: _tabCtrl.animation ?? _tabCtrl,
+                builder: (context, _) {
+                  final activeIndex =
+                      (_tabCtrl.animation?.value ?? _tabCtrl.index.toDouble())
+                          .round()
+                          .clamp(0, 2);
+                  final isTxTab = activeIndex == 2;
 
-            return Column(
-              children: [
-                ProgressModernHeader(
-                  eyebrow: '',
-                  title: widget.initialTabIndex == 1
-                      ? 'Material Proyek'
-                      : 'Material & Gudang',
-                  backButtonKey: const Key('materials_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
-                  trailing: canCreate
-                      ? Material(
-                          color: const Color(0xFF1D4ED8),
-                          borderRadius: BorderRadius.circular(12),
-                          child: InkWell(
-                            key: Key(
-                              isTxTab
-                                  ? 'materials_create_tx_button'
-                                  : 'materials_create_catalog_button',
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: isTxTab
-                                ? () => _openStockMovementSheet()
-                                : () => _openCatalogForm(),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.add_rounded,
-                                    color: Colors.white,
-                                    size: 17,
+                  return Column(
+                    children: [
+                      ProgressModernHeader(
+                        eyebrow: '',
+                        title: widget.initialTabIndex == 1
+                            ? 'Material Proyek'
+                            : 'Material & Gudang',
+                        backButtonKey: const Key('materials_back_button'),
+                        onBack: () => Navigator.maybePop(context),
+                        solidCard: true,
+                        trailing: canCreate
+                            ? Material(
+                                color: const Color(0xFF1D4ED8),
+                                borderRadius: BorderRadius.circular(12),
+                                child: InkWell(
+                                  key: Key(
+                                    isTxTab
+                                        ? 'materials_create_tx_button'
+                                        : 'materials_create_catalog_button',
                                   ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    isTxTab ? 'Mutasi' : 'Material',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: isTxTab
+                                      ? () => _openStockMovementSheet()
+                                      : () => _openCatalogForm(),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.add_rounded,
+                                          color: Colors.white,
+                                          size: 17,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          isTxTab ? 'Mutasi' : 'Material',
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
+                                ),
+                              )
+                            : null,
+                      ),
+                      const OfflineSyncBanner(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+                        child: Container(
+                          key: const Key('materials_segmented_tabs'),
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                        )
-                      : null,
-                ),
-                const OfflineSyncBanner(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-                  child: Container(
-                    key: const Key('materials_segmented_tabs'),
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      children: [
-                        _buildSegmentTab(0, 'Stok Gudang', activeIndex),
-                        const SizedBox(width: 4),
-                        _buildSegmentTab(1, 'Material Proyek', activeIndex),
-                        const SizedBox(width: 4),
-                        _buildSegmentTab(2, 'Mutasi Stok', activeIndex),
-                      ],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabCtrl,
-                    physics: const BouncingScrollPhysics(),
-                    children: [
-                      _buildCatalogTab(canCreate: canCreate, canEdit: canEdit),
-                      _buildProjectItemsTab(canCreate),
-                      _buildTransactionsTab(),
+                          child: Row(
+                            children: [
+                              _buildSegmentTab(0, 'Stok Gudang', activeIndex),
+                              const SizedBox(width: 4),
+                              _buildSegmentTab(
+                                1,
+                                'Material Proyek',
+                                activeIndex,
+                              ),
+                              const SizedBox(width: 4),
+                              _buildSegmentTab(2, 'Mutasi Stok', activeIndex),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          controller: _tabCtrl,
+                          physics: const BouncingScrollPhysics(),
+                          children: [
+                            _buildCatalogTab(
+                              state,
+                              canCreate: canCreate,
+                              canEdit: canEdit,
+                            ),
+                            _buildProjectItemsTab(state, canCreate),
+                            _buildTransactionsTab(state),
+                          ],
+                        ),
+                      ),
                     ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+                  );
+                },
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -576,11 +562,13 @@ class _MaterialsPageState extends State<MaterialsPage>
     );
   }
 
-  Widget _buildStockMonitorStrip() {
-    final total = _stats['total_items'] ?? _materials.length;
-    final low = _stats['low_stock_count'] ?? 0;
-    final out = _stats['out_of_stock_count'] ?? 0;
-    final safe = _materials
+  Widget _buildStockMonitorStrip(MaterialsState state) {
+    final materials = state.materials;
+    final stats = state.stats;
+    final total = stats['total_items'] ?? materials.length;
+    final low = stats['low_stock_count'] ?? 0;
+    final out = stats['out_of_stock_count'] ?? 0;
+    final safe = materials
         .where((m) => !m.isCritical && !m.isOutOfStock)
         .length;
 
@@ -631,7 +619,13 @@ class _MaterialsPageState extends State<MaterialsPage>
     );
   }
 
-  Widget _buildCatalogTab({required bool canCreate, required bool canEdit}) {
+  Widget _buildCatalogTab(
+    MaterialsState state, {
+    required bool canCreate,
+    required bool canEdit,
+  }) {
+    final materials = state.materials;
+    final stats = state.stats;
     return RefreshIndicator(
       color: const Color(0xFF1D4ED8),
       onRefresh: _loadAll,
@@ -646,7 +640,7 @@ class _MaterialsPageState extends State<MaterialsPage>
           MediaQuery.paddingOf(context).bottom + 28,
         ),
         children: [
-          _buildStockMonitorStrip(),
+          _buildStockMonitorStrip(state),
           const SizedBox(height: 10),
           TextField(
             controller: _searchCtrl,
@@ -678,10 +672,10 @@ class _MaterialsPageState extends State<MaterialsPage>
                   [
                     (
                       '',
-                      'Semua (${_stats['total_items'] ?? _materials.length})',
+                      'Semua (${stats['total_items'] ?? materials.length})',
                     ),
-                    ('low', 'Menipis (${_stats['low_stock_count'] ?? 0})'),
-                    ('out', 'Habis (${_stats['out_of_stock_count'] ?? 0})'),
+                    ('low', 'Menipis (${stats['low_stock_count'] ?? 0})'),
+                    ('out', 'Habis (${stats['out_of_stock_count'] ?? 0})'),
                     ('safe', 'Aman'),
                   ].map((f) {
                     final selected = _stockStatus == f.$1;
@@ -717,7 +711,7 @@ class _MaterialsPageState extends State<MaterialsPage>
                   }).toList(),
             ),
           ),
-          if (_fromCache)
+          if (state.fromCache)
             const Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text(
@@ -726,11 +720,11 @@ class _MaterialsPageState extends State<MaterialsPage>
               ),
             ),
           const SizedBox(height: 12),
-          if (_loading && _materials.isEmpty)
+          if (state.loading && materials.isEmpty)
             const AppLoadingSkeleton(itemCount: 4)
-          else if (_error != null && _materials.isEmpty)
-            AppErrorCard(message: _error!, onRetry: _loadAll)
-          else if (_materials.isEmpty)
+          else if (state.error != null && materials.isEmpty)
+            AppErrorCard(message: state.error!, onRetry: _loadAll)
+          else if (materials.isEmpty)
             const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -741,7 +735,7 @@ class _MaterialsPageState extends State<MaterialsPage>
               ),
             )
           else
-            ..._materials.map((m) {
+            ...materials.map((m) {
               final Color badgeColor = m.isOutOfStock
                   ? AppColors.danger
                   : (m.isCritical ? AppColors.warning : AppColors.success);
@@ -900,9 +894,9 @@ class _MaterialsPageState extends State<MaterialsPage>
     );
   }
 
-  Widget _buildProjectItemsTab(bool canReturn) {
+  Widget _buildProjectItemsTab(MaterialsState state, bool canReturn) {
     final q = _projectSearchCtrl.text.trim().toLowerCase();
-    final filtered = _projectItems.where((item) {
+    final filtered = state.projectItems.where((item) {
       if (q.isEmpty) return true;
       return item.materialName.toLowerCase().contains(q) ||
           item.projectName.toLowerCase().contains(q);
@@ -1019,9 +1013,9 @@ class _MaterialsPageState extends State<MaterialsPage>
     );
   }
 
-  Widget _buildTransactionsTab() {
+  Widget _buildTransactionsTab(MaterialsState state) {
     final q = _txSearchCtrl.text.trim().toLowerCase();
-    final filtered = _transactions.where((tx) {
+    final filtered = state.transactions.where((tx) {
       if (_txTypeFilter.isNotEmpty && tx.type != _txTypeFilter) return false;
       if (q.isEmpty) return true;
       return tx.materialName.toLowerCase().contains(q) ||

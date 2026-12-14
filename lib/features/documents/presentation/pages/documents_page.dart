@@ -6,12 +6,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/app_formatters.dart';
-import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -40,13 +39,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
   late final DocumentsBloc _bloc;
   late final UploadDocumentUseCase _uploadDocumentUseCase;
 
-  List<DocumentEntity> _documents = const [];
   List<ProjectModel> _projects = const [];
   String _selectedCategory = 'semua';
   int? _selectedProjectId;
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
 
   static const _categories = [
     ('semua', 'Semua'),
@@ -91,24 +86,13 @@ class _DocumentsPageState extends State<DocumentsPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load() {
     final tab = _tabIndex == 1 ? 'archived' : 'active';
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _bloc.load(
+    return _bloc.load(
       tab: tab,
       category: _selectedCategory,
       search: _searchCtrl.text,
     );
-    if (!mounted) return;
-    setState(() {
-      _documents = result.documents;
-      _fromCache = result.fromCache;
-      _error = result.error;
-      _loading = result.loading;
-    });
   }
 
   Future<void> _openUploadSheet({DocumentEntity? editDoc}) async {
@@ -479,39 +463,43 @@ class _DocumentsPageState extends State<DocumentsPage> {
       AppPermissions.documentsDelete,
     );
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Dokumen Proyek',
-              backButtonKey: const Key('documents_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canCreate
-                  ? _ModernDocUploadButton(
-                      key: const Key('documents_upload_button'),
-                      onTap: () => _openUploadSheet(),
-                    )
-                  : null,
-            ),
-            const OfflineSyncBanner(),
-            Expanded(
-              child: ColoredBox(
-              color: Colors.white,
-              child: RefreshIndicator(
-                color: const Color(0xFF1D4ED8),
-                onRefresh: _load,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<DocumentsBloc, DocumentsState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Dokumen Proyek',
+                    backButtonKey: const Key('documents_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: canCreate
+                        ? _ModernDocUploadButton(
+                            key: const Key('documents_upload_button'),
+                            onTap: () => _openUploadSheet(),
+                          )
+                        : null,
                   ),
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    _buildMonitorStrip(),
+                  const OfflineSyncBanner(),
+                  Expanded(
+                    child: ColoredBox(
+                      color: Colors.white,
+                      child: RefreshIndicator(
+                        color: const Color(0xFF1D4ED8),
+                        onRefresh: _load,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            _buildMonitorStrip(state.documents),
                     const SizedBox(height: 10),
                     _buildSegmentedTabs(),
                     const SizedBox(height: 10),
@@ -690,7 +678,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                         ],
                       ),
                     ),
-                    if (_fromCache)
+                    if (state.fromCache)
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
@@ -718,7 +706,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                       },
                       child: KeyedSubtree(
                         key: ValueKey('docs_tab_$_tabIndex'),
-                        child: _buildBodyList(canCreate, canDelete),
+                        child: _buildBodyList(state, canCreate, canDelete),
                       ),
                     ),
                   ],
@@ -728,6 +716,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
           ),
         ],
       ),
+      ),
+        );
+        },
       ),
     );
   }
@@ -805,9 +796,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
     }
   }
 
-  Widget _buildMonitorStrip() {
-    final activeCount = _documents.where((d) => !d.isArchived).length;
-    final archivedCount = _documents.where((d) => d.isArchived).length;
+  Widget _buildMonitorStrip(List<DocumentEntity> documents) {
+    final activeCount = documents.where((d) => !d.isArchived).length;
+    final archivedCount = documents.where((d) => d.isArchived).length;
     return Container(
       key: const Key('documents_monitor_strip'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -822,7 +813,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
           const SizedBox(width: 8),
           _statCell('Diarsipkan', '$archivedCount', const Color(0xFFD97706)),
           const SizedBox(width: 8),
-          _statCell('Total Berkas', '${_documents.length}', const Color(0xFF1D4ED8)),
+          _statCell('Total Berkas', '${documents.length}', const Color(0xFF1D4ED8)),
         ],
       ),
     );
@@ -916,14 +907,19 @@ class _DocumentsPageState extends State<DocumentsPage> {
     );
   }
 
-  Widget _buildBodyList(bool canCreate, bool canDelete) {
-    if (_loading && _documents.isEmpty) {
+  Widget _buildBodyList(
+    DocumentsState state,
+    bool canCreate,
+    bool canDelete,
+  ) {
+    final documents = state.documents;
+    if (state.loading && documents.isEmpty) {
       return const AppLoadingSkeleton(itemCount: 4);
     }
-    if (_error != null && _documents.isEmpty) {
-      return AppErrorCard(message: _error!, onRetry: _load);
+    if (state.error != null && documents.isEmpty) {
+      return AppErrorCard(message: state.error!, onRetry: _load);
     }
-    final visibleDocs = _documents.where((d) {
+    final visibleDocs = documents.where((d) {
       if (_selectedProjectId != null && d.projectId != _selectedProjectId) {
         return false;
       }

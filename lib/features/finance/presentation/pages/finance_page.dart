@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../reports/presentation/pages/reports_export_page.dart';
@@ -15,6 +15,7 @@ import '../../domain/entities/finance_transaction_entity.dart';
 import '../../domain/use_cases/get_finance_categories_use_case.dart';
 import '../../domain/use_cases/get_finance_dashboard_use_case.dart';
 import '../../domain/use_cases/store_finance_transaction_use_case.dart';
+import '../../domain/use_cases/update_finance_extra_data_use_case.dart';
 import '../../domain/use_cases/void_finance_transaction_use_case.dart';
 import '../blocs/finance_bloc.dart';
 import '../widgets/finance_donut_chart.dart';
@@ -50,10 +51,8 @@ class _FinancePageState extends State<FinancePage> {
   late final FinanceBloc _bloc;
   late final StoreFinanceTransactionsBatchUseCase
   _storeTransactionsBatchUseCase;
-  late final VoidFinanceTransactionUseCase _voidTransactionUseCase;
   late final GetFinanceCategoriesUseCase _getCategoriesUseCase;
 
-  FinanceDashboardEntity _data = const FinanceDashboardEntity();
   List<ProjectModel> _projects = const [];
   List<Map<String, dynamic>> _categories = const [];
 
@@ -74,18 +73,22 @@ class _FinancePageState extends State<FinancePage> {
   DateTime? _dateTo;
 
   Timer? _debounce;
-  bool _loading = true;
 
-  String? _error;
+  FinanceDashboardEntity get _data => _bloc.state.data;
+  bool get _loading => _bloc.state.loading;
+  String? get _error => _bloc.state.error;
 
   @override
   void initState() {
     super.initState();
-    _bloc = FinanceBloc(getDashboardUseCase: GetFinanceDashboardUseCase(_repo));
+    _bloc = FinanceBloc(
+      getDashboardUseCase: GetFinanceDashboardUseCase(_repo),
+      voidTransactionUseCase: VoidFinanceTransactionUseCase(_repo),
+      updateExtraDataUseCase: UpdateFinanceExtraDataUseCase(_repo),
+    );
     _storeTransactionsBatchUseCase = StoreFinanceTransactionsBatchUseCase(
       _repo,
     );
-    _voidTransactionUseCase = VoidFinanceTransactionUseCase(_repo);
     _getCategoriesUseCase = GetFinanceCategoriesUseCase(_repo);
     _load();
     _loadAuxiliaries();
@@ -131,16 +134,12 @@ class _FinancePageState extends State<FinancePage> {
     } catch (_) {}
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _selectedSliceIndex = null;
-    });
+  Future<void> _load() {
+    setState(() => _selectedSliceIndex = null);
     final effectiveType = _tabIndex == 1
         ? 'income'
         : (_tabIndex == 2 ? 'expense' : _typeFilter);
-    final state = await _bloc.load(
+    return _bloc.load(
       type: effectiveType,
       search: _tabIndex == 3 ? _searchCtrl.text : '',
       projectId: _projectIdFilter,
@@ -154,13 +153,6 @@ class _FinancePageState extends State<FinancePage> {
           : null,
       includeVoided: _tabIndex == 3 ? _includeVoided : false,
     );
-    if (!mounted) return;
-    setState(() {
-      final result = state.result;
-      if (result?.finance != null) _data = result!.finance!;
-      _error = result?.financeError;
-      _loading = state.loading;
-    });
   }
 
   void _stepPeriod(int delta) {
@@ -716,7 +708,7 @@ class _FinancePageState extends State<FinancePage> {
 
     if (ok == true && mounted) {
       try {
-        final msg = await _repo.updateExtraData(
+        final msg = await _bloc.updateExtraData(
           tx.id,
           fieldKey: keyCtrl.text,
           fieldValue: valCtrl.text,
@@ -812,7 +804,7 @@ class _FinancePageState extends State<FinancePage> {
 
     if (ok == true && mounted) {
       try {
-        final msg = await _voidTransactionUseCase(tx.id, reasonCtrl.text);
+        final msg = await _bloc.voidTransaction(tx.id, reasonCtrl.text);
         _showSnack(msg);
         _load();
       } catch (e) {
@@ -885,82 +877,94 @@ class _FinancePageState extends State<FinancePage> {
                   .firstOrNull ??
               'Proyek Dipilih';
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      floatingActionButton: canCreate
-          ? FloatingActionButton.extended(
-              key: const Key('finance_create_button'),
-              onPressed: _openCreateTransaction,
-              backgroundColor: const Color(0xFF1E40AF),
-              foregroundColor: Colors.white,
-              elevation: 2,
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: const Text(
-                'Catat',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-              ),
-            )
-          : null,
-      body: Column(
-        children: [
-          _buildVisualHeader(),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 92),
-                children: [
-                  if (_data.fromCache)
-                    Container(
-                      padding: const EdgeInsets.all(11),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.wifi_off_rounded,
-                            size: 18,
-                            color: Color(0xFFD97706),
-                          ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Mode Offline — menampilkan cache lokal. Transaksi baru disimpan ke antrean offline.',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF92400E),
-                              ),
-                            ),
-                          ),
-                        ],
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<FinanceBloc, FinanceState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            floatingActionButton: canCreate
+                ? FloatingActionButton.extended(
+                    key: const Key('finance_create_button'),
+                    onPressed: _openCreateTransaction,
+                    backgroundColor: const Color(0xFF1E40AF),
+                    foregroundColor: Colors.white,
+                    elevation: 2,
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    label: const Text(
+                      'Catat',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
                       ),
                     ),
-                  if (_tabIndex == 3) ...[
-                    _buildHistoryTopBar(canCreate),
-                    const SizedBox(height: 12),
-                    _buildFilterCard(selectedProjectLabel),
-                    const SizedBox(height: 12),
-                    _buildTransactionsList(),
-                  ] else ...[
-                    _buildSummaryCard(selectedProjectLabel),
-                    const SizedBox(height: 14),
-                    _buildStatistikCard(canCreate),
-                    const SizedBox(height: 16),
-                    if (_tabIndex == 0)
-                      _buildBudgetBreakdownCard()
-                    else
-                      _buildCategoryBreakdownCard(),
-                  ],
-                ],
-              ),
+                  )
+                : null,
+            body: Column(
+              children: [
+                _buildVisualHeader(),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 92),
+                      children: [
+                        if (_data.fromCache)
+                          Container(
+                            padding: const EdgeInsets.all(11),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFFDE68A),
+                              ),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.wifi_off_rounded,
+                                  size: 18,
+                                  color: Color(0xFFD97706),
+                                ),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Mode Offline — menampilkan cache lokal. Transaksi baru disimpan ke antrean offline.',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF92400E),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (_tabIndex == 3) ...[
+                          _buildHistoryTopBar(canCreate),
+                          const SizedBox(height: 12),
+                          _buildFilterCard(selectedProjectLabel),
+                          const SizedBox(height: 12),
+                          _buildTransactionsList(),
+                        ] else ...[
+                          _buildSummaryCard(selectedProjectLabel),
+                          const SizedBox(height: 14),
+                          _buildStatistikCard(canCreate),
+                          const SizedBox(height: 16),
+                          if (_tabIndex == 0)
+                            _buildBudgetBreakdownCard()
+                          else
+                            _buildCategoryBreakdownCard(),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

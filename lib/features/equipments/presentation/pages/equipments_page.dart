@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/network/api_exception.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -19,6 +19,7 @@ import '../../domain/use_cases/get_equipments_use_case.dart';
 import '../../domain/use_cases/update_equipment_details_use_case.dart';
 import '../../domain/use_cases/update_equipment_status_use_case.dart';
 import '../blocs/equipments_bloc.dart';
+import '../blocs/equipments_state.dart';
 
 class EquipmentsPage extends StatefulWidget {
   const EquipmentsPage({super.key});
@@ -38,15 +39,16 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   late final EquipmentsBloc _bloc;
 
   Timer? _searchDebounce;
-  List<EquipmentEntity> _equipments = const [];
   List<EquipmentEntity> _allEquipmentsSnapshot = const [];
-  List<EquipmentRentalEntity> _rentals = const [];
   String _statusFilter = '';
   String _rentalStatusFilter = '';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
-  String? _rentalsError;
+
+  List<EquipmentEntity> get _equipments => _bloc.state.equipments;
+  List<EquipmentRentalEntity> get _rentals => _bloc.state.rentals;
+  bool get _loading => _bloc.state.loading;
+  bool get _fromCache => _bloc.state.fromCache;
+  String? get _error => _bloc.state.error;
+  String? get _rentalsError => _bloc.state.rentalsError;
 
   @override
   void initState() {
@@ -69,30 +71,17 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _rentalsError = null;
-    });
     final result = await _bloc.load(
       status: _statusFilter,
       search: _searchCtrl.text,
     );
     if (!mounted) return;
-    setState(() {
-      _equipments = result.equipments;
-      if (_statusFilter.isEmpty && _searchCtrl.text.trim().isEmpty) {
-        _allEquipmentsSnapshot = result.equipments;
-      } else if (_allEquipmentsSnapshot.isEmpty &&
-          result.equipments.isNotEmpty) {
-        _allEquipmentsSnapshot = result.equipments;
-      }
-      _rentals = result.rentals;
-      _fromCache = result.fromCache;
-      _error = result.error;
-      _rentalsError = result.rentalsError;
-      _loading = result.loading;
-    });
+    if (_statusFilter.isEmpty && _searchCtrl.text.trim().isEmpty) {
+      _allEquipmentsSnapshot = result.equipments;
+    } else if (_allEquipmentsSnapshot.isEmpty &&
+        result.equipments.isNotEmpty) {
+      _allEquipmentsSnapshot = result.equipments;
+    }
   }
 
   void _onSearchChanged(String value) {
@@ -572,65 +561,72 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     );
     final canEdit = AccessControl.canPermission(AppPermissions.equipmentsEdit);
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Alat Berat & Aset',
-              backButtonKey: const Key('equipments_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canCreate
-                  ? Material(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(99),
-                      child: InkWell(
-                        onTap: _openCreateModal,
-                        borderRadius: BorderRadius.circular(99),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.add_rounded,
-                                size: 16,
-                                color: Color(0xFF1D4ED8),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Tambah',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1D4ED8),
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<EquipmentsBloc, EquipmentsState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Alat Berat & Aset',
+                    backButtonKey: const Key('equipments_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: canCreate
+                        ? Material(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(99),
+                            child: InkWell(
+                              onTap: _openCreateModal,
+                              borderRadius: BorderRadius.circular(99),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.add_rounded,
+                                      size: 16,
+                                      color: Color(0xFF1D4ED8),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Tambah',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF1D4ED8),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-            const OfflineSyncBanner(),
-            _buildKpiStrip(),
-            _buildSegmentedTabs(),
-            Expanded(
-              child: TabBarView(
-                controller: _tabCtrl,
-                children: [_buildListTab(canEdit), _buildRentalsTab()],
+                            ),
+                          )
+                        : null,
+                  ),
+                  const OfflineSyncBanner(),
+                  _buildKpiStrip(),
+                  _buildSegmentedTabs(),
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabCtrl,
+                      children: [_buildListTab(canEdit), _buildRentalsTab()],
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

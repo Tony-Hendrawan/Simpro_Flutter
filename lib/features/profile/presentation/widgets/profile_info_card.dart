@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:fpdart/fpdart.dart' show Either;
 
-import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../authentication/domain/entities/authentication.dart';
+
+typedef UpdateProfileAction =
+    Future<Either<String, Authentication>> Function({
+      required String name,
+      String? email,
+    });
 
 (Color color, IconData icon) profileRoleVisual(String role) {
   switch (role.trim().toLowerCase()) {
@@ -28,7 +35,11 @@ import '../../../../core/ui/app_components.dart';
   }
 }
 
-Future<void> showEditProfileSheet(BuildContext context) {
+Future<void> showEditProfileSheet(
+  BuildContext context, {
+  required Authentication? user,
+  required UpdateProfileAction onSave,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -38,21 +49,25 @@ Future<void> showEditProfileSheet(BuildContext context) {
     ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: const _EditProfileSheet(),
+      child: _EditProfileSheet(user: user, onSave: onSave),
     ),
   );
 }
 
 class ProfileInfoCard extends StatelessWidget {
+  final Authentication? user;
   final bool isOffline;
+  final UpdateProfileAction onSave;
 
-  const ProfileInfoCard({super.key, this.isOffline = false});
+  const ProfileInfoCard({
+    super.key,
+    required this.user,
+    required this.onSave,
+    this.isOffline = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final user = AppServices.isInitialized
-        ? AppServices.instance.currentUser
-        : null;
     final name = (user?.name.trim().isNotEmpty ?? false)
         ? user!.name.trim()
         : 'Pengguna SIMPRO';
@@ -168,7 +183,11 @@ class ProfileInfoCard extends StatelessWidget {
                       key: const Key('profile_edit_button'),
                       onPressed: isOffline
                           ? null
-                          : () => showEditProfileSheet(context),
+                          : () => showEditProfileSheet(
+                              context,
+                              user: user,
+                              onSave: onSave,
+                            ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF1D4ED8),
                         side: const BorderSide(color: Color(0xFFBFDBFE)),
@@ -204,7 +223,10 @@ class ProfileInfoCard extends StatelessWidget {
 }
 
 class _EditProfileSheet extends StatefulWidget {
-  const _EditProfileSheet();
+  final Authentication? user;
+  final UpdateProfileAction onSave;
+
+  const _EditProfileSheet({required this.user, required this.onSave});
 
   @override
   State<_EditProfileSheet> createState() => _EditProfileSheetState();
@@ -219,9 +241,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   @override
   void initState() {
     super.initState();
-    final user = AppServices.isInitialized
-        ? AppServices.instance.currentUser
-        : null;
+    final user = widget.user;
     _nameCtrl = TextEditingController(text: user?.name ?? '');
     _emailCtrl = TextEditingController(text: user?.email ?? '');
   }
@@ -265,10 +285,9 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
       );
       return;
     }
-    if (!AppServices.isInitialized) return;
 
     setState(() => _saving = true);
-    final res = await AppServices.instance.authRepository.updateProfile(
+    final res = await widget.onSave(
       name: _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
     );
@@ -295,9 +314,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final user = AppServices.isInitialized
-        ? AppServices.instance.currentUser
-        : null;
+    final user = widget.user;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(

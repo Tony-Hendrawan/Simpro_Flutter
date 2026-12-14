@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/access_control.dart';
@@ -10,13 +11,14 @@ import '../../../../core/db/app_database.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/sync/outbox_service.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/modern_form_widgets.dart';
-import '../../../../core/ui/outbox_queue_sheet.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../domain/entities/progress_report_entity.dart';
+import '../../domain/use_cases/get_progress_reports_use_case.dart';
+import '../../domain/use_cases/submit_progress_use_case.dart';
+import '../blocs/progress_report_bloc.dart';
 import '../widgets/progress_modern_chrome.dart';
 import 'progress_history_page.dart';
 
@@ -33,22 +35,28 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
   final _progressRepo = ProgressRepository();
   final _projectsRepo = ProjectsRepository();
   final _picker = ImagePicker();
+  late final ProgressReportBloc _bloc;
 
-  List<ProjectModel> _projects = const [];
-  List<ProgressReportEntity> _reports = const [];
   ProjectModel? _selectedProject;
   double _targetProgress = 0;
   final _notesCtrl = TextEditingController();
   final List<XFile> _pickedPhotos = [];
 
-  bool _loading = true;
-  bool _submitting = false;
-  bool _fromCache = false;
-  String? _error;
+  List<ProjectModel> get _projects => _bloc.state.projects;
+  List<ProgressReportEntity> get _reports => _bloc.state.reports;
+  bool get _loading => _bloc.state.loading;
+  bool get _submitting => _bloc.state.submitting;
+  bool get _fromCache => _bloc.state.fromCache;
+  String? get _error => _bloc.state.error;
 
   @override
   void initState() {
     super.initState();
+    _bloc = ProgressReportBloc(
+      getReportsUseCase: GetProgressReportsUseCase(_progressRepo),
+      submitProgressUseCase: SubmitProgressUseCase(_progressRepo),
+      projectsRepository: _projectsRepo,
+    );
     _load();
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
@@ -65,63 +73,34 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
     }
     _notesCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
   Future<void> _load() async {
+    final result = await _bloc.load();
+    if (!mounted || result.error != null) return;
+    final projects = result.projects;
     setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      List<ProjectModel> projects = const [];
-      try {
-        final projRes = await _projectsRepo.fetchProjects();
-        projects = projRes.projects
-            .where((p) => p.status != 'selesai' && p.status != 'tertunda')
-            .toList();
-      } catch (_) {
-        final cached = await _projectsRepo.readCached();
-        if (cached != null) {
-          projects = cached.projects
-              .where((p) => p.status != 'selesai' && p.status != 'tertunda')
-              .toList();
-        }
-      }
-
-      final progRes = await _progressRepo.fetchReports();
-      if (!mounted) return;
-      setState(() {
-        _projects = projects;
-        _reports = progRes.reports;
-        _fromCache = progRes.fromCache;
-        if (projects.isEmpty) {
-          _selectedProject = null;
-          _targetProgress = 0;
-        } else if (_selectedProject == null) {
-          _selectedProject = projects.first;
-          _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
-        } else {
-          final updated = projects.where((p) => p.id == _selectedProject!.id);
-          if (updated.isNotEmpty) {
-            _selectedProject = updated.first;
-            if (_targetProgress <= _selectedProject!.progress) {
-              _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
-            }
-          } else {
-            _selectedProject = projects.first;
+      if (projects.isEmpty) {
+        _selectedProject = null;
+        _targetProgress = 0;
+      } else if (_selectedProject == null) {
+        _selectedProject = projects.first;
+        _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
+      } else {
+        final updated = projects.where((p) => p.id == _selectedProject!.id);
+        if (updated.isNotEmpty) {
+          _selectedProject = updated.first;
+          if (_targetProgress <= _selectedProject!.progress) {
             _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
           }
+        } else {
+          _selectedProject = projects.first;
+          _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
         }
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+      }
+    });
   }
 
   Future<void> _addValidatedPhotos(List<XFile> candidates) async {
@@ -311,7 +290,6 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       return;
     }
 
-    setState(() => _submitting = true);
     final photoFiles = <ApiFile>[];
     for (final x in _pickedPhotos.take(5)) {
       photoFiles.add(
@@ -323,7 +301,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
         ),
       );
     }
-    final outcome = await _progressRepo.submitProgress(
+    final outcome = await _bloc.submit(
       projectId: project.id,
       projectName: project.name,
       newProgress: intVal,
@@ -331,7 +309,6 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       photoFiles: photoFiles,
     );
     if (!mounted) return;
-    setState(() => _submitting = false);
 
     if (outcome.status == EnqueueStatus.rejectedByServer) {
       if (outcome.isPayloadTooLarge) {
@@ -368,9 +345,13 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       AppPermissions.progressCreate,
     );
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<ProgressReportBloc, ProgressReportState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
         bottom: false,
         child: Column(
           children: [
@@ -525,6 +506,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
             ),
           ],
         ),
+      ),
+    );
+        },
       ),
     );
   }

@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../authentication/presentation/pages/authentication_page.dart';
 
 class LogoutCard extends StatefulWidget {
-  const LogoutCard({super.key});
+  final Future<int> Function() getPendingCount;
+  final Future<void> Function() logout;
+
+  const LogoutCard({
+    super.key,
+    required this.getPendingCount,
+    required this.logout,
+  });
 
   @override
   State<LogoutCard> createState() => _LogoutCardState();
@@ -15,9 +21,7 @@ class _LogoutCardState extends State<LogoutCard> {
   bool _loggingOut = false;
 
   Future<void> _showLogoutDialog() async {
-    final pendingCount = AppServices.isInitialized
-        ? (await AppServices.instance.db.pendingOutbox()).length
-        : 0;
+    final pendingCount = await widget.getPendingCount();
     if (!mounted) return;
 
     final confirmed = await showDialog<bool>(
@@ -82,9 +86,7 @@ class _LogoutCardState extends State<LogoutCard> {
     final navigator = Navigator.of(context, rootNavigator: true);
 
     setState(() => _loggingOut = true);
-    if (AppServices.isInitialized) {
-      await AppServices.instance.authRepository.logout();
-    }
+    await widget.logout();
     if (!mounted) return;
     navigator.pushNamedAndRemoveUntil(
       AuthenticationPage.routeName,

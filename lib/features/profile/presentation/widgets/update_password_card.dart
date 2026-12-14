@@ -1,10 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:fpdart/fpdart.dart' show Either;
 
-import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
-import '../../../authentication/domain/use_cases/update_password_use_case.dart';
 
-Future<void> showUpdatePasswordSheet(BuildContext context) {
+typedef UpdatePasswordAction =
+    Future<Either<String, String>> Function({
+      required String currentPassword,
+      required String newPassword,
+      required String newPasswordConfirmation,
+    });
+
+Future<void> showUpdatePasswordSheet(
+  BuildContext context, {
+  required UpdatePasswordAction onSave,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -14,13 +23,15 @@ Future<void> showUpdatePasswordSheet(BuildContext context) {
     ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: const _UpdatePasswordSheetContent(),
+      child: _UpdatePasswordSheetContent(onSave: onSave),
     ),
   );
 }
 
 class _UpdatePasswordSheetContent extends StatefulWidget {
-  const _UpdatePasswordSheetContent();
+  final UpdatePasswordAction onSave;
+
+  const _UpdatePasswordSheetContent({required this.onSave});
 
   @override
   State<_UpdatePasswordSheetContent> createState() =>
@@ -91,13 +102,9 @@ class _UpdatePasswordSheetContentState
       );
       return;
     }
-    if (!AppServices.isInitialized) return;
 
     setState(() => _saving = true);
-    final updatePassword = UpdatePasswordUseCase(
-      AppServices.instance.authRepository,
-    );
-    final res = await updatePassword(
+    final res = await widget.onSave(
       currentPassword: _currentCtrl.text,
       newPassword: _newCtrl.text,
       newPasswordConfirmation: _confirmCtrl.text,

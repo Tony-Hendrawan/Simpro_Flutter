@@ -1,17 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fpdart/fpdart.dart' show Left;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/config/app_config.dart';
 import '../../../../core/di/app_services.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/outbox_queue_sheet.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../authentication/domain/entities/authentication.dart';
+import '../../../authentication/domain/use_cases/get_current_user_use_case.dart';
+import '../../../authentication/domain/use_cases/logout_use_case.dart';
+import '../../../authentication/domain/use_cases/refresh_profile_use_case.dart';
+import '../../../authentication/domain/use_cases/update_password_use_case.dart';
+import '../../../authentication/domain/use_cases/update_profile_use_case.dart';
 import '../../../dashboard/presentation/widgets/dashboard_bottom_nav.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../settings/presentation/pages/database_backup_page.dart';
 import '../../../settings/presentation/pages/system_settings_page.dart';
 import '../../../users/domain/entities/user_permission_config.dart';
+import '../blocs/profile_bloc.dart';
 import '../widgets/logout_card.dart';
 import '../widgets/profile_info_card.dart';
 import '../widgets/update_password_card.dart';
@@ -40,7 +47,27 @@ class ProfileBody extends StatefulWidget {
 }
 
 class _ProfileBodyState extends State<ProfileBody> {
-  bool _isOffline = false;
+  ProfileBloc? _bloc;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!AppServices.isInitialized) return;
+    final repository = AppServices.instance.authRepository;
+    _bloc = ProfileBloc(
+      getCurrentUser: GetCurrentUserUseCase(repository),
+      refreshProfile: RefreshProfileUseCase(repository),
+      updateProfile: UpdateProfileUseCase(repository),
+      updatePassword: UpdatePasswordUseCase(repository),
+      logout: LogoutUseCase(repository),
+    )..load();
+  }
+
+  @override
+  void dispose() {
+    _bloc?.close();
+    super.dispose();
+  }
 
   Future<void> _openLegalPage(String path) async {
     final uri = Uri.parse(AppConfig.serverOrigin + path);
@@ -53,19 +80,17 @@ class _ProfileBodyState extends State<ProfileBody> {
   }
 
   Future<void> _refreshProfile() async {
-    if (!AppServices.isInitialized) return;
-    final res = await AppServices.instance.authRepository.refreshProfile();
+    final bloc = _bloc;
+    if (bloc == null) return;
+    final res = await bloc.refresh();
     if (!mounted) return;
     res.fold(
       (err) {
-        setState(() => _isOffline = true);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(err), backgroundColor: AppColors.warning),
         );
       },
-      (_) {
-        setState(() => _isOffline = false);
-      },
+      (_) {},
     );
   }
 
@@ -154,8 +179,22 @@ class _ProfileBodyState extends State<ProfileBody> {
 
   @override
   Widget build(BuildContext context) {
+    final bloc = _bloc;
+    if (bloc == null) {
+      return _buildProfileContent(context, const ProfileState());
+    }
+    return BlocProvider.value(
+      value: bloc,
+      child: BlocBuilder<ProfileBloc, ProfileState>(
+        builder: (context, state) => _buildProfileContent(context, state),
+      ),
+    );
+  }
+
+  Widget _buildProfileContent(BuildContext context, ProfileState state) {
     final services = AppServices.isInitialized ? AppServices.instance : null;
-    final currentUser = services?.currentUser;
+    final currentUser = state.user;
+    final isOffline = state.isOffline;
     final roleColor = profileRoleVisual(currentUser?.role ?? '').$1;
     final showCompanySettings = AccessControl.canAccessModule(
       currentUser,
@@ -229,7 +268,7 @@ class _ProfileBodyState extends State<ProfileBody> {
                     : DashboardBottomNavBar.reservedScrollBottomPadding(context),
               ),
               children: [
-                if (_isOffline)
+                if (isOffline)
                   Container(
                     padding: const EdgeInsets.all(11),
                     margin: const EdgeInsets.only(bottom: 12),
@@ -259,14 +298,14 @@ class _ProfileBodyState extends State<ProfileBody> {
                       ],
                     ),
                   ),
-                if (services != null)
-                  ValueListenableBuilder<Authentication?>(
-                    valueListenable: services.currentUserNotifier,
-                    builder: (_, _, _) =>
-                        ProfileInfoCard(isOffline: _isOffline),
-                  )
-                else
-                  ProfileInfoCard(isOffline: _isOffline),
+                ProfileInfoCard(
+                  user: currentUser,
+                  isOffline: isOffline,
+                  onSave: _bloc != null
+                      ? _bloc!.saveProfile
+                      : ({required String name, String? email}) async =>
+                            const Left('Layanan belum diinisialisasi.'),
+                ),
                 const SizedBox(height: 12),
                 if (services != null)
                   StreamBuilder<int>(
@@ -293,8 +332,15 @@ class _ProfileBodyState extends State<ProfileBody> {
                     accentColor: const Color(0xFF1D4ED8),
                     title: 'Edit Profil',
                     subtitle: 'Ubah nama lengkap dan alamat email',
-                    enabled: !_isOffline,
-                    onTap: () => showEditProfileSheet(context),
+                    enabled: !isOffline,
+                    onTap: () => showEditProfileSheet(
+                      context,
+                      user: currentUser,
+                      onSave: _bloc != null
+                          ? _bloc!.saveProfile
+                          : ({required String name, String? email}) async =>
+                                const Left('Layanan belum diinisialisasi.'),
+                    ),
                   ),
                   const Divider(height: 1, indent: 64),
                   _ProfileMenuTile(
@@ -303,8 +349,18 @@ class _ProfileBodyState extends State<ProfileBody> {
                     accentColor: const Color(0xFF047857),
                     title: 'Ubah Kata Sandi',
                     subtitle: 'Perbarui keamanan sandi akun Anda',
-                    enabled: !_isOffline,
-                    onTap: () => showUpdatePasswordSheet(context),
+                    enabled: !isOffline,
+                    onTap: () => showUpdatePasswordSheet(
+                      context,
+                      onSave: _bloc != null
+                          ? _bloc!.savePassword
+                          : ({
+                              required String currentPassword,
+                              required String newPassword,
+                              required String newPasswordConfirmation,
+                            }) async =>
+                                const Left('Layanan belum diinisialisasi.'),
+                    ),
                   ),
                   const Divider(height: 1, indent: 64),
                   _ProfileMenuTile(
@@ -413,24 +469,28 @@ class _ProfileBodyState extends State<ProfileBody> {
                   ),
                 ]),
                 const SizedBox(height: 14),
-                const LogoutCard(),
+                LogoutCard(
+                  getPendingCount: () async =>
+                      (await services?.db.pendingOutbox())?.length ?? 0,
+                  logout: _bloc != null ? _bloc!.signOut : () async {},
+                ),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      _isOffline
+                      isOffline
                           ? Icons.wifi_off_rounded
                           : Icons.cloud_done_outlined,
                       size: 14,
-                      color: _isOffline
+                      color: isOffline
                           ? const Color(0xFFD97706)
                           : const Color(0xFF047857),
                     ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        _isOffline
+                        isOffline
                             ? 'Mode Offline • SIMPRO Mobile'
                             : 'Terhubung ke Server • SIMPRO Mobile',
                         maxLines: 1,

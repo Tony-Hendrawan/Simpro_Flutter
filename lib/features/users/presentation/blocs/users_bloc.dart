@@ -1,39 +1,45 @@
+import 'dart:async';
+
+import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../domain/entities/users_fetch_result.dart';
 import '../../domain/use_cases/get_roles_use_case.dart';
 import '../../domain/use_cases/get_users_use_case.dart';
 
-class UsersState {
-  final UsersFetchResult usersResult;
-  final List<Map<String, dynamic>> roles;
-  final List<String> allPermissions;
-  final bool loading;
-  final String? error;
-  final String? rolesError;
+part 'users_event.dart';
+part 'users_state.dart';
 
-  const UsersState({
-    this.usersResult = const UsersFetchResult(users: []),
-    this.roles = const [],
-    this.allPermissions = const [],
-    this.loading = true,
-    this.error,
-    this.rolesError,
-  });
-}
-
-class UsersBloc extends Cubit<UsersState> {
+class UsersBloc extends Bloc<UsersEvent, UsersState> {
   final GetUsersUseCase getUsersUseCase;
   final GetRolesUseCase getRolesUseCase;
   int _loadSequence = 0;
 
   UsersBloc({required this.getUsersUseCase, required this.getRolesUseCase})
-    : super(const UsersState());
+    : super(const UsersState()) {
+    on<UsersLoadRequested>(_onLoadRequested);
+  }
 
   Future<UsersState> load({
     required bool isOwner,
     required String search,
   }) async {
+    final completer = Completer<void>();
+    add(
+      UsersLoadRequested(
+        isOwner: isOwner,
+        search: search,
+        completer: completer,
+      ),
+    );
+    await completer.future;
+    return state;
+  }
+
+  Future<void> _onLoadRequested(
+    UsersLoadRequested event,
+    Emitter<UsersState> emit,
+  ) async {
     final sequence = ++_loadSequence;
     emit(
       UsersState(
@@ -49,11 +55,11 @@ class UsersBloc extends Cubit<UsersState> {
     String? userError;
     String? roleError;
     try {
-      userResult = await getUsersUseCase(search: search);
+      userResult = await getUsersUseCase(search: event.search);
     } catch (error) {
       userError = error.toString();
     }
-    if (isOwner) {
+    if (event.isOwner) {
       try {
         rolesData = await getRolesUseCase();
       } catch (error) {
@@ -81,6 +87,6 @@ class UsersBloc extends Cubit<UsersState> {
         ),
       );
     }
-    return state;
+    event.completer?.complete();
   }
 }

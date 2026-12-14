@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
@@ -8,12 +9,12 @@ import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/surveys_repository.dart';
-import '../../domain/entities/surveys_fetch_result.dart';
 import '../../domain/entities/survey_mutation_result.dart';
 import '../../domain/use_cases/create_survey_use_case.dart';
 import '../../domain/use_cases/get_surveys_use_case.dart';
 import '../../domain/use_cases/submit_survey_draft_use_case.dart';
 import '../../domain/use_cases/update_survey_use_case.dart';
+import '../blocs/survey_submission_bloc.dart';
 import '../widgets/survey_form_widget.dart';
 import 'surveys_page.dart';
 
@@ -36,56 +37,29 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
   late final _getSurveys = GetSurveysUseCase(_repo);
   late final _submitSurveyDraft = SubmitSurveyDraftUseCase(_repo);
   late final _updateSurvey = UpdateSurveyUseCase(_repo);
+  late final SurveySubmissionBloc _bloc;
 
   final _formKey = GlobalKey<SurveySubmissionFormState>();
 
-  List<ProjectModel> _projects = const [];
-  bool _photoRequired = false;
-  bool _loading = true;
   bool _submitting = false;
-  String? _loadError;
 
   @override
   void initState() {
     super.initState();
+    _bloc = SurveySubmissionBloc(
+      getSurveysUseCase: _getSurveys,
+      projectsRepository: _projectsRepo,
+    );
     _loadContext();
   }
 
-  Future<void> _loadContext() async {
-    setState(() {
-      _loading = true;
-      _loadError = null;
-    });
-    try {
-      final projFuture = _projectsRepo
-          .fetchProjects()
-          .then<List<ProjectModel>?>((res) => res.projects)
-          .catchError((Object _) => null);
-      final metaFuture = _getSurveys
-          .call()
-          .then<SurveysFetchResult?>((res) => res)
-          .catchError((Object _) => null);
-
-      var projects = await projFuture;
-      projects ??= (await _projectsRepo.readCached())?.projects;
-      final meta = await metaFuture;
-
-      if (!mounted) return;
-      setState(() {
-        _projects = (projects ?? const [])
-            .where((p) => p.status != 'selesai' && p.status != 'tertunda')
-            .toList();
-        _photoRequired = meta?.photoRequired ?? false;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadError = e.toString();
-        _loading = false;
-      });
-    }
+  @override
+  void dispose() {
+    unawaited(_bloc.close());
+    super.dispose();
   }
+
+  Future<void> _loadContext() => _bloc.load();
 
   Future<void> _onSaved(SurveyMutationResult outcome) async {
     if (!mounted) return;
@@ -171,154 +145,169 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
       AppPermissions.siteSurveysView,
     );
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Pengajuan Survei',
-              backButtonKey: const Key('survey_submission_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canListSurveys
-                  ? Material(
-                      color: const Color(0xFF1D4ED8),
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        key: const Key('survey_submission_list_button'),
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          SurveysPage.routeName,
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.list_alt_rounded,
-                                color: Colors.white,
-                                size: 17,
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<SurveySubmissionBloc, SurveySubmissionState>(
+        builder: (context, state) {
+          final loading = state.loading;
+          final loadError = state.error;
+          final projects = state.projects;
+          final photoRequired = state.photoRequired;
+
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Pengajuan Survei',
+                    backButtonKey: const Key('survey_submission_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: canListSurveys
+                        ? Material(
+                            color: const Color(0xFF1D4ED8),
+                            borderRadius: BorderRadius.circular(12),
+                            child: InkWell(
+                              key: const Key('survey_submission_list_button'),
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                SurveysPage.routeName,
                               ),
-                              SizedBox(width: 6),
-                              Text(
-                                'Daftar',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.list_alt_rounded,
+                                      color: Colors.white,
+                                      size: 17,
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Daftar',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-            const OfflineSyncBanner(),
-            Expanded(
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                children: [
-                  if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                  if (_loadError != null) ...[
-                    AppErrorCard(
-                      message: _loadError!,
-                      onRetry: _loadContext,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_loading)
-                    const AppLoadingSkeleton(itemCount: 3)
-                  else
-                    SurveySubmissionForm(
-                      key: _formKey,
-                      createSurvey: _createSurvey,
-                      submitDraft: _submitSurveyDraft,
-                      updateSurvey: _updateSurvey,
-                      projects: _projects,
-                      photoRequired: _photoRequired,
-                      showSheetChrome: false,
-                      showDraftButton: false,
-                      showInlineActions: false,
-                      onSubmittingChanged: (val) =>
-                          setState(() => _submitting = val),
-                      onSaved: _onSaved,
-                    ),
-                ],
-              ),
-            ),
-            Container(
-              color: Colors.white,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Color(0xFFE2E8F0),
-                  ),
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          key: const Key('survey_submit_button'),
-                          onPressed: (_loading || _submitting)
-                              ? null
-                              : () => _formKey.currentState?.submitPending(),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1D4ED8),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(vertical: 15),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
                             ),
+                          )
+                        : null,
+                  ),
+                  const OfflineSyncBanner(),
+                  Expanded(
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                      children: [
+                        if (loading)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 12),
+                            child: LinearProgressIndicator(minHeight: 2),
                           ),
-                          icon: _submitting
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
+                        if (loadError != null) ...[
+                          AppErrorCard(
+                            message: loadError,
+                            onRetry: _loadContext,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (loading)
+                          const AppLoadingSkeleton(itemCount: 3)
+                        else
+                          SurveySubmissionForm(
+                            key: _formKey,
+                            createSurvey: _createSurvey,
+                            submitDraft: _submitSurveyDraft,
+                            updateSurvey: _updateSurvey,
+                            projects: projects,
+                            photoRequired: photoRequired,
+                            showSheetChrome: false,
+                            showDraftButton: false,
+                            showInlineActions: false,
+                            onSubmittingChanged: (val) =>
+                                setState(() => _submitting = val),
+                            onSaved: _onSaved,
+                          ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    color: Colors.white,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: Color(0xFFE2E8F0),
+                        ),
+                        SafeArea(
+                          top: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                key: const Key('survey_submit_button'),
+                                onPressed: (loading || _submitting)
+                                    ? null
+                                    : () => _formKey.currentState
+                                          ?.submitPending(),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1D4ED8),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 15,
                                   ),
-                                )
-                              : const Icon(Icons.send_rounded, size: 17),
-                          label: const Text(
-                            'Ajukan Survei',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: _submitting
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.send_rounded, size: 17),
+                                label: const Text(
+                                  'Ajukan Survei',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
