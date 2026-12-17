@@ -7,13 +7,13 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../notifications/data/repositories/notification_repository.dart';
 import '../../../notifications/domain/repositories/notification_repository_contract.dart';
 import '../../../notifications/presentation/pages/notifications_body.dart';
 import '../../../profile/presentation/pages/profile_page.dart';
 import '../../data/repositories/dashboard_repository_impl.dart';
-import '../../domain/entities/dashboard_summary.dart';
 import '../../domain/use_cases/get_dashboard_use_case.dart';
 import '../blocs/dashboard_bloc.dart';
 import '../blocs/dashboard_event.dart';
@@ -52,6 +52,7 @@ class _DashboardPageState extends State<DashboardPage>
   late final bool _ownsBloc;
   ValueNotifier<Authentication?>? _fallbackUserNotifier;
   final ValueNotifier<int> _notificationsRefreshSignal = ValueNotifier<int>(0);
+  final Map<int, int> _tabEpochs = <int, int>{0: 0, 1: 0, 2: 0, 3: 0};
   Timer? _backgroundSyncTimer;
 
   static const List<String> _tabTitles = [
@@ -122,6 +123,7 @@ class _DashboardPageState extends State<DashboardPage>
     setState(() {
       _previousIndex = _selectedIndex;
       _selectedIndex = index;
+      _tabEpochs[index] = (_tabEpochs[index] ?? 0) + 1;
     });
     if (index == 2) {
       _notificationsRefreshSignal.value++;
@@ -158,6 +160,11 @@ class _DashboardPageState extends State<DashboardPage>
     } catch (_) {
       // Hentikan indikator refresh secara aman bila timeout atau stream ditutup.
     }
+    if (mounted) {
+      setState(() {
+        _tabEpochs[0] = (_tabEpochs[0] ?? 0) + 1;
+      });
+    }
   }
 
   @override
@@ -191,7 +198,7 @@ class _DashboardPageState extends State<DashboardPage>
               }
             },
             child: Scaffold(
-              extendBody: true,
+              extendBody: false,
               backgroundColor: AppColors.background,
               appBar: _selectedIndex == 0
                   ? null
@@ -226,6 +233,46 @@ class _DashboardPageState extends State<DashboardPage>
                           color: AppColors.ink,
                         ),
                       ),
+                      actions: _selectedIndex == 1
+                          ? [
+                              Padding(
+                                padding: const EdgeInsets.only(right: 12),
+                                child: Builder(
+                                  builder: (searchCtx) => SpringPressButton(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => showModulesSearchPopup(
+                                      searchCtx,
+                                      user: activeUser,
+                                    ),
+                                    child: Tooltip(
+                                      message: 'Cari modul layanan',
+                                      child: Container(
+                                        key: const Key(
+                                          'modules_appbar_search_button',
+                                        ),
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.tileNeutral,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: AppColors.border,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.search_rounded,
+                                          size: 19,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ]
+                          : null,
                       bottom: PreferredSize(
                         preferredSize: const Size.fromHeight(1),
                         child: Container(
@@ -243,10 +290,14 @@ class _DashboardPageState extends State<DashboardPage>
                       previousIndex: _previousIndex,
                       children: [
                         _buildDashboardTab(activeUser, effectiveUnread),
-                        ModulesDirectoryBody(user: activeUser),
+                        ModulesDirectoryBody(
+                          user: activeUser,
+                          staggerEpoch: _tabEpochs[1] ?? 0,
+                        ),
                         NotificationsBody(
                           repository: _notificationRepository,
                           refreshSignal: _notificationsRefreshSignal,
+                          staggerEpoch: _tabEpochs[2] ?? 0,
                           onUnreadCountChanged: (c) {
                             if (_notificationsUnreadCount != c && mounted) {
                               setState(() => _notificationsUnreadCount = c);
@@ -290,112 +341,186 @@ class _DashboardPageState extends State<DashboardPage>
 
   Widget _buildDashboardTab(Authentication? user, int effectiveUnread) {
     final topPadding = MediaQuery.paddingOf(context).top;
+    final homeEpoch = _tabEpochs[0] ?? 0;
 
     return ColoredBox(
-      color: Colors.white,
+      color: AppColors.background,
       child: Column(
         children: [
           Expanded(
             child: RefreshIndicator(
+              color: AppColors.primary,
+              edgeOffset: topPadding + 62,
               onRefresh: _refreshAll,
               child: BlocBuilder<DashboardBloc, DashboardState>(
                 builder: (context, state) {
                   final summary = state is DashboardSuccess
                       ? state.summary
                       : null;
+                  final isInitialLoading =
+                      state is DashboardLoading && summary == null;
                   final todayText = AppFormatters.dateFullWithDay(
                     widget.currentDateOverride ?? DateTime.now(),
                   );
 
-                  return ListView(
+                  return CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
+                      parent: TopStretchBottomClampPhysics(),
                     ),
-                    padding: EdgeInsets.zero,
-                    children: [
-                      _GojekTopBanner(
-                        topPadding: topPadding,
+                    slivers: [
+                      _buildStretchyHeaderSliver(
                         user: user,
-                        summary: summary,
                         todayText: todayText,
                         unreadCount: effectiveUnread,
-                        onSearchTap: () => showDashboardHomeSearchSheet(
-                          context,
-                          user: user,
-                          summary: summary,
-                        ),
+                        onSearchTap: (anchorCtx) =>
+                            showDashboardHomeSearchSheet(
+                              anchorCtx,
+                              user: user,
+                              summary: summary,
+                            ),
                         onNotificationTap: () => _switchTab(2),
                       ),
-
-                      Transform.translate(
-                        offset: const Offset(0, -24),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: DashboardFloatingSummaryBar(
-                            user: user,
-                            summary: summary,
-                            loading: state is DashboardLoading,
-                            errorMessage: state is DashboardFailure
-                                ? state.message
-                                : null,
-                            onRetry: _refreshAll,
+                      SliverToBoxAdapter(
+                        child: AnimatedSwitcher(
+                          duration: AppMotion.resolveDuration(
+                            context,
+                            AppMotion.popupDuration,
                           ),
+                          switchInCurve: AppMotion.easeOut,
+                          switchOutCurve: AppMotion.easeOut,
+                          child: isInitialLoading
+                              ? Padding(
+                                  key: const ValueKey('dashboard_skeleton'),
+                                  padding: EdgeInsets.fromLTRB(
+                                    16,
+                                    14,
+                                    16,
+                                    DashboardBottomNavBar
+                                        .reservedScrollBottomPadding(context),
+                                  ),
+                                  child: const DashboardSkeletonView(),
+                                )
+                              : Column(
+                                  key: ValueKey('dashboard_content_$homeEpoch'),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const SizedBox(height: 14),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                      child: StaggeredEntrance(
+                                        index: 0,
+                                        triggerKey: homeEpoch,
+                                        child: DashboardFloatingSummaryBar(
+                                          user: user,
+                                          summary: summary,
+                                          loading: state is DashboardLoading,
+                                          errorMessage: state is DashboardFailure
+                                              ? state.message
+                                              : null,
+                                          onRetry: _refreshAll,
+                                        ),
+                                      ),
+                                    ),
+                                    if (summary != null &&
+                                        summary.isFromCache &&
+                                        !(state is DashboardSuccess &&
+                                            state.isRefreshing))
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          10,
+                                          16,
+                                          0,
+                                        ),
+                                        child: StaggeredEntrance(
+                                          index: 1,
+                                          triggerKey: homeEpoch,
+                                          child: DashboardApiCacheBanner(
+                                            summary: summary,
+                                            onRetry: _refreshAll,
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(height: 10),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        0,
+                                      ),
+                                      child: StaggeredEntrance(
+                                        index: 2,
+                                        triggerKey: homeEpoch,
+                                        child: DashboardAccessiblePagesScaffold(
+                                          user: user,
+                                          summary: summary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (summary != null) ...[
+                                      const SizedBox(height: 10),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
+                                        child: StaggeredEntrance(
+                                          index: 3,
+                                          triggerKey: homeEpoch,
+                                          child: DashboardDynamicPromoStrip(
+                                            summary: summary,
+                                          ),
+                                        ),
+                                      ),
+                                      if (summary.cap('can_view_projects') &&
+                                          summary.projectProgress.isNotEmpty) ...[
+                                        const SizedBox(height: 14),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                          ),
+                                          child: StaggeredEntrance(
+                                            index: 4,
+                                            triggerKey: homeEpoch,
+                                            child:
+                                                DashboardHorizontalProjectsStrip(
+                                                  projects:
+                                                      summary.projectProgress,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 18),
+                                      Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          16,
+                                          0,
+                                          16,
+                                          DashboardBottomNavBar
+                                              .reservedScrollBottomPadding(
+                                                context,
+                                              ),
+                                        ),
+                                        child: DashboardSimpleInsightsSection(
+                                          summary: summary,
+                                          staggerEpoch: homeEpoch,
+                                        ),
+                                      ),
+                                    ] else
+                                      SizedBox(
+                                        height:
+                                            DashboardBottomNavBar
+                                                .reservedScrollBottomPadding(
+                                                  context,
+                                                ),
+                                      ),
+                                  ],
+                                ),
                         ),
                       ),
-                      if (summary != null &&
-                          summary.isFromCache &&
-                          !(state is DashboardSuccess && state.isRefreshing))
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                          child: DashboardApiCacheBanner(
-                            summary: summary,
-                            onRetry: _refreshAll,
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                        child: DashboardAccessiblePagesScaffold(
-                          user: user,
-                          summary: summary,
-                        ),
-                      ),
-                      if (summary != null) ...[
-                        const SizedBox(height: 10),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: DashboardDynamicPromoStrip(summary: summary),
-                        ),
-                        if (summary.cap('can_view_projects') &&
-                            summary.projectProgress.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: DashboardHorizontalProjectsStrip(
-                              projects: summary.projectProgress,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 18),
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            0,
-                            16,
-                            DashboardBottomNavBar.reservedScrollBottomPadding(
-                              context,
-                            ),
-                          ),
-                          child: DashboardSimpleInsightsSection(
-                            summary: summary,
-                          ),
-                        ),
-                      ] else
-                        SizedBox(
-                          height:
-                              DashboardBottomNavBar.reservedScrollBottomPadding(
-                                context,
-                              ),
-                        ),
                     ],
                   );
                 },
@@ -406,198 +531,223 @@ class _DashboardPageState extends State<DashboardPage>
       ),
     );
   }
-}
-
-class _GojekTopBanner extends StatelessWidget {
-  final double topPadding;
-  final Authentication? user;
-  final DashboardSummary? summary;
-  final String todayText;
-  final int unreadCount;
-  final VoidCallback onSearchTap;
-  final VoidCallback onNotificationTap;
-
-  const _GojekTopBanner({
-    required this.topPadding,
-    required this.user,
-    required this.summary,
-    required this.todayText,
-    required this.unreadCount,
-    required this.onSearchTap,
-    required this.onNotificationTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final displayUsername = (user?.username.trim().isNotEmpty ?? false)
-        ? user!.username
-        : (user?.name ?? 'Pengguna');
+  Widget _buildStretchyHeaderSliver({
+    required Authentication? user,
+    required String todayText,
+    required int unreadCount,
+    required ValueChanged<BuildContext> onSearchTap,
+    required VoidCallback onNotificationTap,
+  }) {
+    final displayName = (user?.name.trim().isNotEmpty ?? false)
+        ? user!.name
+        : ((user?.username.trim().isNotEmpty ?? false)
+              ? user!.username
+              : 'Pengguna');
     final roleDisplay = formatRoleSentenceCase(
       user?.displayRole ?? 'CV. Arthamas Graha',
     );
 
-    return SizedBox(
-      height: 188 + topPadding,
-      child: Stack(
-        fit: StackFit.expand,
+    return SliverAppBar(
+      pinned: true,
+      stretch: true,
+      automaticallyImplyLeading: false,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      backgroundColor: const Color(0xFF0F1E3A),
+      toolbarHeight: 62,
+      expandedHeight: 164,
+      titleSpacing: 16,
+      title: Row(
         children: [
-          Image.asset(
-            'assets/images/dashboard_backdrop.jpg',
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => const ColoredBox(
-              color: Color(0xFF1E3A8A),
+          Expanded(
+            child: Builder(
+              builder: (searchCtx) => SpringPressButton(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => onSearchTap(searchCtx),
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(999),
+                  child: const SizedBox(
+                    key: Key('dashboard_home_search'),
+                    height: 42,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: AppColors.iconDefault,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Cari layanan, proyek...',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.muted,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F1E3A).withValues(alpha: 0.72),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, topPadding + 10, 16, 36),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Material(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(999),
-                        child: InkWell(
-                          key: const Key('dashboard_home_search'),
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: onSearchTap,
-                          child: const SizedBox(
-                            height: 42,
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 14),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.search_rounded,
-                                    size: 20,
-                                    color: AppColors.iconDefault,
-                                  ),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Cari layanan, proyek...',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.muted,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Notifikasi',
+            child: SpringPressButton(
+              borderRadius: BorderRadius.circular(999),
+              onTap: onNotificationTap,
+              child: Material(
+                color: Colors.white,
+                shape: const CircleBorder(),
+                child: SizedBox(
+                  key: const Key('dashboard_notif_button'),
+                  width: 42,
+                  height: 42,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      SvgPicture.asset(
+                        'assets/icons/notifications.svg',
+                        width: 20,
+                        height: 20,
+                        colorFilter: const ColorFilter.mode(
+                          AppColors.ink,
+                          BlendMode.srcIn,
+                        ),
+                        placeholderBuilder: (_) => const Icon(
+                          Icons.notifications_none_rounded,
+                          size: 20,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if (unreadCount > 0)
+                        Positioned(
+                          right: 4,
+                          top: 4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4.5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.2,
+                              ),
+                            ),
+                            constraints: const BoxConstraints(minWidth: 16),
+                            child: Text(
+                              unreadCount > 99 ? '99+' : '$unreadCount',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message: 'Notifikasi',
-                      child: Material(
-                        color: Colors.white,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          key: const Key('dashboard_notif_button'),
-                          customBorder: const CircleBorder(),
-                          onTap: onNotificationTap,
-                          child: SizedBox(
-                            width: 42,
-                            height: 42,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              clipBehavior: Clip.none,
-                              children: [
-                                SvgPicture.asset(
-                                  'assets/icons/notifications.svg',
-                                  width: 20,
-                                  height: 20,
-                                  colorFilter: const ColorFilter.mode(
-                                    AppColors.ink,
-                                    BlendMode.srcIn,
-                                  ),
-                                  placeholderBuilder: (_) => const Icon(
-                                    Icons.notifications_none_rounded,
-                                    size: 20,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                                if (unreadCount > 0)
-                                  Positioned(
-                                    right: 4,
-                                    top: 4,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4.5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.danger,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 1.2,
-                                        ),
-                                      ),
-                                      constraints: const BoxConstraints(
-                                        minWidth: 16,
-                                      ),
-                                      child: Text(
-                                        unreadCount > 99
-                                            ? '99+'
-                                            : '$unreadCount',
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 8.5,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const Spacer(),
-                Text(
-                  displayUsername,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    letterSpacing: -0.3,
+                    ],
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '$roleDisplay · $todayText',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.86),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],
+      ),
+      flexibleSpace: FlexibleSpaceBar(
+        collapseMode: CollapseMode.parallax,
+        stretchModes: const [StretchMode.zoomBackground],
+        background: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/images/dashboard_backdrop.jpg',
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) =>
+                  const ColoredBox(color: Color(0xFF1E3A8A)),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.20),
+              ),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.0, 0.48, 1.0],
+                  colors: [
+                    Colors.transparent,
+                    Color(0x26000000),
+                    Color(0x94000000),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 18,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      letterSpacing: -0.3,
+                      shadows: [
+                        Shadow(
+                          color: Color(0x88000000),
+                          blurRadius: 8,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$roleDisplay · $todayText',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.96),
+                      shadows: const [
+                        Shadow(
+                          color: Color(0x88000000),
+                          blurRadius: 6,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

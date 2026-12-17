@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../di/app_services.dart';
+import 'app_motion.dart';
 import 'outbox_queue_sheet.dart';
 
-/// Palet warna cerah modern terpadu SIMPRO (dominan putih + aksen biru korporat).
+/// Palet warna cerah modern terpadu SIMPRO (dominan putih + aksen biru navy #000080).
 class AppColors {
   AppColors._();
 
-  static const background = Color(0xFFEFF4FB);
+  static const background = Color(0xFFFFFFFF);
   static const surface = Colors.white;
-  static const border = Color(0xFFDCE6F4);
+  static const border = Color(0xFFE2E8F0);
   static const ink = Color(0xFF0F172A);
   static const iconDefault = Color(0xFF334155);
-  static const tileNeutral = Color(0xFFEEF4FF);
+  static const tileNeutral = Color(0xFFF4F6FA);
   static const muted = Color(0xFF64748B);
   static const subtle = Color(0xFF94A3B8);
-  static const primary = Color(0xFF0B2F55);
-  static const primarySoft = Color(0xFFEAF2FB);
+  static const primary = Color(0xFF000080);
+  static const primarySoft = Color(0xFFECEEF9);
   static const success = Color(0xFF059669);
   static const successSoft = Color(0xFFECFDF5);
   static const warning = Color(0xFFD97706);
@@ -308,21 +309,25 @@ class AppPrimaryButton extends StatelessWidget {
             ],
           );
 
-    return SizedBox(
-      width: expand ? double.infinity : null,
-      height: 48,
-      child: ElevatedButton(
-        onPressed: loading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+    return SpringPressButton(
+      enabled: !loading && onPressed != null,
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: expand ? double.infinity : null,
+        height: 48,
+        child: ElevatedButton(
+          onPressed: loading ? null : onPressed,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shadowColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
+          child: child,
         ),
-        child: child,
       ),
     );
   }
@@ -345,32 +350,36 @@ class AppSecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: expand ? double.infinity : null,
-      height: 48,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: AppColors.surface,
-          foregroundColor: AppColors.ink,
-          side: const BorderSide(color: AppColors.border, width: 1),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 18, color: AppColors.iconDefault),
-              const SizedBox(width: 8),
-            ],
-            Text(
-              label,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    return SpringPressButton(
+      enabled: onPressed != null,
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: expand ? double.infinity : null,
+        height: 48,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.ink,
+            side: const BorderSide(color: AppColors.border, width: 1),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: AppColors.iconDefault),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                label,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
         ),
       ),
     );

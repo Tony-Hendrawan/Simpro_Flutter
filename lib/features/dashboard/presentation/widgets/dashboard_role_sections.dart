@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../clients/presentation/pages/clients_page.dart';
 import '../../../documents/presentation/pages/documents_page.dart';
@@ -22,8 +23,8 @@ import '../../../surveys/presentation/pages/surveys_page.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import 'dashboard_widgets.dart';
 
-/// Pembungkus animasi sentuh halus (scale feedback) kompatibel Android 9+ & Web.
-class _SmoothPressTile extends StatefulWidget {
+/// Pembungkus animasi sentuh premium (scale 0.96 + spring release).
+class _SmoothPressTile extends StatelessWidget {
   final Widget child;
   final VoidCallback onTap;
   final BorderRadius borderRadius;
@@ -35,56 +36,32 @@ class _SmoothPressTile extends StatefulWidget {
   });
 
   @override
-  State<_SmoothPressTile> createState() => _SmoothPressTileState();
-}
-
-class _SmoothPressTileState extends State<_SmoothPressTile> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.94 : 1.0,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: widget.borderRadius,
-            onTap: widget.onTap,
-            child: widget.child,
-          ),
-        ),
-      ),
+    return SpringPressButton(
+      borderRadius: borderRadius,
+      onTap: onTap,
+      child: child,
     );
   }
 }
 
-/// Efek animasi masuk bertahap (fade + slide naik halus) untuk komponen dashboard.
+/// Efek animasi masuk bertahap (fade + slide naik 10px, jeda 50ms per item).
 class _SmoothReveal extends StatelessWidget {
   final int index;
   final Widget child;
+  final Object? triggerKey;
 
-  const _SmoothReveal({required this.index, required this.child});
+  const _SmoothReveal({
+    required this.index,
+    required this.child,
+    this.triggerKey,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final ms = 260 + (index.clamp(0, 10) * 40);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: ms),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(0, 12 * (1 - value)),
-          child: child,
-        ),
-      ),
+    return StaggeredEntrance(
+      index: index,
+      triggerKey: triggerKey,
       child: child,
     );
   }
@@ -1922,8 +1899,13 @@ class _ComponentCardShell extends StatelessWidget {
 /// dipisah menjadi kartu-kartu komponen mandiri dengan jarak agar background terlihat.
 class DashboardSimpleInsightsSection extends StatelessWidget {
   final DashboardSummary summary;
+  final int staggerEpoch;
 
-  const DashboardSimpleInsightsSection({super.key, required this.summary});
+  const DashboardSimpleInsightsSection({
+    super.key,
+    required this.summary,
+    this.staggerEpoch = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1940,6 +1922,7 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
       blocks.add(
         _SmoothReveal(
           index: revealIdx++,
+          triggerKey: staggerEpoch,
           child: _ComponentCardShell(padding: padding, child: child),
         ),
       );
@@ -1947,7 +1930,12 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
 
     if (summary.showWidget('kpi_cards') &&
         _SimpleKpiMonitoringBlock.itemsFor(summary).isNotEmpty) {
-      addCardBlock(_SimpleKpiMonitoringBlock(summary: summary));
+      addCardBlock(
+        _SimpleKpiMonitoringBlock(
+          summary: summary,
+          staggerEpoch: staggerEpoch,
+        ),
+      );
     }
 
     if (summary.showWidget('budget_status') &&
@@ -2110,8 +2098,12 @@ class _SimpleSectionHeader extends StatelessWidget {
 /// Grid ringkas 2 kolom KPI monitoring (mirroring `_kpi_cards.blade.php` sesuai peran).
 class _SimpleKpiMonitoringBlock extends StatelessWidget {
   final DashboardSummary summary;
+  final int staggerEpoch;
 
-  const _SimpleKpiMonitoringBlock({required this.summary});
+  const _SimpleKpiMonitoringBlock({
+    required this.summary,
+    this.staggerEpoch = 0,
+  });
 
   static List<
     ({String label, String value, String sub, Color accent, String route})
@@ -2266,57 +2258,61 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
           ),
           itemBuilder: (context, index) {
             final item = shown[index];
-            return _SmoothPressTile(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => Navigator.pushNamed(context, item.route),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        item.value,
+            return _SmoothReveal(
+              index: index,
+              triggerKey: staggerEpoch,
+              child: _SmoothPressTile(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => Navigator.pushNamed(context, item.route),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.tileNeutral,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        item.label,
                         maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: item.accent,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.muted,
+                      const SizedBox(height: 3),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          item.value,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: item.accent,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        item.sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -3605,6 +3601,134 @@ class _StaticBackdropSheetRoute<T> extends PopupRoute<T> {
     return FadeTransition(
       opacity: fade,
       child: SlideTransition(position: slide, child: child),
+    );
+  }
+}
+
+/// Shimmer skeleton bernuansa abu-biru lembut saat data Dashboard sedang dimuat.
+class DashboardSkeletonView extends StatefulWidget {
+  const DashboardSkeletonView({super.key});
+
+  @override
+  State<DashboardSkeletonView> createState() => _DashboardSkeletonViewState();
+}
+
+class _DashboardSkeletonViewState extends State<DashboardSkeletonView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final shimmerColor = Color.lerp(
+          const Color(0xFFEEF2F9),
+          const Color(0xFFF8FAFC),
+          Curves.easeInOut.transform(_controller.value),
+        )!;
+
+        Widget bar(double width, double height, {double radius = 8}) {
+          return Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: shimmerColor,
+              borderRadius: BorderRadius.circular(radius),
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  bar(40, 40, radius: 12),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        bar(110, 12),
+                        const SizedBox(height: 8),
+                        bar(160, 16),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(130, 14),
+                  const SizedBox(height: 12),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: 4,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          mainAxisExtent: 86,
+                        ),
+                    itemBuilder: (_, _) => Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.tileNeutral,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          bar(72, 10),
+                          const SizedBox(height: 8),
+                          bar(96, 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

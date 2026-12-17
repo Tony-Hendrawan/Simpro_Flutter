@@ -253,11 +253,11 @@ class _ProfileBodyState extends State<ProfileBody> {
           ),
         Expanded(
           child: RefreshIndicator(
-            color: const Color(0xFF1D4ED8),
+            color: AppColors.primary,
             onRefresh: _refreshProfile,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
+                parent: ClampingScrollPhysics(),
               ),
               padding: EdgeInsets.fromLTRB(
                 16,
@@ -491,8 +491,8 @@ class _ProfileBodyState extends State<ProfileBody> {
                     Flexible(
                       child: Text(
                         isOffline
-                            ? 'Mode Offline • SIMPRO Mobile'
-                            : 'Terhubung ke Server • SIMPRO Mobile',
+                            ? 'Mode Offline • Sistem Informasi Manajemen Proyek V.1.0.0'
+                            : 'Sistem Informasi Manajemen Proyek V.1.0.0',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

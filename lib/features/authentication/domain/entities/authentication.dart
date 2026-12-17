@@ -30,6 +30,14 @@ class Authentication {
     return permissions.contains(permission);
   }
 
-  String get displayRole =>
-      roleLabel.isNotEmpty ? roleLabel : role.toUpperCase();
+  String get displayRole {
+    final normalizedRole = role.trim().toLowerCase();
+    final normalizedLabel = roleLabel.trim().toLowerCase();
+    if (isOwner ||
+        normalizedRole == 'owner' ||
+        normalizedLabel == 'pemilik sistem') {
+      return 'Pemilik Perusahaan';
+    }
+    return roleLabel.isNotEmpty ? roleLabel : role.toUpperCase();
+  }
 }

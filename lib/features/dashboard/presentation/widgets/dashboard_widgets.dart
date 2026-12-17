@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../clients/presentation/pages/clients_page.dart';
 import '../../../documents/presentation/pages/documents_page.dart';
@@ -977,17 +978,29 @@ const List<AppModuleSection> appModuleCatalog = [
   ),
 ];
 
-/// Daftar Modul terkelompok, mendukung pencarian cepat, & berbasis izin untuk Tab "Modul".
-class ModulesDirectoryBody extends StatefulWidget {
-  final Authentication? user;
-
-  const ModulesDirectoryBody({super.key, this.user});
-
-  @override
-  State<ModulesDirectoryBody> createState() => _ModulesDirectoryBodyState();
+/// Membuka popup pencarian modul dari tombol cari di AppBar (250ms dari origin).
+Future<void> showModulesSearchPopup(
+  BuildContext anchorContext, {
+  required Authentication? user,
+}) {
+  return showOriginPopup<void>(
+    anchorContext: anchorContext,
+    width: 380,
+    maxHeight: MediaQuery.sizeOf(anchorContext).height * 0.68,
+    builder: (_) => _ModulesSearchPopup(user: user),
+  );
 }
 
-class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
+class _ModulesSearchPopup extends StatefulWidget {
+  final Authentication? user;
+
+  const _ModulesSearchPopup({required this.user});
+
+  @override
+  State<_ModulesSearchPopup> createState() => _ModulesSearchPopupState();
+}
+
+class _ModulesSearchPopupState extends State<_ModulesSearchPopup> {
   final _searchCtrl = TextEditingController();
   String _query = '';
 
@@ -997,186 +1010,369 @@ class _ModulesDirectoryBodyState extends State<ModulesDirectoryBody> {
     super.dispose();
   }
 
-  void _resetSearch() {
+  void _reset() {
     _searchCtrl.clear();
     setState(() => _query = '');
   }
 
   @override
   Widget build(BuildContext context) {
-    final normalizedQuery = _query.trim().toLowerCase();
-    final filteredItems = <AppModuleDestination>[];
-
+    final q = _query.trim().toLowerCase();
+    final items = <AppModuleDestination>[];
     for (final section in appModuleCatalog) {
       for (final item in section.items) {
         if (!item.isAccessibleBy(widget.user)) continue;
-        if (normalizedQuery.isNotEmpty) {
-          final matches =
-              item.label.toLowerCase().contains(normalizedQuery) ||
-              item.shortLabel.toLowerCase().contains(normalizedQuery) ||
-              item.subtitle.toLowerCase().contains(normalizedQuery) ||
-              section.title.toLowerCase().contains(normalizedQuery);
-          if (!matches) continue;
+        if (q.isEmpty ||
+            item.label.toLowerCase().contains(q) ||
+            item.shortLabel.toLowerCase().contains(q) ||
+            item.subtitle.toLowerCase().contains(q)) {
+          items.add(item);
         }
-        filteredItems.add(item);
       }
     }
 
-    return ColoredBox(
-      color: Colors.white,
-      child: ListView(
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          0,
-          14,
-          0,
-          DashboardBottomNavBar.reservedScrollBottomPadding(context),
-        ),
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Modul Layanan',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x0A0F172A),
-                        blurRadius: 12,
-                        offset: Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: TextField(
-                    key: const Key('modules_search_input'),
-                    controller: _searchCtrl,
-                    onChanged: (v) => setState(() => _query = v),
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.ink,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Cari modul atau layanan...',
-                      hintStyle: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.subtle,
-                      ),
-                      prefixIcon: const Icon(
-                        Icons.search_rounded,
-                        size: 20,
+          TextField(
+            key: const Key('modules_search_input'),
+            controller: _searchCtrl,
+            autofocus: true,
+            onChanged: (v) => setState(() => _query = v),
+            style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+            decoration: InputDecoration(
+              hintText: 'Cari modul layanan...',
+              hintStyle: const TextStyle(fontSize: 13, color: AppColors.subtle),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Hapus pencarian',
+                      onPressed: _reset,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
                         color: AppColors.muted,
                       ),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Hapus pencarian',
-                              onPressed: _resetSearch,
-                              icon: const Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(
-                          color: Color(0xFF1D4ED8),
-                          width: 1.4,
-                        ),
-                      ),
                     ),
-                  ),
+              filled: true,
+              fillColor: AppColors.tileNeutral,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                  width: 1.4,
                 ),
-              ],
+              ),
             ),
           ),
-          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
-          if (filteredItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Modul tidak ditemukan',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
+          const SizedBox(height: 10),
+          Flexible(
+            child: items.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Modul tidak ditemukan',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _reset,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              'Reset Pencarian',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _resetSearch,
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF1D4ED8),
-                      textStyle: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  )
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const Divider(
+                      height: 1,
+                      color: AppColors.border,
                     ),
-                    child: const Text('Reset Pencarian'),
+                    itemBuilder: (context, i) {
+                      final item = items[i];
+                      return SpringPressButton(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.pushNamed(context, item.route);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primarySoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                alignment: Alignment.center,
+                                child: AppModuleIcon(
+                                  svgAsset: item.svgAsset,
+                                  fallbackIcon: item.icon,
+                                  color: AppColors.primary,
+                                  size: 18,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.shortLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    Text(
+                                      item.subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                ],
-              ),
-            )
-          else
-            for (var i = 0; i < filteredItems.length; i++) ...[
-              AppModuleListRow(
-                item: filteredItems[i],
-                index: i,
-                onTap: () =>
-                    Navigator.pushNamed(context, filteredItems[i].route),
-              ),
-              if (i < filteredItems.length - 1)
-                const Divider(
-                  height: 1,
-                  thickness: 1,
-                  indent: 78,
-                  endIndent: 20,
-                  color: Color(0xFFE2E8F0),
-                ),
-            ],
+          ),
         ],
       ),
     );
   }
 }
 
+/// Daftar Modul 3 kolom sederhana dengan grup Lainnya / Sistem di bawah.
+class ModulesDirectoryBody extends StatelessWidget {
+  final Authentication? user;
+  final int staggerEpoch;
+
+  const ModulesDirectoryBody({
+    super.key,
+    this.user,
+    this.staggerEpoch = 0,
+  });
+
+  bool _isSystemModule(AppModuleDestination item) {
+    return item.ownerOnly ||
+        item.settingsAccess ||
+        item.route == UsersManagementPage.routeName ||
+        item.route == SystemSettingsPage.routeName ||
+        item.route == DatabaseBackupPage.routeName;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mainItems = <AppModuleDestination>[];
+    final systemItems = <AppModuleDestination>[];
+
+    for (final section in appModuleCatalog) {
+      for (final item in section.items) {
+        if (!item.isAccessibleBy(user)) continue;
+        if (_isSystemModule(item)) {
+          systemItems.add(item);
+        } else {
+          mainItems.add(item);
+        }
+      }
+    }
+
+    Widget buildGrid(List<AppModuleDestination> items, int indexOffset) {
+      return GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: items.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          mainAxisExtent: 122,
+        ),
+        itemBuilder: (context, i) {
+          final item = items[i];
+          return StaggeredEntrance(
+            index: indexOffset + i,
+            triggerKey: staggerEpoch,
+            child: _SimpleModuleGridCard(
+              item: item,
+              onTap: () => Navigator.pushNamed(context, item.route),
+            ),
+          );
+        },
+      );
+    }
+
+    return ColoredBox(
+      color: AppColors.background,
+      child: ListView(
+        physics: const ClampingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          DashboardBottomNavBar.reservedScrollBottomPadding(context),
+        ),
+        children: [
+          if (mainItems.isNotEmpty) buildGrid(mainItems, 0),
+          if (systemItems.isNotEmpty) ...[
+            const SizedBox(height: 22),
+            StaggeredEntrance(
+              index: mainItems.length,
+              triggerKey: staggerEpoch,
+              child: const Padding(
+                padding: EdgeInsets.only(bottom: 10, left: 2),
+                child: Text(
+                  'Lainnya / Sistem',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+            ),
+            buildGrid(systemItems, mainItems.length + 1),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SimpleModuleGridCard extends StatelessWidget {
+  final AppModuleDestination item;
+  final VoidCallback onTap;
+
+  const _SimpleModuleGridCard({required this.item, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return SpringPressButton(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.border, width: 1),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              alignment: Alignment.center,
+              child: AppModuleIcon(
+                svgAsset: item.svgAsset,
+                fallbackIcon: item.icon,
+                color: AppColors.primary,
+                size: 22,
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              item.shortLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              item.subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 10.5,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Baris daftar layanan/modul bersih dengan ikon pastel konsisten Beranda.
-class AppModuleListRow extends StatefulWidget {
+class AppModuleListRow extends StatelessWidget {
   final AppModuleDestination item;
   final VoidCallback onTap;
   final int index;
+  final int staggerEpoch;
   final bool useShortLabel;
 
   const AppModuleListRow({
@@ -1184,94 +1380,63 @@ class AppModuleListRow extends StatefulWidget {
     required this.item,
     required this.onTap,
     this.index = 0,
+    this.staggerEpoch = 0,
     this.useShortLabel = false,
   });
 
   @override
-  State<AppModuleListRow> createState() => _AppModuleListRowState();
-}
-
-class _AppModuleListRowState extends State<AppModuleListRow> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final revealMs = 180 + (widget.index.clamp(0, 8) * 26);
-
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: revealMs),
-      curve: Curves.easeOutCubic,
-      builder: (context, t, child) {
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, 8 * (1 - t)),
-            child: child,
-          ),
-        );
-      },
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        child: AnimatedScale(
-          scale: _pressed ? 0.97 : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
-          child: Material(
-            color: Colors.white,
-            child: InkWell(
-              onTap: widget.onTap,
-              splashColor: const Color(0xFF1D4ED8).withValues(alpha: 0.06),
-              highlightColor: const Color(0xFF1D4ED8).withValues(alpha: 0.03),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
+    return StaggeredEntrance(
+      index: index,
+      triggerKey: staggerEpoch,
+      child: SpringPressButton(
+        borderRadius: BorderRadius.zero,
+        onTap: onTap,
+        child: ColoredBox(
+          color: Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 12,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: item.accentColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  alignment: Alignment.center,
+                  child: AppModuleIcon(
+                    svgAsset: item.svgAsset,
+                    fallbackIcon: item.icon,
+                    color: item.accentColor,
+                    size: 22,
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: widget.item.accentColor.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      alignment: Alignment.center,
-                      child: AppModuleIcon(
-                        svgAsset: widget.item.svgAsset,
-                        fallbackIcon: widget.item.icon,
-                        color: widget.item.accentColor,
-                        size: 22,
-                      ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    useShortLabel ? item.shortLabel : item.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                      height: 1.25,
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        widget.useShortLabel
-                            ? widget.item.shortLabel
-                            : widget.item.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: Color(0xFF94A3B8),
+                ),
+              ],
             ),
           ),
         ),
@@ -1280,24 +1445,16 @@ class _AppModuleListRowState extends State<AppModuleListRow> {
   }
 }
 
-/// Membuka UI pencarian langsung di Beranda (tanpa berpindah ke tab Modul).
+/// Membuka popup pencarian langsung dari tombol search asal (durasi 250ms).
 Future<void> showDashboardHomeSearchSheet(
   BuildContext context, {
   required Authentication? user,
   required DashboardSummary? summary,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.surface,
-    sheetAnimationStyle: const AnimationStyle(
-      duration: Duration(milliseconds: 320),
-      reverseDuration: Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-    ),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
+  return showOriginPopup<void>(
+    anchorContext: context,
+    width: 420,
+    maxHeight: MediaQuery.sizeOf(context).height * 0.72,
     builder: (_) => _DashboardHomeSearchSheet(user: user, summary: summary),
   );
 }
@@ -1396,19 +1553,8 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(height: 10),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
                 child: Row(
                   children: [
                     Expanded(
