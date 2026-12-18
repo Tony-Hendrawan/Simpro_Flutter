@@ -621,14 +621,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Header ala Gojek: search bar mengambang, pill status, tombol notifikasi + badge, serta nama & peran + tanggal
-        final usernameFinder = find.text('owner');
+        // Header: search bar mengambang, pill status, tombol notifikasi + badge, serta nama lengkap & peran + tanggal
+        final usernameFinder = find.text('Pemilik Perusahaan');
         expect(usernameFinder, findsOneWidget);
         final usernameText = tester.widget<Text>(usernameFinder);
         expect(usernameText.style?.fontWeight, FontWeight.w700);
         expect(
           find.textContaining(
-            'Pemilik Sistem (Owner) · Sabtu, 28 November 2026',
+            'Pemilik Perusahaan · Sabtu, 28 November 2026',
           ),
           findsOneWidget,
         );
@@ -1095,7 +1095,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Header + cache fallback banner (auto-refresh berjalan diam-diam tanpa tombol Muat Ulang manual)
-        expect(find.text('logistik'), findsOneWidget);
+        expect(find.text('Budi Logistik'), findsOneWidget);
         expect(
           find.text('Menampilkan data terakhir tersimpan'),
           findsOneWidget,
@@ -1450,15 +1450,23 @@ void main() {
           find.byKey(const Key('dashboard_tab_back_button')),
           findsOneWidget,
         );
+        final unreadDotFinder = find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.constraints?.maxWidth == 8 &&
+              w.constraints?.maxHeight == 8 &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+        );
         expect(find.text('Belum Dibaca (2)'), findsOneWidget);
-        expect(find.text('*'), findsNWidgets(2));
+        expect(unreadDotFinder, findsNWidgets(2));
 
         // Ketuk 1 item belum dibaca -> otomatis ditandai terbaca & jumlah tab Belum Dibaca berkurang
         await tester.tap(find.text('Notif 2'));
         await tester.pumpAndSettle();
         expect(fakeNotifRepo.markAsReadCalls, ['n2']);
         expect(find.text('Belum Dibaca (1)'), findsOneWidget);
-        expect(find.text('*'), findsOneWidget);
+        expect(unreadDotFinder, findsOneWidget);
 
         // Tandai semua dibaca -> seluruh notifikasi ditandai terbaca
         await tester.tap(
@@ -1467,7 +1475,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(fakeNotifRepo.markAllReadCalls, 1);
         expect(find.text('Belum Dibaca'), findsOneWidget);
-        expect(find.text('*'), findsNothing);
+        expect(unreadDotFinder, findsNothing);
 
         // Gulir sampai paling bawah -> item terakhir berhenti di atas footer (tidak terpotong footer)
         final notifScroll = find.descendant(
@@ -1491,7 +1499,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Pindah ke tab Modul -> tombol back tampil di kiri atas & pencarian memfilter daftar modul
+        // Pindah ke tab Modul -> tombol back tampil di kiri atas & grid Layanan Utama + Sistem tampil rapi
         await tester.tap(
           find.descendant(of: footerFinder, matching: find.text('Modul')),
         );
@@ -1501,13 +1509,13 @@ void main() {
           find.byKey(const Key('dashboard_tab_back_button')),
           findsOneWidget,
         );
-        await tester.enterText(
-          find.byKey(const Key('modules_search_input')),
-          'Keuangan',
+        expect(
+          find.descendant(
+            of: find.byType(ModulesDirectoryBody),
+            matching: find.text('Proyek'),
+          ),
+          findsOneWidget,
         );
-        await tester.pumpAndSettle();
-        expect(find.text('Keuangan Proyek'), findsOneWidget);
-        expect(find.text('Material & Stok'), findsNothing);
 
         await tester.tap(find.byKey(const Key('dashboard_tab_back_button')));
         await tester.pumpAndSettle();
@@ -2562,7 +2570,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('surveys_back_button')), findsOneWidget);
-        expect(find.byKey(const Key('surveys_create_button')), findsOneWidget);
+        expect(find.byKey(const Key('surveys_create_button')), findsNothing);
         expect(find.text('Survei Lokasi'), findsOneWidget);
         expect(find.text('LAPANGAN'), findsNothing);
         expect(find.text('Draft'), findsNothing);
@@ -2608,6 +2616,23 @@ void main() {
           find.byKey(const Key('photo_preview_interactive_viewer')),
           findsNothing,
         );
+
+        // Form input survei hanya tersedia untuk Owner/Admin sistem -> ganti ke Owner
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Pemilik Perusahaan',
+          username: 'owner',
+          role: 'owner',
+          roleLabel: 'Pemilik Perusahaan',
+          isOwner: true,
+          token: 'tok-owner',
+          permissions: ['site-surveys.view', 'site-surveys.create'],
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(const MaterialApp(home: SurveysPage()));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('surveys_create_button')), findsOneWidget);
 
         // Form input survei: tanpa teks "(Bisa Offline)", jenis tanah & kontur berupa dropdown
         await tester.tap(find.byKey(const Key('surveys_create_button')));
@@ -3340,7 +3365,6 @@ void main() {
         Map<String, dynamic>? createdBody;
         Map<String, dynamic>? updatedBody;
         bool detailFetched = false;
-        bool draftSubmitted = false;
         int? deletedSurveyId;
 
         final mockHttp = MockClient((req) async {
@@ -3397,7 +3421,6 @@ void main() {
           }
           if (req.url.path.endsWith('/site-surveys/15/submit') &&
               req.method == 'POST') {
-            draftSubmitted = true;
             return http.Response(
               jsonEncode({'success': true, 'message': 'Survei diajukan ulang'}),
               200,
@@ -3518,15 +3541,27 @@ void main() {
           find.byKey(const ValueKey('survey_new_project')),
           'Cluster Kalibata Baru',
         );
-        await tester.ensureVisible(find.byKey(const Key('area_suggest_1000')));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const Key('area_suggest_1000'))),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('area_suggest_1000')));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byKey(const Key('elev_suggest_0')));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const Key('elev_suggest_0'))),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('elev_suggest_0')));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byKey(const Key('access_suggest_0')));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const Key('access_suggest_0'))),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('access_suggest_0')));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -3549,7 +3584,7 @@ void main() {
           createdBody?['accessibility'],
           'Akses jalan utama lebar dan siap dilalui truk pengangkut material proyek lapangan',
         );
-        expect(createdBody?['submit_type'], 'pending');
+        expect(createdBody?['submit_type'], 'draft');
         expect(find.text('Pengajuan Survei Terkirim'), findsOneWidget);
         await tester.tap(find.text('Selesai'));
         await tester.pumpAndSettle();
@@ -3590,12 +3625,8 @@ void main() {
           'Revisi keterangan survei lengkap kondisi jalan akses dan area bangunan proyek siap',
         );
 
-        // Ajukan Review ulang lewat Detail Sheet (POST /site-surveys/15/submit)
-        await tester.tap(find.text('Ruko Deltamas'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('survey_submit_15')));
-        await tester.pumpAndSettle();
-        expect(draftSubmitted, isTrue);
+        // Tombol Ajukan Review di mobile sudah dihilangkan sesuai feedback klien
+        expect(find.byKey(const Key('survey_submit_15')), findsNothing);
 
         // Hapus survei oleh Owner lewat Detail Sheet (DELETE /site-surveys/15)
         await tester.tap(find.text('Ruko Deltamas'));

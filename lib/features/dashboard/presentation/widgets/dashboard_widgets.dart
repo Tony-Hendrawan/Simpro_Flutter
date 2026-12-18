@@ -1671,9 +1671,11 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
                         message:
                             'Tidak ada hasil yang cocok untuk pencarian Anda.',
                       )
-                    : ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                    : Material(
+                        type: MaterialType.transparency,
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                         children: [
                           if (filteredModules.isNotEmpty) ...[
                             const Text(
@@ -1842,6 +1844,7 @@ class _DashboardHomeSearchSheetState extends State<_DashboardHomeSearchSheet> {
                           ],
                         ],
                       ),
+                    ),
               ),
             ],
           ),
