@@ -17,7 +17,6 @@ import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/materials_repository.dart';
 import '../../domain/entities/material_attachment.dart';
 import '../../domain/entities/material_entity.dart';
-import '../../domain/entities/material_transaction_entity.dart';
 import '../../domain/use_cases/get_materials_dashboard_use_case.dart';
 import '../../domain/use_cases/save_material_catalog_use_case.dart';
 import '../../domain/use_cases/return_material_leftover_use_case.dart';
@@ -497,7 +496,7 @@ class _MaterialsPageState extends State<MaterialsPage>
                       Expanded(
                         child: TabBarView(
                           controller: _tabCtrl,
-                          physics: const BouncingScrollPhysics(),
+                          physics: const ClampingScrollPhysics(),
                           children: [
                             _buildCatalogTab(
                               state,
@@ -631,7 +630,7 @@ class _MaterialsPageState extends State<MaterialsPage>
       onRefresh: _loadAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
+          parent: ClampingScrollPhysics(),
         ),
         padding: EdgeInsets.fromLTRB(
           20,
@@ -721,7 +720,7 @@ class _MaterialsPageState extends State<MaterialsPage>
             ),
           const SizedBox(height: 12),
           if (state.loading && materials.isEmpty)
-            const AppLoadingSkeleton(itemCount: 4)
+            const AppShimmerSkeleton(itemCount: 4)
           else if (state.error != null && materials.isEmpty)
             AppErrorCard(message: state.error!, onRetry: _loadAll)
           else if (materials.isEmpty)
@@ -907,7 +906,7 @@ class _MaterialsPageState extends State<MaterialsPage>
       onRefresh: _loadAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
+          parent: ClampingScrollPhysics(),
         ),
         padding: EdgeInsets.fromLTRB(
           20,
@@ -1028,7 +1027,7 @@ class _MaterialsPageState extends State<MaterialsPage>
       onRefresh: _loadAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
+          parent: ClampingScrollPhysics(),
         ),
         padding: EdgeInsets.fromLTRB(
           20,

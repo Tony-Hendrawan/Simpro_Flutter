@@ -863,7 +863,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
             ),
           const SizedBox(height: 12),
           if (_loading && items.isEmpty)
-            const AppLoadingSkeleton(itemCount: 4)
+            const AppShimmerSkeleton(itemCount: 4)
           else if (_error != null && items.isEmpty)
             AppErrorCard(message: _error!, onRetry: _load)
           else if (items.isEmpty)
@@ -1084,7 +1084,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           ),
           const SizedBox(height: 12),
           if (_loading && _rentals.isEmpty)
-            const AppLoadingSkeleton(itemCount: 3)
+            const AppShimmerSkeleton(itemCount: 3)
           else if (_rentalsError != null && _rentals.isEmpty)
             AppErrorCard(message: _rentalsError!, onRetry: _load)
           else if (rentals.isEmpty)

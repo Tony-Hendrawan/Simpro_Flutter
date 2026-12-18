@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
-import '../../../projects/data/models/project_model.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/surveys_repository.dart';
@@ -210,7 +210,7 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                   Expanded(
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
+                        parent: ClampingScrollPhysics(),
                       ),
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                       children: [
@@ -227,7 +227,7 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                           const SizedBox(height: 12),
                         ],
                         if (loading)
-                          const AppLoadingSkeleton(itemCount: 3)
+                          const AppShimmerSkeleton(itemCount: 3)
                         else
                           SurveySubmissionForm(
                             key: _formKey,
@@ -267,9 +267,9 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                                 onPressed: (loading || _submitting)
                                     ? null
                                     : () => _formKey.currentState
-                                          ?.submitPending(),
+                                          ?.submitDraft(),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF1D4ED8),
+                                  backgroundColor: AppColors.primary,
                                   foregroundColor: Colors.white,
                                   elevation: 0,
                                   padding: const EdgeInsets.symmetric(
@@ -288,9 +288,9 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                                           color: Colors.white,
                                         ),
                                       )
-                                    : const Icon(Icons.send_rounded, size: 17),
+                                    : const Icon(Icons.save_rounded, size: 17),
                                 label: const Text(
-                                  'Ajukan Survei',
+                                  'Simpan Survei',
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,

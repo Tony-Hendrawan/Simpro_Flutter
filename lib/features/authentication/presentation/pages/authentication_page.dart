@@ -8,6 +8,7 @@ import 'package:fpdart/fpdart.dart' show Either, Left;
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../data/login_throttle_service.dart';
 import '../../domain/entities/auth_error.dart';
 import '../../domain/entities/authentication.dart';
@@ -449,7 +450,7 @@ class _LoginStage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
+          physics: const ClampingScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Center(
@@ -459,17 +460,23 @@ class _LoginStage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
                   child: Column(
                     children: [
-                      const _CenteredBrandIdentity(),
+                      const StaggeredEntrance(
+                        index: 0,
+                        child: _CenteredBrandIdentity(),
+                      ),
                       const SizedBox(height: 26),
-                      const LoginForm(),
+                      const StaggeredEntrance(index: 1, child: LoginForm()),
                       const SizedBox(height: 24),
-                      Text(
-                        '© ${DateTime.now().year} CV. Arthamas Graha · Manajemen Proyek',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: AppColors.subtle,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
+                      StaggeredEntrance(
+                        index: 2,
+                        child: Text(
+                          '© ${DateTime.now().year} CV. Arthamas Graha · Manajemen Proyek',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: AppColors.subtle,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],

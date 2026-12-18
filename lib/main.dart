@@ -4,6 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'core/access_control.dart';
 import 'core/di/app_services.dart';
 import 'core/ui/app_components.dart';
+import 'core/ui/app_motion.dart';
 import 'features/authentication/presentation/pages/authentication_page.dart';
 import 'features/clients/presentation/pages/clients_page.dart';
 import 'features/dashboard/presentation/pages/dashboard_page.dart';
@@ -126,6 +127,15 @@ class SimproApp extends StatelessWidget {
           color: AppColors.border,
           thickness: 1,
           space: 1,
+        ),
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: AppPageTransitionsBuilder(),
+            TargetPlatform.iOS: AppPageTransitionsBuilder(),
+            TargetPlatform.linux: AppPageTransitionsBuilder(),
+            TargetPlatform.macOS: AppPageTransitionsBuilder(),
+            TargetPlatform.windows: AppPageTransitionsBuilder(),
+          },
         ),
       ),
       initialRoute: initialRoute,

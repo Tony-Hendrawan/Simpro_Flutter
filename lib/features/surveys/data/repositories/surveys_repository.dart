@@ -125,6 +125,15 @@ class SurveysRepository implements SurveysRepositoryContract {
           submission.accessibility!.trim().isNotEmpty)
         'accessibility': submission.accessibility!.trim(),
       'submit_type': ?submission.submitType,
+      if (submission.instantClientName != null &&
+          submission.instantClientName!.trim().isNotEmpty)
+        'instant_client_name': submission.instantClientName!.trim(),
+      if (submission.instantClientPhone != null &&
+          submission.instantClientPhone!.trim().isNotEmpty)
+        'instant_client_phone': submission.instantClientPhone!.trim(),
+      if (submission.instantLocation != null &&
+          submission.instantLocation!.trim().isNotEmpty)
+        'instant_location': submission.instantLocation!.trim(),
     };
   }
 

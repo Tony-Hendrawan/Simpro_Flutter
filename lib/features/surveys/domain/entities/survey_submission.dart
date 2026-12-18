@@ -10,6 +10,9 @@ class SurveySubmission {
   final String? contour;
   final String? accessibility;
   final String? submitType;
+  final String? instantClientName;
+  final String? instantClientPhone;
+  final String? instantLocation;
   final List<SurveyAttachment> attachments;
 
   const SurveySubmission({
@@ -22,6 +25,9 @@ class SurveySubmission {
     this.contour,
     this.accessibility,
     this.submitType,
+    this.instantClientName,
+    this.instantClientPhone,
+    this.instantLocation,
     this.attachments = const [],
   });
 }

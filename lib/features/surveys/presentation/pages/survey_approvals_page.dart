@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/surveys_repository.dart';
 import '../../domain/entities/survey_entity.dart';
@@ -180,7 +181,7 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
@@ -249,7 +250,7 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
       return const Padding(
         key: ValueKey('approvals_skeleton'),
         padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-        child: AppLoadingSkeleton(itemCount: 3),
+        child: AppShimmerSkeleton(itemCount: 3),
       );
     }
     if (state.error != null && state.surveys.isEmpty) {

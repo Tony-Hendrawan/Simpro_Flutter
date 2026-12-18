@@ -495,7 +495,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                         onRefresh: _load,
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics(),
+                            parent: ClampingScrollPhysics(),
                           ),
                           padding: const EdgeInsets.all(16),
                           children: [
@@ -914,7 +914,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
   ) {
     final documents = state.documents;
     if (state.loading && documents.isEmpty) {
-      return const AppLoadingSkeleton(itemCount: 4);
+      return const AppShimmerSkeleton(itemCount: 4);
     }
     if (state.error != null && documents.isEmpty) {
       return AppErrorCard(message: state.error!, onRetry: _load);

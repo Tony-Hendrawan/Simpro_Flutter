@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/clients_repository.dart';
@@ -218,7 +219,7 @@ class _ClientsPageState extends State<ClientsPage> {
                     onRefresh: _load,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
+                        parent: ClampingScrollPhysics(),
                       ),
                       padding: EdgeInsets.fromLTRB(
                         0,
@@ -386,7 +387,7 @@ class _ClientsPageState extends State<ClientsPage> {
       return const Padding(
         key: ValueKey('clients_skeleton'),
         padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-        child: AppLoadingSkeleton(itemCount: 4),
+        child: AppShimmerSkeleton(itemCount: 4),
       );
     }
     if (_error != null && _clients.isEmpty) {

@@ -41,6 +41,21 @@ abstract interface class FinanceRepositoryContract {
 
   Future<String> voidTransaction(int id, String reason);
 
+  Future<String> updateTransaction(
+    int id, {
+    required int projectId,
+    required String type,
+    required String category,
+    required double amount,
+    required String date,
+    required String description,
+  });
+
+  Future<String> deleteTransaction(int id);
+
+  Future<({int id, String documentNumber, String documentType, String pdfPath})>
+  generateDocumentFromTransaction(int id, {required String documentType});
+
   Future<String> createCategory({required String name, required String type});
 
   Future<String> updateCategory(

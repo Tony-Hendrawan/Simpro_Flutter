@@ -48,6 +48,7 @@ class ProfileBody extends StatefulWidget {
 
 class _ProfileBodyState extends State<ProfileBody> {
   ProfileBloc? _bloc;
+  int _staggerEpoch = 0;
 
   @override
   void initState() {
@@ -90,37 +91,27 @@ class _ProfileBodyState extends State<ProfileBody> {
           SnackBar(content: Text(err), backgroundColor: AppColors.warning),
         );
       },
-      (_) {},
+      (_) => setState(() => _staggerEpoch++),
     );
   }
 
-  void _openMyPermissionsModal(Authentication? user) {
+  void _openMyPermissionsModal(
+    Authentication? user, {
+    required BuildContext anchorContext,
+  }) {
     final perms = user?.permissions ?? const <String>[];
     final isOwner = user?.isOwner ?? false;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+    showOriginPopup<void>(
+      anchorContext: anchorContext,
+      preferBelow: true,
+      width: MediaQuery.sizeOf(anchorContext).width - 32,
+      maxHeight: MediaQuery.sizeOf(anchorContext).height * 0.48,
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 38,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-            ),
             const Text(
               'Hak Akses Saya',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -136,7 +127,7 @@ class _ProfileBodyState extends State<ProfileBody> {
             if (!isOwner)
               ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(ctx).size.height * 0.45,
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.38,
                 ),
                 child: perms.isEmpty
                     ? const Text(
@@ -298,211 +289,254 @@ class _ProfileBodyState extends State<ProfileBody> {
                       ],
                     ),
                   ),
-                ProfileInfoCard(
-                  user: currentUser,
-                  isOffline: isOffline,
-                  onSave: _bloc != null
-                      ? _bloc!.saveProfile
-                      : ({required String name, String? email}) async =>
-                            const Left('Layanan belum diinisialisasi.'),
+                StaggeredEntrance(
+                  index: 0,
+                  triggerKey: _staggerEpoch,
+                  child: ProfileInfoCard(
+                    user: currentUser,
+                    isOffline: isOffline,
+                    onSave: _bloc != null
+                        ? _bloc!.saveProfile
+                        : ({required String name, String? email}) async =>
+                              const Left('Layanan belum diinisialisasi.'),
+                  ),
                 ),
                 const SizedBox(height: 12),
-                if (services != null)
-                  StreamBuilder<int>(
-                    stream: services.outbox.watchCount(),
-                    initialData: 0,
-                    builder: (_, snap) => _buildMonitorStrip(
-                      roleText: currentUser?.displayRole ?? '-',
-                      roleColor: roleColor,
-                      pendingCount: snap.data ?? 0,
-                    ),
-                  )
-                else
-                  _buildMonitorStrip(
-                    roleText: currentUser?.displayRole ?? '-',
-                    roleColor: roleColor,
-                    pendingCount: 0,
-                  ),
+                StaggeredEntrance(
+                  index: 1,
+                  triggerKey: _staggerEpoch,
+                  child: services != null
+                      ? StreamBuilder<int>(
+                          stream: services.outbox.watchCount(),
+                          initialData: 0,
+                          builder: (_, snap) => _buildMonitorStrip(
+                            roleText: currentUser?.displayRole ?? '-',
+                            roleColor: roleColor,
+                            pendingCount: snap.data ?? 0,
+                          ),
+                        )
+                      : _buildMonitorStrip(
+                          roleText: currentUser?.displayRole ?? '-',
+                          roleColor: roleColor,
+                          pendingCount: 0,
+                        ),
+                ),
                 const SizedBox(height: 14),
-                _buildSectionLabel('Keamanan & Akun'),
-                _buildCardGroup([
-                  _ProfileMenuTile(
-                    rowKey: const Key('profile_edit_menu_row'),
-                    icon: Icons.person_outline_rounded,
-                    accentColor: const Color(0xFF1D4ED8),
-                    title: 'Edit Profil',
-                    subtitle: 'Ubah nama lengkap dan alamat email',
-                    enabled: !isOffline,
-                    onTap: () => showEditProfileSheet(
-                      context,
-                      user: currentUser,
-                      onSave: _bloc != null
-                          ? _bloc!.saveProfile
-                          : ({required String name, String? email}) async =>
-                                const Left('Layanan belum diinisialisasi.'),
-                    ),
+                StaggeredEntrance(
+                  index: 2,
+                  triggerKey: _staggerEpoch,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildSectionLabel('Keamanan & Akun'),
+                      _buildCardGroup([
+                        _ProfileMenuTile(
+                          rowKey: const Key('profile_edit_menu_row'),
+                          icon: Icons.person_outline_rounded,
+                          accentColor: AppColors.primary,
+                          title: 'Edit Profil',
+                          subtitle: 'Ubah nama lengkap dan alamat email',
+                          enabled: !isOffline,
+                          onTap: () => showEditProfileSheet(
+                            context,
+                            user: currentUser,
+                            onSave: _bloc != null
+                                ? _bloc!.saveProfile
+                                : ({required String name, String? email}) async =>
+                                      const Left('Layanan belum diinisialisasi.'),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 64),
+                        _ProfileMenuTile(
+                          rowKey: const Key('profile_toggle_password_form'),
+                          icon: Icons.lock_outline_rounded,
+                          accentColor: const Color(0xFF047857),
+                          title: 'Ubah Kata Sandi',
+                          subtitle: 'Perbarui keamanan sandi akun Anda',
+                          enabled: !isOffline,
+                          onTap: () => showUpdatePasswordSheet(
+                            context,
+                            onSave: _bloc != null
+                                ? _bloc!.savePassword
+                                : ({
+                                    required String currentPassword,
+                                    required String newPassword,
+                                    required String newPasswordConfirmation,
+                                  }) async =>
+                                      const Left('Layanan belum diinisialisasi.'),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 64),
+                        Builder(
+                          builder: (permCtx) => _ProfileMenuTile(
+                            rowKey: const Key('profile_my_permissions_row'),
+                            icon: Icons.verified_user_outlined,
+                            accentColor: AppColors.primary,
+                            title: 'Hak Akses Saya',
+                            subtitle:
+                                'Lihat daftar modul yang aktif untuk role Anda',
+                            onTap: () => _openMyPermissionsModal(
+                              currentUser,
+                              anchorContext: permCtx,
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ],
                   ),
-                  const Divider(height: 1, indent: 64),
-                  _ProfileMenuTile(
-                    rowKey: const Key('profile_toggle_password_form'),
-                    icon: Icons.lock_outline_rounded,
-                    accentColor: const Color(0xFF047857),
-                    title: 'Ubah Kata Sandi',
-                    subtitle: 'Perbarui keamanan sandi akun Anda',
-                    enabled: !isOffline,
-                    onTap: () => showUpdatePasswordSheet(
-                      context,
-                      onSave: _bloc != null
-                          ? _bloc!.savePassword
-                          : ({
-                              required String currentPassword,
-                              required String newPassword,
-                              required String newPasswordConfirmation,
-                            }) async =>
-                                const Left('Layanan belum diinisialisasi.'),
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 64),
-                  _ProfileMenuTile(
-                    rowKey: const Key('profile_my_permissions_row'),
-                    icon: Icons.verified_user_outlined,
-                    accentColor: const Color(0xFF7C3AED),
-                    title: 'Hak Akses Saya',
-                    subtitle: 'Lihat daftar modul yang aktif untuk role Anda',
-                    onTap: () => _openMyPermissionsModal(currentUser),
-                  ),
-                ]),
+                ),
                 if (showCompanySettings || showBackup) ...[
                   const SizedBox(height: 14),
-                  _buildSectionLabel('Pengaturan Sistem'),
-                  _buildCardGroup([
-                    if (showCompanySettings)
-                      _ProfileMenuTile(
-                        rowKey: const Key('profile_open_company_settings'),
-                        icon: Icons.business_outlined,
-                        accentColor: const Color(0xFF0F766E),
-                        title: 'Info Perusahaan & Website',
-                        subtitle: 'Nama aplikasi, logo sidebar, dan profil CV',
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          SystemSettingsPage.routeName,
-                        ),
-                      ),
-                    if (showCompanySettings && showBackup)
-                      const Divider(height: 1, indent: 64),
-                    if (showBackup)
-                      _ProfileMenuTile(
-                        rowKey: const Key('profile_open_database_backup'),
-                        icon: Icons.backup_outlined,
-                        accentColor: const Color(0xFFD97706),
-                        title: 'Backup Database Google Drive',
-                        subtitle: 'Jadwal otomatis & cadangkan MariaDB',
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          DatabaseBackupPage.routeName,
-                        ),
-                      ),
-                  ]),
+                  StaggeredEntrance(
+                    index: 3,
+                    triggerKey: _staggerEpoch,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSectionLabel('Pengaturan Sistem'),
+                        _buildCardGroup([
+                          if (showCompanySettings)
+                            _ProfileMenuTile(
+                              rowKey: const Key('profile_open_company_settings'),
+                              icon: Icons.business_outlined,
+                              accentColor: const Color(0xFF0F766E),
+                              title: 'Info Perusahaan & Website',
+                              subtitle:
+                                  'Nama aplikasi, logo sidebar, dan profil CV',
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                SystemSettingsPage.routeName,
+                              ),
+                            ),
+                          if (showCompanySettings && showBackup)
+                            const Divider(height: 1, indent: 64),
+                          if (showBackup)
+                            _ProfileMenuTile(
+                              rowKey: const Key('profile_open_database_backup'),
+                              icon: Icons.backup_outlined,
+                              accentColor: const Color(0xFFD97706),
+                              title: 'Backup Database Google Drive',
+                              subtitle: 'Jadwal otomatis & cadangkan MariaDB',
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                DatabaseBackupPage.routeName,
+                              ),
+                            ),
+                        ]),
+                      ],
+                    ),
+                  ),
                 ],
                 const SizedBox(height: 14),
-                _buildSectionLabel('Sinkronisasi & Aplikasi'),
-                _buildCardGroup([
-                  if (services != null)
-                    StreamBuilder<int>(
-                      stream: services.outbox.watchCount(),
-                      initialData: 0,
-                      builder: (_, snap) {
-                        final count = snap.data ?? 0;
-                        return _ProfileMenuTile(
-                          rowKey: const Key('profile_outbox_queue_row'),
-                          icon: Icons.cloud_sync_rounded,
-                          accentColor: count > 0
-                              ? const Color(0xFFD97706)
-                              : const Color(0xFF047857),
-                          title: 'Antrean Sinkronisasi Offline',
-                          subtitle: count > 0
-                              ? '$count item menunggu koneksi internet'
-                              : 'Semua Data Tersinkron',
-                          trailingBadgeCount: count,
-                          onTap: () => OutboxQueueSheet.show(context),
-                        );
-                      },
-                    )
-                  else
-                    _ProfileMenuTile(
-                      rowKey: const Key('profile_outbox_queue_row'),
-                      icon: Icons.cloud_sync_rounded,
-                      accentColor: const Color(0xFF047857),
-                      title: 'Antrean Sinkronisasi Offline',
-                      subtitle: 'Semua Data Tersinkron',
-                      onTap: () => OutboxQueueSheet.show(context),
-                    ),
-                ]),
-                const SizedBox(height: 14),
-                _buildSectionLabel('Bantuan & Privasi'),
-                _buildCardGroup([
-                  _ProfileMenuTile(
-                    rowKey: const Key('profile_privacy_policy_row'),
-                    icon: Icons.privacy_tip_outlined,
-                    accentColor: const Color(0xFF1D4ED8),
-                    title: 'Kebijakan Privasi',
-                    subtitle: 'Cara SIMPRO memproses dan melindungi data Anda',
-                    onTap: () => _openLegalPage('/privacy-policy'),
-                  ),
-                  const Divider(height: 1, indent: 64),
-                  _ProfileMenuTile(
-                    rowKey: const Key('profile_delete_account_row'),
-                    icon: Icons.person_remove_outlined,
-                    accentColor: const Color(0xFFB91C1C),
-                    title: 'Permintaan Penghapusan Akun',
-                    subtitle: 'Hubungi administrator untuk menghapus akun atau data',
-                    onTap: () => _openLegalPage('/delete-account'),
-                  ),
-                  const Divider(height: 1, indent: 64),
-                  _ProfileMenuTile(
-                    rowKey: const Key('profile_support_row'),
-                    icon: Icons.support_agent_outlined,
-                    accentColor: const Color(0xFF047857),
-                    title: 'Support SIMPRO',
-                    subtitle: 'Dapatkan bantuan penggunaan aplikasi',
-                    onTap: () => _openLegalPage('/support'),
-                  ),
-                ]),
-                const SizedBox(height: 14),
-                LogoutCard(
-                  getPendingCount: () async =>
-                      (await services?.db.pendingOutbox())?.length ?? 0,
-                  logout: _bloc != null ? _bloc!.signOut : () async {},
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      isOffline
-                          ? Icons.wifi_off_rounded
-                          : Icons.cloud_done_outlined,
-                      size: 14,
-                      color: isOffline
-                          ? const Color(0xFFD97706)
-                          : const Color(0xFF047857),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        isOffline
-                            ? 'Mode Offline • Sistem Informasi Manajemen Proyek V.1.0.0'
-                            : 'Sistem Informasi Manajemen Proyek V.1.0.0',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
+                StaggeredEntrance(
+                  index: 4,
+                  triggerKey: _staggerEpoch,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildSectionLabel('Sinkronisasi & Aplikasi'),
+                      _buildCardGroup([
+                        if (services != null)
+                          StreamBuilder<int>(
+                            stream: services.outbox.watchCount(),
+                            initialData: 0,
+                            builder: (_, snap) {
+                              final count = snap.data ?? 0;
+                              return _ProfileMenuTile(
+                                rowKey: const Key('profile_outbox_queue_row'),
+                                icon: Icons.cloud_sync_rounded,
+                                accentColor: count > 0
+                                    ? const Color(0xFFD97706)
+                                    : const Color(0xFF047857),
+                                title: 'Antrean Sinkronisasi Offline',
+                                subtitle: count > 0
+                                    ? '$count item menunggu koneksi internet'
+                                    : 'Semua Data Tersinkron',
+                                trailingBadgeCount: count,
+                                onTap: () => OutboxQueueSheet.show(context),
+                              );
+                            },
+                          )
+                        else
+                          _ProfileMenuTile(
+                            rowKey: const Key('profile_outbox_queue_row'),
+                            icon: Icons.cloud_sync_rounded,
+                            accentColor: const Color(0xFF047857),
+                            title: 'Antrean Sinkronisasi Offline',
+                            subtitle: 'Semua Data Tersinkron',
+                            onTap: () => OutboxQueueSheet.show(context),
+                          ),
+                      ]),
+                      const SizedBox(height: 14),
+                      _buildSectionLabel('Bantuan & Privasi'),
+                      _buildCardGroup([
+                        _ProfileMenuTile(
+                          rowKey: const Key('profile_privacy_policy_row'),
+                          icon: Icons.privacy_tip_outlined,
+                          accentColor: AppColors.primary,
+                          title: 'Kebijakan Privasi',
+                          subtitle:
+                              'Cara SIMPRO memproses dan melindungi data Anda',
+                          onTap: () => _openLegalPage('/privacy-policy'),
                         ),
+                        const Divider(height: 1, indent: 64),
+                        _ProfileMenuTile(
+                          rowKey: const Key('profile_delete_account_row'),
+                          icon: Icons.person_remove_outlined,
+                          accentColor: const Color(0xFFB91C1C),
+                          title: 'Permintaan Penghapusan Akun',
+                          subtitle:
+                              'Hubungi administrator untuk menghapus akun atau data',
+                          onTap: () => _openLegalPage('/delete-account'),
+                        ),
+                        const Divider(height: 1, indent: 64),
+                        _ProfileMenuTile(
+                          rowKey: const Key('profile_support_row'),
+                          icon: Icons.support_agent_outlined,
+                          accentColor: const Color(0xFF047857),
+                          title: 'Support SIMPRO',
+                          subtitle: 'Dapatkan bantuan penggunaan aplikasi',
+                          onTap: () => _openLegalPage('/support'),
+                        ),
+                      ]),
+                      const SizedBox(height: 14),
+                      LogoutCard(
+                        getPendingCount: () async =>
+                            (await services?.db.pendingOutbox())?.length ?? 0,
+                        logout: _bloc != null ? _bloc!.signOut : () async {},
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            isOffline
+                                ? Icons.wifi_off_rounded
+                                : Icons.cloud_done_outlined,
+                            size: 14,
+                            color: isOffline
+                                ? const Color(0xFFD97706)
+                                : const Color(0xFF047857),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              isOffline
+                                  ? 'Mode Offline • Sistem Informasi Manajemen Proyek V.1.0.0'
+                                  : 'Sistem Informasi Manajemen Proyek V.1.0.0',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -575,7 +609,7 @@ class _ProfileBodyState extends State<ProfileBody> {
             '$pendingCount',
             pendingCount > 0
                 ? const Color(0xFFD97706)
-                : const Color(0xFF1D4ED8),
+                : AppColors.primary,
           ),
         ],
       ),
@@ -634,10 +668,12 @@ class _ProfileMenuTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Opacity(
       opacity: enabled ? 1.0 : 0.5,
-      child: InkWell(
-        key: rowKey,
+      child: SpringPressButton(
+        enabled: enabled,
+        borderRadius: BorderRadius.zero,
         onTap: enabled ? onTap : null,
         child: Padding(
+          key: rowKey,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [

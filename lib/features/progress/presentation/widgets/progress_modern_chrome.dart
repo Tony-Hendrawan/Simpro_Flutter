@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../domain/entities/progress_report_entity.dart';
 
@@ -67,14 +68,17 @@ class ProgressModernHeader extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 16, 12),
           child: Row(
             children: [
-              IconButton(
-                key: backButtonKey,
-                tooltip: 'Kembali',
-                onPressed: onBack,
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: AppColors.ink,
-                  size: 22,
+              SpringPressButton(
+                borderRadius: BorderRadius.circular(12),
+                child: IconButton(
+                  key: backButtonKey,
+                  tooltip: 'Kembali',
+                  onPressed: onBack,
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: AppColors.ink,
+                    size: 22,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),

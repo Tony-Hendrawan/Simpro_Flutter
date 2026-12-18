@@ -389,7 +389,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                         onRefresh: _load,
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics(),
+                            parent: ClampingScrollPhysics(),
                           ),
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                           children: [
@@ -410,7 +410,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                               ),
                             const SizedBox(height: 14),
                             if (loading && items.isEmpty)
-                              const AppLoadingSkeleton(itemCount: 4)
+                              const AppShimmerSkeleton(itemCount: 4)
                             else if (error != null && items.isEmpty)
                               AppErrorCard(message: error, onRetry: _load)
                             else if (items.isEmpty)
@@ -431,14 +431,27 @@ class _InvoicesPageState extends State<InvoicesPage> {
                                 onCreate: _openCreateSheet,
                               )
                             else
-                              for (final doc in items)
-                                _MinimalInvoiceCard(
-                                  doc: doc,
-                                  canManage: canManage,
-                                  onTap: () => _openDetailSheet(doc, canManage),
-                                  onDownloadPdf: () => _downloadPdf(doc),
-                                  onSavePdf: () => _savePdfToDevice(doc),
-                                  onTogglePaid: () => _togglePaid(doc),
+                              for (var i = 0; i < items.length; i++)
+                                StaggeredEntrance(
+                                  key: ValueKey('inv_stagger_${items[i].id}'),
+                                  index: i,
+                                  child: SpringPressButton(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: _MinimalInvoiceCard(
+                                      doc: items[i],
+                                      canManage: canManage,
+                                      onTap: () => _openDetailSheet(
+                                        items[i],
+                                        canManage,
+                                      ),
+                                      onDownloadPdf: () =>
+                                          _downloadPdf(items[i]),
+                                      onSavePdf: () =>
+                                          _savePdfToDevice(items[i]),
+                                      onTogglePaid: () =>
+                                          _togglePaid(items[i]),
+                                    ),
+                                  ),
                                 ),
                           ],
                         ),

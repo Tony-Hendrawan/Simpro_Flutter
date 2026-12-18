@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/system_settings_repository.dart';
@@ -215,14 +216,23 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
                             ),
                           )
                         : RefreshIndicator(
-                            color: const Color(0xFF1D4ED8),
+                            color: AppColors.primary,
                             onRefresh: _load,
                             child: ListView(
+                              physics: const AlwaysScrollableScrollPhysics(
+                                parent: ClampingScrollPhysics(),
+                              ),
                               padding: const EdgeInsets.all(16),
                               children: [
-                                _buildScheduleCard(busy),
+                                StaggeredEntrance(
+                                  index: 0,
+                                  child: _buildScheduleCard(busy),
+                                ),
                                 const SizedBox(height: 14),
-                                _buildStatusCard(busy),
+                                StaggeredEntrance(
+                                  index: 1,
+                                  child: _buildStatusCard(busy),
+                                ),
                               ],
                             ),
                           )),

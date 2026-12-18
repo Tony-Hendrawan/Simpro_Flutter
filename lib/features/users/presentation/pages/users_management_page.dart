@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/users_repository.dart';
 import '../../domain/entities/user_account_entity.dart';
@@ -330,7 +331,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
           ),
           const SizedBox(height: 12),
           if (_loading && _users.isEmpty)
-            const AppLoadingSkeleton(itemCount: 4)
+            const AppShimmerSkeleton(itemCount: 4)
           else if (_error != null && _users.isEmpty)
             AppErrorCard(message: _error!, onRetry: _load)
           else if (_users.isEmpty)
@@ -593,7 +594,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               ),
             ),
           if (_loading && _rolesList.isEmpty)
-            const AppLoadingSkeleton(itemCount: 3)
+            const AppShimmerSkeleton(itemCount: 3)
           else if (_rolesError != null && _rolesList.isEmpty)
             AppErrorCard(message: _rolesError!, onRetry: _load)
           else if (_rolesList.isEmpty)

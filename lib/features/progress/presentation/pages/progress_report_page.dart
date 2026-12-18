@@ -77,6 +77,18 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     super.dispose();
   }
 
+  double _suggestedTargetProgress(ProjectModel project) {
+    final budget = project.budget ?? 0;
+    final spent = project.spent ?? 0;
+    final financePct = budget > 0
+        ? ((spent / budget) * 100).round().clamp(0, 100)
+        : 0;
+    final minNext = (project.progress + 1).clamp(0, 100);
+    return (financePct > project.progress ? financePct : minNext)
+        .toDouble()
+        .clamp(0, 100);
+  }
+
   Future<void> _load() async {
     final result = await _bloc.load();
     if (!mounted || result.error != null) return;
@@ -87,17 +99,17 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
         _targetProgress = 0;
       } else if (_selectedProject == null) {
         _selectedProject = projects.first;
-        _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
+        _targetProgress = _suggestedTargetProgress(_selectedProject!);
       } else {
         final updated = projects.where((p) => p.id == _selectedProject!.id);
         if (updated.isNotEmpty) {
           _selectedProject = updated.first;
           if (_targetProgress <= _selectedProject!.progress) {
-            _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
+            _targetProgress = _suggestedTargetProgress(_selectedProject!);
           }
         } else {
           _selectedProject = projects.first;
-          _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
+          _targetProgress = _suggestedTargetProgress(_selectedProject!);
         }
       }
     });
@@ -130,7 +142,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     if (picked != null && mounted) {
       setState(() {
         _selectedProject = picked;
-        _targetProgress = (picked.progress + 1).clamp(0, 100);
+        _targetProgress = _suggestedTargetProgress(picked);
       });
     }
   }
@@ -389,7 +401,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
@@ -456,7 +468,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                           ? const Padding(
                               key: ValueKey('prog_skeleton'),
                               padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-                              child: AppLoadingSkeleton(itemCount: 3),
+                              child: AppShimmerSkeleton(itemCount: 3),
                             )
                           : (_error != null && _reports.isEmpty)
                           ? Padding(
@@ -547,14 +559,28 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Catat Progres Baru',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Catat Progres Baru',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if ((_selectedProject?.budget ?? 0) > 0)
+                        Text(
+                          'Otomatis dari realisasi biaya: ${(((_selectedProject!.spent ?? 0) / _selectedProject!.budget!) * 100).round().clamp(0, 100)}% (dapat disesuaikan)',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -1163,7 +1189,7 @@ class _ProgressProjectPickerSheetState
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.only(top: 4, bottom: 16),
                 itemCount: filtered.length,
                 separatorBuilder: (_, _) => const Divider(

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
+import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/core_ui.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -571,6 +573,49 @@ class _FinancePageState extends State<FinancePage> {
               ],
               const SizedBox(height: 16),
               if (canVoid && !tx.isPendingSync && !tx.isVoided) ...[
+                if (!tx.isSystem) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: Key('finance_detail_edit_${tx.id}'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _openEditTransactionDialog(tx);
+                          },
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: const Text(
+                            'Edit',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: Key('finance_detail_delete_${tx.id}'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _confirmDeleteTransaction(tx);
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFDC2626),
+                            side: const BorderSide(color: Color(0xFFFECACA)),
+                          ),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                          ),
+                          label: const Text(
+                            'Hapus',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -611,6 +656,54 @@ class _FinancePageState extends State<FinancePage> {
                     ],
                   ],
                 ),
+                if (tx.type != 'expense') ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          key: Key('finance_detail_receipt_${tx.id}'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _generateAndOpenDocument(tx, 'receipt');
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                          ),
+                          icon: const Icon(Icons.receipt_rounded, size: 17),
+                          label: const Text(
+                            'Buat Kwitansi',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: Key('finance_detail_invoice_${tx.id}'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _generateAndOpenDocument(tx, 'invoice');
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: const BorderSide(color: AppColors.primary),
+                          ),
+                          icon: const Icon(
+                            Icons.description_outlined,
+                            size: 17,
+                          ),
+                          label: const Text(
+                            'Buat Invoice',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
               if (tx.isSystem && !tx.isVoided)
                 Container(
@@ -646,6 +739,197 @@ class _FinancePageState extends State<FinancePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _openEditTransactionDialog(FinanceTransactionEntity tx) async {
+    final amountCtrl = TextEditingController(
+      text: tx.amount == tx.amount.roundToDouble()
+          ? '${tx.amount.toInt()}'
+          : '${tx.amount}',
+    );
+    final categoryCtrl = TextEditingController(text: tx.category);
+    final descCtrl = TextEditingController(text: tx.description);
+    var selectedDate = DateTime.tryParse(tx.date) ?? DateTime.now();
+    var saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text(
+            tx.type == 'expense' ? 'Edit Pengeluaran' : 'Edit Pembayaran',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: categoryCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Kategori',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Nominal (Rp)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Deskripsi',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: selectedDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setModalState(() => selectedDate = picked);
+                          }
+                        },
+                  icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                  label: Text(
+                    'Tanggal: ${selectedDate.toIso8601String().split('T').first}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final amount = double.tryParse(
+                        amountCtrl.text.replaceAll(RegExp(r'[^0-9.]'), ''),
+                      );
+                      if (amount == null || amount <= 0) {
+                        _showSnack('Nominal harus lebih dari 0', isError: true);
+                        return;
+                      }
+                      setModalState(() => saving = true);
+                      try {
+                        final msg = await _repo.updateTransaction(
+                          tx.id,
+                          projectId: tx.projectId ?? 0,
+                          type: tx.type,
+                          category: categoryCtrl.text.trim(),
+                          amount: amount,
+                          date: selectedDate.toIso8601String().split('T').first,
+                          description: descCtrl.text.trim(),
+                        );
+                        if (!mounted || !ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        _showSnack(msg, bg: AppColors.success);
+                        await _load();
+                      } on ApiException catch (e) {
+                        setModalState(() => saving = false);
+                        _showSnack(e.message, isError: true);
+                      } catch (e) {
+                        setModalState(() => saving = false);
+                        _showSnack('Gagal memperbarui: $e', isError: true);
+                      }
+                    },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amountCtrl.dispose();
+    categoryCtrl.dispose();
+    descCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteTransaction(FinanceTransactionEntity tx) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Transaksi'),
+        content: Text(
+          'Hapus transaksi "${tx.description.isNotEmpty ? tx.description : tx.category}" senilai ${AppFormatters.rupiah(tx.amount)}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final msg = await _repo.deleteTransaction(tx.id);
+      if (!mounted) return;
+      _showSnack(msg, bg: AppColors.success);
+      await _load();
+    } on ApiException catch (e) {
+      _showSnack(e.message, isError: true);
+    } catch (e) {
+      _showSnack('Gagal menghapus transaksi: $e', isError: true);
+    }
+  }
+
+  Future<void> _generateAndOpenDocument(
+    FinanceTransactionEntity tx,
+    String documentType,
+  ) async {
+    if (!AppServices.isInitialized) return;
+    _showSnack(
+      documentType == 'receipt'
+          ? 'Membuat Kwitansi...'
+          : 'Membuat Invoice...',
+      bg: AppColors.primary,
+    );
+    try {
+      final doc = await _repo.generateDocumentFromTransaction(
+        tx.id,
+        documentType: documentType,
+      );
+      final pdfRes = await AppServices.instance.apiClient.getBytes(doc.pdfPath);
+      if (!mounted) return;
+      final label = doc.documentType == 'receipt' ? 'Kwitansi' : 'Invoice';
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PdfPreviewPage(
+            title: '$label ${doc.documentNumber}',
+            bytes: pdfRes.bodyBytes,
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      _showSnack(e.message, isError: true);
+    } catch (e) {
+      _showSnack('Gagal membuat dokumen: $e', isError: true);
+    }
   }
 
   Future<void> _openEditExtraDataDialog(FinanceTransactionEntity tx) async {
@@ -2320,15 +2604,21 @@ class _FinancePageState extends State<FinancePage> {
     }
 
     return Column(
-      children: _data.transactions.map((tx) {
+      children: List.generate(_data.transactions.length, (index) {
+        final tx = _data.transactions[index];
         final isExpense = tx.type == 'expense';
         final amountColor = isExpense
             ? const Color(0xFFDC2626)
             : const Color(0xFF047857);
 
-        return Card(
-          key: Key('finance_tx_${tx.id}'),
-          margin: const EdgeInsets.only(bottom: 10),
+        return StaggeredEntrance(
+          key: ValueKey('finance_stagger_${tx.id}'),
+          index: index,
+          child: SpringPressButton(
+            borderRadius: BorderRadius.circular(14),
+            child: Card(
+              key: Key('finance_tx_${tx.id}'),
+              margin: const EdgeInsets.only(bottom: 10),
           color: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
@@ -2468,12 +2758,98 @@ class _FinancePageState extends State<FinancePage> {
                       ),
                     ),
                   ],
+                  if (AccessControl.canPermission(
+                        AppPermissions.financeCreate,
+                      ) &&
+                      !tx.isPendingSync &&
+                      !tx.isVoided) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (!tx.isSystem) ...[
+                          _txQuickActionChip(
+                            key: Key('finance_row_edit_${tx.id}'),
+                            icon: Icons.edit_outlined,
+                            label: 'Edit',
+                            color: AppColors.primary,
+                            onTap: () => _openEditTransactionDialog(tx),
+                          ),
+                          _txQuickActionChip(
+                            key: Key('finance_row_delete_${tx.id}'),
+                            icon: Icons.delete_outline_rounded,
+                            label: 'Hapus',
+                            color: AppColors.danger,
+                            onTap: () => _confirmDeleteTransaction(tx),
+                          ),
+                        ],
+                        if (!isExpense) ...[
+                          _txQuickActionChip(
+                            key: Key('finance_row_receipt_${tx.id}'),
+                            icon: Icons.receipt_rounded,
+                            label: 'Kwitansi',
+                            color: AppColors.success,
+                            onTap: () =>
+                                _generateAndOpenDocument(tx, 'receipt'),
+                          ),
+                          _txQuickActionChip(
+                            key: Key('finance_row_invoice_${tx.id}'),
+                            icon: Icons.description_outlined,
+                            label: 'Invoice',
+                            color: AppColors.primary,
+                            onTap: () =>
+                                _generateAndOpenDocument(tx, 'invoice'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
+            ),
+          ),
         );
-      }).toList(),
+      }),
+    );
+  }
+
+  Widget _txQuickActionChip({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return SpringPressButton(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13.5, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

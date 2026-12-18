@@ -37,6 +37,32 @@ class _FakeFinanceRepo implements FinanceRepositoryContract {
   }
 
   @override
+  Future<String> updateTransaction(
+    int id, {
+    required int projectId,
+    required String type,
+    required String category,
+    required double amount,
+    required String date,
+    required String description,
+  }) async => 'Transaksi diperbarui.';
+
+  @override
+  Future<String> deleteTransaction(int id) async => 'Transaksi dihapus.';
+
+  @override
+  Future<({int id, String documentNumber, String documentType, String pdfPath})>
+  generateDocumentFromTransaction(
+    int id, {
+    required String documentType,
+  }) async => (
+    id: 1,
+    documentNumber: 'DOC-001',
+    documentType: documentType,
+    pdfPath: '/invoices/1/pdf',
+  );
+
+  @override
   Future<String> updateExtraData(
     int id, {
     required String fieldKey,

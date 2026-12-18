@@ -15,6 +15,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
@@ -513,7 +514,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                         onRefresh: _load,
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics(),
+                            parent: ClampingScrollPhysics(),
                           ),
                           padding: EdgeInsets.fromLTRB(
                             20,
@@ -719,7 +720,7 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
 
   Widget _buildListState(MaterialRequestsState state, bool isOwner) {
     if (state.loading && state.requests.isEmpty) {
-      return const AppLoadingSkeleton(itemCount: 4);
+      return const AppShimmerSkeleton(itemCount: 4);
     }
     if (state.error != null && state.requests.isEmpty) {
       return AppErrorCard(message: state.error!, onRetry: _load);

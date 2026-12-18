@@ -566,6 +566,70 @@ class FinanceRepository implements FinanceRepositoryContract {
   }
 
   @override
+  Future<String> updateTransaction(
+    int id, {
+    required int projectId,
+    required String type,
+    required String category,
+    required double amount,
+    required String date,
+    required String description,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final res = await AppServices.instance.apiClient.put(
+      '/finance/transactions/$id',
+      body: {
+        'project_id': projectId,
+        'type': type,
+        'category': category.trim(),
+        'amount': amount,
+        'date': date,
+        'description': description.trim(),
+      },
+    );
+    return res.message.isNotEmpty
+        ? res.message
+        : 'Transaksi berhasil diperbarui.';
+  }
+
+  @override
+  Future<String> deleteTransaction(int id) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final res = await AppServices.instance.apiClient.delete(
+      '/finance/transactions/$id',
+    );
+    return res.message.isNotEmpty ? res.message : 'Transaksi berhasil dihapus.';
+  }
+
+  @override
+  Future<({int id, String documentNumber, String documentType, String pdfPath})>
+  generateDocumentFromTransaction(
+    int id, {
+    required String documentType,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/finance/transactions/$id/generate-document',
+      body: {'document_type': documentType},
+    );
+    final data = res.data is Map
+        ? Map<String, dynamic>.from(res.data as Map)
+        : <String, dynamic>{};
+    return (
+      id: (data['id'] as num?)?.toInt() ?? 0,
+      documentNumber: data['document_number']?.toString() ?? '-',
+      documentType: data['document_type']?.toString() ?? documentType,
+      pdfPath: data['pdf_path']?.toString() ?? '',
+    );
+  }
+
+  @override
   Future<String> createCategory({
     required String name,
     required String type,

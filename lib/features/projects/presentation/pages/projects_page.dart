@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../clients/data/models/client_model.dart';
 import '../../../clients/data/repositories/clients_repository.dart';
@@ -596,7 +597,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   onRefresh: _load,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
+                      parent: ClampingScrollPhysics(),
                     ),
                     padding: EdgeInsets.fromLTRB(
                       0,
@@ -613,7 +614,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             ? const Padding(
                                 key: ValueKey('projects_skeleton'),
                                 padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-                                child: AppLoadingSkeleton(itemCount: 4),
+                                child: AppShimmerSkeleton(itemCount: 4),
                               )
                             : (state.error != null && state.projects.isEmpty)
                                 ? Padding(
@@ -708,22 +709,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
     required int index,
   }) {
     final color = _statusColor(p.status);
-    final delayMs = 180 + (index.clamp(0, 8) * 26);
     final statusLabel =
         p.statusLabel.isNotEmpty ? p.statusLabel : p.status.toUpperCase();
 
-    return TweenAnimationBuilder<double>(
+    return StaggeredEntrance(
       key: ValueKey('proj_card_${p.id}'),
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: delayMs),
-      curve: Curves.easeOutCubic,
-      builder: (context, animVal, child) => Opacity(
-        opacity: animVal,
-        child: Transform.translate(
-          offset: Offset(0, 8 * (1 - animVal)),
-          child: child,
-        ),
-      ),
+      index: index,
       child: _TapScaleWrapper(
         child: Material(
           color: Colors.white,
@@ -2980,37 +2971,17 @@ class _ModernArchiveProjectDialog extends StatelessWidget {
   }
 }
 
-/// Efek sentuh halus GPU-composited agar interaksi terasa dinamis tanpa lag.
-class _TapScaleWrapper extends StatefulWidget {
+/// Efek sentuh premium (0.96 + spring physics) terhubung ke AppMotion.
+class _TapScaleWrapper extends StatelessWidget {
   final Widget child;
 
   const _TapScaleWrapper({required this.child});
 
   @override
-  State<_TapScaleWrapper> createState() => _TapScaleWrapperState();
-}
-
-class _TapScaleWrapperState extends State<_TapScaleWrapper> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) {
-        if (!_pressed) setState(() => _pressed = true);
-      },
-      onPointerUp: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      onPointerCancel: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
+    return SpringPressButton(
+      borderRadius: BorderRadius.circular(14),
+      child: child,
     );
   }
 }

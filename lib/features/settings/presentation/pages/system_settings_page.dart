@@ -10,6 +10,7 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/system_settings_repository.dart';
 import '../../domain/entities/system_settings_entity.dart';
@@ -237,11 +238,14 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                             ),
                           )
                         : ListView(
+                            physics: const ClampingScrollPhysics(),
                             padding: const EdgeInsets.all(16),
                             children: [
-                              Material(
-                                color: AppColors.surface,
-                                clipBehavior: Clip.antiAlias,
+                              StaggeredEntrance(
+                                index: 0,
+                                child: Material(
+                                  color: AppColors.surface,
+                                  clipBehavior: Clip.antiAlias,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(14),
                                   side: const BorderSide(
@@ -462,8 +466,12 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                                   ),
                                 ),
                               ),
+                              ),
                               const SizedBox(height: 14),
-                              _buildLetterheadPreviewCard(),
+                              StaggeredEntrance(
+                                index: 1,
+                                child: _buildLetterheadPreviewCard(),
+                              ),
                             ],
                           )),
             ),

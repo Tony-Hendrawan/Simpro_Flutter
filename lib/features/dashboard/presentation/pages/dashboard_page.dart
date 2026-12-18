@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -52,6 +53,7 @@ class _DashboardPageState extends State<DashboardPage>
   late final bool _ownsBloc;
   ValueNotifier<Authentication?>? _fallbackUserNotifier;
   final ValueNotifier<int> _notificationsRefreshSignal = ValueNotifier<int>(0);
+  final ScrollController _homeScrollController = ScrollController();
   final Map<int, int> _tabEpochs = <int, int>{0: 0, 1: 0, 2: 0, 3: 0};
   Timer? _backgroundSyncTimer;
 
@@ -115,7 +117,18 @@ class _DashboardPageState extends State<DashboardPage>
 
   void _switchTab(int index) {
     if (_selectedIndex == index) {
-      if (index == 2) {
+      if (index == 0 && _homeScrollController.hasClients) {
+        unawaited(
+          _homeScrollController.animateTo(
+            0,
+            duration: AppMotion.resolveDuration(
+              context,
+              const Duration(milliseconds: 280),
+            ),
+            curve: AppMotion.easeOut,
+          ),
+        );
+      } else if (index == 2) {
         _notificationsRefreshSignal.value++;
       }
       return;
@@ -138,6 +151,7 @@ class _DashboardPageState extends State<DashboardPage>
       AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
     }
     _notificationsRefreshSignal.dispose();
+    _homeScrollController.dispose();
     _fallbackUserNotifier?.dispose();
     if (_ownsBloc) {
       _dashboardBloc.close();
@@ -364,6 +378,7 @@ class _DashboardPageState extends State<DashboardPage>
                   );
 
                   return CustomScrollView(
+                    controller: _homeScrollController,
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: TopStretchBottomClampPhysics(),
                     ),
@@ -547,14 +562,17 @@ class _DashboardPageState extends State<DashboardPage>
       user?.displayRole ?? 'CV. Arthamas Graha',
     );
 
+    final borderColor = AppColors.primary.withValues(alpha: 0.22);
+
     return SliverAppBar(
       pinned: true,
       stretch: true,
       automaticallyImplyLeading: false,
       elevation: 0,
       scrolledUnderElevation: 0,
-      backgroundColor: const Color(0xFF0F1E3A),
-      toolbarHeight: 62,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      toolbarHeight: 64,
       expandedHeight: 164,
       titleSpacing: 16,
       title: Row(
@@ -564,37 +582,36 @@ class _DashboardPageState extends State<DashboardPage>
               builder: (searchCtx) => SpringPressButton(
                 borderRadius: BorderRadius.circular(999),
                 onTap: () => onSearchTap(searchCtx),
-                child: Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                  child: const SizedBox(
-                    key: Key('dashboard_home_search'),
-                    height: 42,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 14),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.search_rounded,
-                            size: 20,
-                            color: AppColors.iconDefault,
-                          ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Cari layanan, proyek...',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.muted,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
+                child: Container(
+                  key: const Key('dashboard_home_search'),
+                  height: 42,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: borderColor, width: 1),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: AppColors.primary,
                       ),
-                    ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Cari layanan, proyek...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -606,56 +623,205 @@ class _DashboardPageState extends State<DashboardPage>
             child: SpringPressButton(
               borderRadius: BorderRadius.circular(999),
               onTap: onNotificationTap,
-              child: Material(
-                color: Colors.white,
-                shape: const CircleBorder(),
-                child: SizedBox(
-                  key: const Key('dashboard_notif_button'),
-                  width: 42,
-                  height: 42,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.none,
-                    children: [
-                      SvgPicture.asset(
-                        'assets/icons/notifications.svg',
-                        width: 20,
-                        height: 20,
-                        colorFilter: const ColorFilter.mode(
-                          AppColors.ink,
-                          BlendMode.srcIn,
-                        ),
-                        placeholderBuilder: (_) => const Icon(
-                          Icons.notifications_none_rounded,
-                          size: 20,
-                          color: AppColors.ink,
+              child: Container(
+                key: const Key('dashboard_notif_button'),
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: borderColor, width: 1),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  clipBehavior: Clip.none,
+                  children: [
+                    SvgPicture.asset(
+                      'assets/icons/notifications.svg',
+                      width: 20,
+                      height: 20,
+                      colorFilter: const ColorFilter.mode(
+                        AppColors.ink,
+                        BlendMode.srcIn,
+                      ),
+                      placeholderBuilder: (_) => const Icon(
+                        Icons.notifications_none_rounded,
+                        size: 20,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    if (unreadCount > 0)
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white,
+                              width: 1.2,
+                            ),
+                          ),
+                          constraints: const BoxConstraints(minWidth: 16),
+                          child: Text(
+                            unreadCount > 99 ? '99+' : '$unreadCount',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
                       ),
-                      if (unreadCount > 0)
-                        Positioned(
-                          right: 4,
-                          top: 4,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4.5,
-                              vertical: 1.5,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      flexibleSpace: LayoutBuilder(
+        builder: (context, constraints) {
+          final topInset = MediaQuery.paddingOf(context).top;
+          final minH = topInset + 64;
+          final maxH = topInset + 164;
+          final t = ((constraints.biggest.height - minH) / (maxH - minH))
+              .clamp(0.0, 1.0);
+          final collapseT = 1.0 - t;
+          final textOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+          final headerRadius = const BorderRadius.vertical(
+            bottom: Radius.circular(24),
+          );
+
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: collapseT > 0.55
+                ? SystemUiOverlayStyle.dark
+                : SystemUiOverlayStyle.light,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: headerRadius,
+                boxShadow: collapseT > 0.05
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF0F172A).withValues(
+                            alpha: 0.06 * collapseT,
+                          ),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: ClipRRect(
+                borderRadius: headerRadius,
+                child: FlexibleSpaceBar(
+                  collapseMode: CollapseMode.parallax,
+                  stretchModes: const [StretchMode.zoomBackground],
+                  background: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Opacity(
+                        opacity: t.clamp(0.0, 1.0),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.asset(
+                              'assets/images/dashboard_backdrop.jpg',
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  const ColoredBox(color: Color(0xFF1E3A8A)),
                             ),
-                            decoration: BoxDecoration(
-                              color: AppColors.danger,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 1.2,
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.20),
                               ),
                             ),
-                            constraints: const BoxConstraints(minWidth: 16),
-                            child: Text(
-                              unreadCount > 99 ? '99+' : '$unreadCount',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
+                            const DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  stops: [0.0, 0.48, 1.0],
+                                  colors: [
+                                    Colors.transparent,
+                                    Color(0x26000000),
+                                    Color(0x94000000),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      ColoredBox(
+                        color: Colors.white.withValues(alpha: collapseT),
+                      ),
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 18,
+                        child: Opacity(
+                          opacity: textOpacity,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  letterSpacing: -0.3,
+                                  shadows: [
+                                    Shadow(
+                                      color: Color(0x88000000),
+                                      blurRadius: 8,
+                                      offset: Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$roleDisplay · $todayText',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white.withValues(alpha: 0.96),
+                                  shadows: const [
+                                    Shadow(
+                                      color: Color(0x88000000),
+                                      blurRadius: 6,
+                                      offset: Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (collapseT > 0.02)
+                        IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: headerRadius,
+                              border: Border.all(
+                                color: AppColors.border.withValues(
+                                  alpha: 0.9 * collapseT,
+                                ),
+                                width: 1,
                               ),
                             ),
                           ),
@@ -665,89 +831,8 @@ class _DashboardPageState extends State<DashboardPage>
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-      flexibleSpace: FlexibleSpaceBar(
-        collapseMode: CollapseMode.parallax,
-        stretchModes: const [StretchMode.zoomBackground],
-        background: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset(
-              'assets/images/dashboard_backdrop.jpg',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  const ColoredBox(color: Color(0xFF1E3A8A)),
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.20),
-              ),
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0.0, 0.48, 1.0],
-                  colors: [
-                    Colors.transparent,
-                    Color(0x26000000),
-                    Color(0x94000000),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 18,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: -0.3,
-                      shadows: [
-                        Shadow(
-                          color: Color(0x88000000),
-                          blurRadius: 8,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$roleDisplay · $todayText',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.96),
-                      shadows: const [
-                        Shadow(
-                          color: Color(0x88000000),
-                          blurRadius: 6,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

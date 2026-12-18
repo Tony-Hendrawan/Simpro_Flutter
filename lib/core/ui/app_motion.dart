@@ -243,6 +243,8 @@ Future<T?> showOriginPopup<T>({
   required BuildContext anchorContext,
   required WidgetBuilder builder,
   bool useBackdropDim = true,
+  bool centerInScreen = false,
+  bool preferBelow = false,
   double? width,
   double? maxHeight,
   EdgeInsets screenPadding = const EdgeInsets.all(16),
@@ -280,6 +282,8 @@ Future<T?> showOriginPopup<T>({
       builder: builder,
       duration: duration,
       useBackdropDim: useBackdropDim,
+      centerInScreen: centerInScreen,
+      preferBelow: preferBelow,
       width: width,
       maxHeight: maxHeight,
       screenPadding: screenPadding,
@@ -293,6 +297,8 @@ class OriginPopupRoute<T> extends PopupRoute<T> {
   final WidgetBuilder builder;
   final Duration duration;
   final bool useBackdropDim;
+  final bool centerInScreen;
+  final bool preferBelow;
   final double? width;
   final double? maxHeight;
   final EdgeInsets screenPadding;
@@ -303,6 +309,8 @@ class OriginPopupRoute<T> extends PopupRoute<T> {
     required this.builder,
     required this.duration,
     this.useBackdropDim = true,
+    this.centerInScreen = false,
+    this.preferBelow = false,
     this.width,
     this.maxHeight,
     this.screenPadding = const EdgeInsets.all(16),
@@ -353,6 +361,8 @@ class OriginPopupRoute<T> extends PopupRoute<T> {
           anchorRect: anchorRect,
           preferredWidth: resolvedWidth,
           screenPadding: screenPadding,
+          centerInScreen: centerInScreen,
+          preferBelow: preferBelow,
         ),
         child: _OriginPopupAnimatedCard(
           animation: animation,
@@ -360,6 +370,8 @@ class OriginPopupRoute<T> extends PopupRoute<T> {
           preferredWidth: resolvedWidth,
           maxHeight: resolvedMaxHeight,
           borderRadius: borderRadius,
+          centerInScreen: centerInScreen,
+          preferBelow: preferBelow,
           child: builder(context),
         ),
       ),
@@ -371,31 +383,63 @@ class _OriginPopupLayoutDelegate extends SingleChildLayoutDelegate {
   final Rect anchorRect;
   final double preferredWidth;
   final EdgeInsets screenPadding;
+  final bool centerInScreen;
+  final bool preferBelow;
 
   _OriginPopupLayoutDelegate({
     required this.anchorRect,
     required this.preferredWidth,
     required this.screenPadding,
+    this.centerInScreen = false,
+    this.preferBelow = false,
   });
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final maxH = preferBelow
+        ? (constraints.maxHeight - anchorRect.bottom - screenPadding.bottom - 8)
+              .clamp(140.0, constraints.maxHeight)
+        : (constraints.maxHeight - screenPadding.vertical).clamp(
+            120.0,
+            constraints.maxHeight,
+          );
     return BoxConstraints(
       minWidth: 160,
       maxWidth: preferredWidth.clamp(160.0, constraints.maxWidth),
-      maxHeight: (constraints.maxHeight - screenPadding.vertical).clamp(
-        120.0,
-        constraints.maxHeight,
-      ),
+      maxHeight: maxH,
     );
   }
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    double dx = anchorRect.right - childSize.width;
-    if (anchorRect.left + childSize.width <= size.width - screenPadding.right &&
-        anchorRect.center.dx < size.width * 0.5) {
-      dx = anchorRect.left;
+    if (centerInScreen) {
+      final dx = ((size.width - childSize.width) / 2).clamp(
+        screenPadding.left,
+        (size.width - childSize.width - screenPadding.right).clamp(
+          screenPadding.left,
+          size.width,
+        ),
+      );
+      final dy = ((size.height - childSize.height) / 2).clamp(
+        screenPadding.top,
+        (size.height - childSize.height - screenPadding.bottom).clamp(
+          screenPadding.top,
+          size.height,
+        ),
+      );
+      return Offset(dx, dy);
+    }
+
+    double dx = anchorRect.left;
+    if (anchorRect.width < 120) {
+      dx = anchorRect.right - childSize.width;
+      if (anchorRect.left + childSize.width <=
+              size.width - screenPadding.right &&
+          anchorRect.center.dx < size.width * 0.5) {
+        dx = anchorRect.left;
+      }
+    } else {
+      dx = anchorRect.center.dx - (childSize.width / 2);
     }
     dx = dx.clamp(
       screenPadding.left,
@@ -408,10 +452,10 @@ class _OriginPopupLayoutDelegate extends SingleChildLayoutDelegate {
     final spaceBelow = size.height - anchorRect.bottom - screenPadding.bottom;
     final spaceAbove = anchorRect.top - screenPadding.top;
     double dy;
-    if (spaceBelow >= childSize.height || spaceBelow >= spaceAbove) {
-      dy = anchorRect.bottom + 8;
+    if (preferBelow || spaceBelow >= childSize.height || spaceBelow >= spaceAbove) {
+      dy = anchorRect.bottom + 6;
     } else {
-      dy = anchorRect.top - childSize.height - 8;
+      dy = anchorRect.top - childSize.height - 6;
     }
     dy = dy.clamp(
       screenPadding.top,
@@ -426,7 +470,9 @@ class _OriginPopupLayoutDelegate extends SingleChildLayoutDelegate {
   @override
   bool shouldRelayout(covariant _OriginPopupLayoutDelegate oldDelegate) {
     return oldDelegate.anchorRect != anchorRect ||
-        oldDelegate.preferredWidth != preferredWidth;
+        oldDelegate.preferredWidth != preferredWidth ||
+        oldDelegate.centerInScreen != centerInScreen ||
+        oldDelegate.preferBelow != preferBelow;
   }
 }
 
@@ -436,6 +482,8 @@ class _OriginPopupAnimatedCard extends StatelessWidget {
   final double preferredWidth;
   final double maxHeight;
   final BorderRadius borderRadius;
+  final bool centerInScreen;
+  final bool preferBelow;
   final Widget child;
 
   const _OriginPopupAnimatedCard({
@@ -444,18 +492,30 @@ class _OriginPopupAnimatedCard extends StatelessWidget {
     required this.preferredWidth,
     required this.maxHeight,
     required this.borderRadius,
+    this.centerInScreen = false,
+    this.preferBelow = false,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.sizeOf(context);
-    final alignX = anchorRect.center.dx < screenSize.width * 0.45
-        ? -0.85
-        : (anchorRect.center.dx > screenSize.width * 0.55 ? 0.85 : 0.0);
-    final alignY = anchorRect.center.dy < screenSize.height * 0.55
-        ? -0.95
-        : 0.95;
+    final alignX = centerInScreen
+        ? 0.0
+        : (anchorRect.width >= 120
+              ? 0.0
+              : (anchorRect.center.dx < screenSize.width * 0.45
+                    ? -0.85
+                    : (anchorRect.center.dx > screenSize.width * 0.55
+                          ? 0.85
+                          : 0.0)));
+    final alignY = centerInScreen
+        ? 0.0
+        : (preferBelow
+              ? -0.95
+              : (anchorRect.center.dy < screenSize.height * 0.55
+                    ? -0.95
+                    : 0.95));
 
     final curved = CurvedAnimation(parent: animation, curve: AppMotion.easeOut);
     final scale = Tween<double>(begin: 0.85, end: 1.0).animate(curved);
@@ -510,5 +570,129 @@ class TopStretchBottomClampPhysics extends BouncingScrollPhysics {
       return value - position.maxScrollExtent;
     }
     return super.applyBoundaryConditions(position, value);
+  }
+}
+
+/// Transisi halaman global (250ms, fade + slide tipis, kurva easeOutCubic).
+class AppPageTransitionsBuilder extends PageTransitionsBuilder {
+  const AppPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => AppMotion.popupDuration;
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 210);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (route.isFirst) return child;
+    final curved = CurvedAnimation(parent: animation, curve: AppMotion.easeOut);
+    final slide = Tween<Offset>(
+      begin: const Offset(0.035, 0),
+      end: Offset.zero,
+    ).animate(curved);
+
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(position: slide, child: child),
+    );
+  }
+}
+
+/// Shimmer skeleton reusable bernuansa abu-biru lembut untuk semua halaman fitur.
+class AppShimmerSkeleton extends StatefulWidget {
+  final int itemCount;
+
+  const AppShimmerSkeleton({super.key, this.itemCount = 4});
+
+  @override
+  State<AppShimmerSkeleton> createState() => _AppShimmerSkeletonState();
+}
+
+class _AppShimmerSkeletonState extends State<AppShimmerSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final shimmerColor = Color.lerp(
+          const Color(0xFFEEF2F9),
+          const Color(0xFFF8FAFC),
+          Curves.easeInOut.transform(_controller.value),
+        )!;
+
+        return Column(
+          children: List.generate(
+            widget.itemCount,
+            (index) => Container(
+              margin: EdgeInsets.only(
+                bottom: index == widget.itemCount - 1 ? 0 : 12,
+              ),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: 13,
+                    width: 150,
+                    decoration: BoxDecoration(
+                      color: shimmerColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    height: 11,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: shimmerColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    height: 11,
+                    width: 180,
+                    decoration: BoxDecoration(
+                      color: shimmerColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }

@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -139,7 +140,7 @@ class _SurveysPageState extends State<SurveysPage> {
               ),
               child: SingleChildScrollView(
                 controller: scrollCtrl,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                 child: SurveySubmissionForm(
                   createSurvey: _createSurvey,
@@ -173,28 +174,6 @@ class _SurveysPageState extends State<SurveysPage> {
       if (outcome.status == SurveyMutationStatus.syncedImmediately) {
         unawaited(_load());
       }
-    }
-  }
-
-  Future<void> _submitDraft(SurveyEntity s) async {
-    final outcome = await _submitSurveyDraft(
-      s.id,
-      label: 'Ajukan Survei — ${s.projectName}',
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(outcome.message),
-        backgroundColor: outcome.status == SurveyMutationStatus.rejectedByServer
-            ? AppColors.danger
-            : (outcome.status == SurveyMutationStatus.syncedImmediately
-                  ? AppColors.success
-                  : AppColors.warning),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-    if (outcome.status == SurveyMutationStatus.syncedImmediately) {
-      unawaited(_load());
     }
   }
 
@@ -266,11 +245,6 @@ class _SurveysPageState extends State<SurveysPage> {
       fetchSurveyDetail: _fetchSurveyDetail,
       actionsBuilder: (sheetCtx, current) {
         final canEdit = _canEditSurvey(current);
-        final canSubmit =
-            (current.status == 'draft' || current.status == 'rejected') &&
-            (canEdit ||
-                (AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
-                    AccessControl.canPermission(AppPermissions.siteSurveysCreate)));
         return [
           if (canEdit)
             OutlinedButton.icon(
@@ -281,21 +255,6 @@ class _SurveysPageState extends State<SurveysPage> {
               },
               icon: const Icon(Icons.edit_outlined, size: 16),
               label: const Text('Ubah / Revisi'),
-            ),
-          if (canSubmit)
-            ElevatedButton.icon(
-              key: Key('survey_submit_${current.id}'),
-              onPressed: () {
-                Navigator.pop(sheetCtx);
-                _submitDraft(current);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1D4ED8),
-                foregroundColor: Colors.white,
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.send_rounded, size: 16),
-              label: const Text('Ajukan Peninjauan'),
             ),
           if (_canDeleteSurvey)
             TextButton.icon(
@@ -313,11 +272,20 @@ class _SurveysPageState extends State<SurveysPage> {
     );
   }
 
+  bool get _isOwnerOrAdmin {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUser;
+    if (user == null) return false;
+    final r = user.role.trim().toLowerCase();
+    return user.isOwner || r == 'owner' || r == 'admin';
+  }
+
   @override
   Widget build(BuildContext context) {
     final canCreate =
-        AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
-        AccessControl.canPermission(AppPermissions.siteSurveysCreate);
+        _isOwnerOrAdmin &&
+        (AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
+            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -341,7 +309,7 @@ class _SurveysPageState extends State<SurveysPage> {
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
@@ -387,7 +355,7 @@ class _SurveysPageState extends State<SurveysPage> {
       return const Padding(
         key: ValueKey('surveys_skeleton'),
         padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-        child: AppLoadingSkeleton(itemCount: 3),
+        child: AppShimmerSkeleton(itemCount: 3),
       );
     }
     if (state.error != null && state.surveys.isEmpty) {
@@ -446,14 +414,14 @@ class _SurveysPageState extends State<SurveysPage> {
     );
   }
 
-  /// Tombol ajukan survei pill biru korporat di header.
+  /// Tombol catat survei pill di header (tanpa label Ajukan di mobile).
   Widget _buildCreateButton() {
     return ProgressTapScale(
       child: Tooltip(
-        message: 'Ajukan Survei',
+        message: 'Survei Baru',
         child: Material(
           key: const Key('surveys_create_button'),
-          color: const Color(0xFF1D4ED8),
+          color: AppColors.primary,
           borderRadius: BorderRadius.circular(999),
           child: InkWell(
             borderRadius: BorderRadius.circular(999),
@@ -466,7 +434,7 @@ class _SurveysPageState extends State<SurveysPage> {
                   Icon(Icons.add_rounded, color: Colors.white, size: 16),
                   SizedBox(width: 4),
                   Text(
-                    'Ajukan',
+                    'Survei Baru',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 12.5,

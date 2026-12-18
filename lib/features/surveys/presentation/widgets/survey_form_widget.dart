@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../projects/data/models/project_model.dart';
@@ -110,6 +111,9 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
   final _accessSectionKey = GlobalKey();
   final _attachmentSectionKey = GlobalKey();
   final _newProjectCtrl = TextEditingController();
+  final _instantClientNameCtrl = TextEditingController();
+  final _instantClientPhoneCtrl = TextEditingController();
+  final _instantLocationCtrl = TextEditingController();
   final _areaCtrl = TextEditingController();
   final _elevCtrl = TextEditingController();
   final _accessCtrl = TextEditingController();
@@ -173,9 +177,20 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     }
   }
 
+  bool get _canCreateInstantClient {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUser;
+    if (user == null) return false;
+    final r = user.role.trim().toLowerCase();
+    return user.isOwner || r == 'owner' || r == 'admin';
+  }
+
   @override
   void dispose() {
     _newProjectCtrl.dispose();
+    _instantClientNameCtrl.dispose();
+    _instantClientPhoneCtrl.dispose();
+    _instantLocationCtrl.dispose();
     _areaCtrl.dispose();
     _elevCtrl.dispose();
     _accessCtrl.dispose();
@@ -412,6 +427,8 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     }
   }
 
+  Future<void> submitDraft() => _submit(submitType: 'draft');
+
   Future<void> _submit({
     required String submitType,
     bool submitAfterUpdate = false,
@@ -510,6 +527,15 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
           contour: _contour,
           accessibility: _accessCtrl.text,
           submitType: submitType,
+          instantClientName: _canCreateInstantClient
+              ? _instantClientNameCtrl.text
+              : null,
+          instantClientPhone: _canCreateInstantClient
+              ? _instantClientPhoneCtrl.text
+              : null,
+          instantLocation: _canCreateInstantClient
+              ? _instantLocationCtrl.text
+              : null,
           attachments: attachments,
         ),
       );
@@ -633,6 +659,58 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
                   return null;
                 },
               ),
+              if (_canCreateInstantClient) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.tileNeutral,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Data Klien & Lokasi Instan (Direktur / Admin)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const ValueKey('survey_instant_client_name'),
+                        controller: _instantClientNameCtrl,
+                        decoration: surveyInputDecoration(
+                          'Nama Klien (opsional)',
+                          icon: Icons.person_add_alt_1_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const ValueKey('survey_instant_client_phone'),
+                        controller: _instantClientPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: surveyInputDecoration(
+                          'No. Telepon Klien (opsional)',
+                          icon: Icons.phone_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const ValueKey('survey_instant_location'),
+                        controller: _instantLocationCtrl,
+                        decoration: surveyInputDecoration(
+                          'Alamat / Lokasi Proyek & Klien',
+                          icon: Icons.location_on_outlined,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 6),
               _SurveySuggestionStrip(
                 items: [
@@ -989,37 +1067,13 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     if (!widget.showInlineActions) {
       return const SizedBox.shrink();
     }
-    final showDraft = widget.showDraftButton;
     return Row(
       children: [
-        if (showDraft) ...[
-          Expanded(
-            child: ProgressTapScale(
-              child: OutlinedButton(
-                key: const Key('survey_save_draft_button'),
-                onPressed: _saving ? null : () => _submit(submitType: 'draft'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: Color(0xFFBFD3EE)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  _isEditing ? 'Simpan Revisi' : 'Simpan Draf',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
         Expanded(
           child: ProgressTapScale(
             child: ElevatedButton.icon(
-              key: const Key('survey_submit_button'),
-              onPressed: _saving ? null : submitPending,
+              key: const Key('survey_save_draft_button'),
+              onPressed: _saving ? null : () => _submit(submitType: 'draft'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
@@ -1038,9 +1092,9 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.send_rounded, size: 16),
+                  : const Icon(Icons.save_rounded, size: 16),
               label: Text(
-                _isEditing ? 'Simpan & Ajukan' : 'Ajukan Peninjauan',
+                _isEditing ? 'Simpan Perubahan' : 'Simpan Survei',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
@@ -1561,7 +1615,7 @@ class _SurveyProjectPickerSheetState extends State<_SurveyProjectPickerSheet> {
                       )
                     : ListView.separated(
                         shrinkWrap: true,
-                        physics: const BouncingScrollPhysics(),
+                        physics: const ClampingScrollPhysics(),
                         itemCount: filtered.length,
                         separatorBuilder: (_, _) =>
                             const Divider(height: 1, color: Color(0xFFE2E8F0)),

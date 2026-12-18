@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../data/login_throttle_service.dart';
 import '../../domain/entities/auth_error.dart';
 import '../blocs/auth_bloc.dart';
@@ -277,49 +278,53 @@ class _LoginFormState extends State<LoginForm>
                                       ),
                                     ],
                             ),
-                            child: ElevatedButton(
-                              onPressed: isLoading ? null : _onSubmit,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                disabledBackgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(15),
+                            child: SpringPressButton(
+                              enabled: !isLoading,
+                              borderRadius: BorderRadius.circular(15),
+                              child: ElevatedButton(
+                                onPressed: isLoading ? null : _onSubmit,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  disabledBackgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
                                 ),
-                              ),
-                              child: isLoading
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2.5,
-                                      ),
-                                    )
-                                  : Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          _lockRemaining > Duration.zero
-                                              ? 'TUNGGU ${(_lockRemaining.inSeconds ~/ 60).toString().padLeft(2, '0')}:${(_lockRemaining.inSeconds % 60).toString().padLeft(2, '0')}'
-                                              : 'MASUK',
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 1.5,
+                                child: isLoading
+                                    ? const SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2.5,
+                                        ),
+                                      )
+                                    : Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            _lockRemaining > Duration.zero
+                                                ? 'TUNGGU ${(_lockRemaining.inSeconds ~/ 60).toString().padLeft(2, '0')}:${(_lockRemaining.inSeconds % 60).toString().padLeft(2, '0')}'
+                                                : 'MASUK',
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 1.5,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Icon(
-                                          _lockRemaining > Duration.zero
-                                              ? Icons.lock_clock_rounded
-                                              : Icons.arrow_forward_rounded,
-                                          size: 19,
-                                        ),
-                                      ],
-                                    ),
+                                          const SizedBox(width: 10),
+                                          Icon(
+                                            _lockRemaining > Duration.zero
+                                                ? Icons.lock_clock_rounded
+                                                : Icons.arrow_forward_rounded,
+                                            size: 19,
+                                          ),
+                                        ],
+                                      ),
+                              ),
                             ),
                           ),
                         ),

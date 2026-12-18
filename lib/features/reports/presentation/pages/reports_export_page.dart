@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/platform/platform_io.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/pdf_preview_page.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/reports_repository.dart';
@@ -657,12 +658,16 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
                         ),
                       )
                     : ListView(
+                        physics: const ClampingScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                         children: [
-                          _buildMonitorStrip(
-                            types.length,
-                            state.preview?.totalCount ?? 0,
-                            recentExports.length,
+                          StaggeredEntrance(
+                            index: 0,
+                            child: _buildMonitorStrip(
+                              types.length,
+                              state.preview?.totalCount ?? 0,
+                              recentExports.length,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           if (state.isOffline) ...[

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../domain/use_cases/get_progress_reports_use_case.dart';
 import '../blocs/progress_history_bloc.dart';
@@ -132,7 +133,7 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
@@ -155,7 +156,7 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                               ? const Padding(
                                   key: ValueKey('hist_skeleton'),
                                   padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-                                  child: AppLoadingSkeleton(itemCount: 4),
+                                  child: AppShimmerSkeleton(itemCount: 4),
                                 )
                               : (state.error != null && state.reports.isEmpty)
                               ? Padding(
