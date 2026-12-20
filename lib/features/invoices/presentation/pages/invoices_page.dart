@@ -49,6 +49,13 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   String _selectedType = '';
   String _selectedStatus = '';
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+
+  final _tourSummaryKey = GlobalKey();
+  final _tourAddKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
 
   @override
   void initState() {
@@ -70,11 +77,72 @@ class _InvoicesPageState extends State<InvoicesPage> {
     super.dispose();
   }
 
-  Future<void> _load() {
-    return _bloc.load(
+  Future<void> _load() async {
+    await _bloc.load(
       documentType: _selectedType,
       status: _selectedStatus,
       search: _searchCtrl.text,
+    );
+    if (mounted && !_tourChecked) {
+      _tourChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startSpotlightTour(force: false));
+      });
+    }
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final hasItems = _bloc.state.items.isNotEmpty;
+    final canCreate =
+        widget.canCreateOverride ??
+        AccessControl.canPermission(AppPermissions.financeCreate);
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'invoices_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.summarize_outlined,
+          title: 'Ringkasan Invoice & Kwitansi',
+          description:
+              'Pantau jumlah total dokumen, berapa yang belum lunas, dan yang sudah lunas beserta total nominalnya.',
+          borderRadius: 18,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourAddKey,
+            icon: Icons.add_box_outlined,
+            title: 'Buat Dokumen Baru',
+            description:
+                'Ketuk tombol + Buat untuk menerbitkan Invoice tagihan atau Kwitansi pembayaran baru.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Cari & Saring Dokumen',
+          description:
+              'Ketik nomor/nama proyek, pilih jenis dokumen (Invoice/Kwitansi), atau saring status Belum Lunas & Lunas.',
+          borderRadius: 18,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.receipt_long_outlined,
+          title: hasItems
+              ? 'Kartu Dokumen & Aksi Cepat'
+              : 'Belum Ada Dokumen',
+          description: hasItems
+              ? 'Ketuk kartu untuk melihat detail, simpan PDF, ubah, atau tandai Lunas / Belum Lunas.'
+              : 'Belum ada Invoice atau Kwitansi. Nanti seluruh dokumen tagihan dan pembayaran akan tampil rapi di sini.',
+          borderRadius: 16,
+        ),
+      ],
     );
   }
 
@@ -170,6 +238,160 @@ class _InvoicesPageState extends State<InvoicesPage> {
   }
 
   Future<void> _togglePaid(CompanyDocumentEntity doc) async {
+    final markingPaid = !doc.isPaid;
+    final confirmed = await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Konfirmasi Status Pembayaran',
+      barrierColor: Colors.black54,
+      transitionDuration: AppMotion.popupDuration,
+      pageBuilder: (dialogCtx, _, _) => SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              elevation: 16,
+              shadowColor: const Color(0x330F172A),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: markingPaid
+                              ? AppColors.successSoft
+                              : AppColors.warningSoft,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          markingPaid
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.undo_rounded,
+                          size: 28,
+                          color: markingPaid
+                              ? AppColors.success
+                              : AppColors.warning,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        markingPaid
+                            ? 'Tandai Dokumen Lunas?'
+                            : 'Ubah ke Belum Lunas?',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        markingPaid
+                            ? 'Dokumen ${doc.documentNumber} senilai ${AppFormatters.rupiah(doc.totalAmount)} akan ditandai sebagai sudah dibayar.'
+                            : 'Status dokumen ${doc.documentNumber} akan dikembalikan menjadi Belum Lunas.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SpringPressButton(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => Navigator.pop(dialogCtx, false),
+                              child: Container(
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.border,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Batal',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SpringPressButton(
+                              key: const Key('invoice_confirm_toggle_paid'),
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => Navigator.pop(dialogCtx, true),
+                              child: Container(
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: markingPaid
+                                      ? AppColors.success
+                                      : AppColors.warning,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: const Text(
+                                  'Setuju',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: AppMotion.easeOut,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.05),
+              end: Offset.zero,
+            ).animate(curved),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.90, end: 1.0).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
     try {
       final message = await _bloc.togglePaid(doc.id);
       if (!mounted) return;
@@ -374,12 +596,41 @@ class _InvoicesPageState extends State<InvoicesPage> {
                     backButtonKey: const Key('invoices_back_button'),
                     onBack: () => Navigator.maybePop(context),
                     solidCard: true,
-                    trailing: canManage
-                        ? _ModernCreateButton(
-                            key: const Key('invoices_create_button'),
-                            onTap: () => _openCreateSheet(),
-                          )
-                        : null,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        if (canManage) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            key: _tourAddKey,
+                            child: _ModernCreateButton(
+                              key: const Key('invoices_create_button'),
+                              onTap: () => _openCreateSheet(),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                   Expanded(
                     child: ColoredBox(
@@ -392,9 +643,145 @@ class _InvoicesPageState extends State<InvoicesPage> {
                           ),
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                           children: [
-                            _InvoicesSummaryCard(stats: stats),
-                            const SizedBox(height: 12),
-                            _buildCompactFilterBar(catalog),
+                            StaggeredEntrance(
+                              index: 0,
+                              child: Container(
+                                key: _tourSummaryKey,
+                                child: _InvoicesSummaryCard(stats: stats),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            // Panduan singkat collapsible untuk user non-IT
+                            SpringPressButton(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setState(
+                                () => _guideExpanded = !_guideExpanded,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.lightbulb_outline_rounded,
+                                      size: 16,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Panduan singkat pemakaian',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    AnimatedRotation(
+                                      turns: _guideExpanded ? 0.5 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      curve: AppMotion.easeOut,
+                                      child: const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 18,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: AppMotion.easeOut,
+                              alignment: Alignment.topCenter,
+                              child: _guideExpanded
+                                  ? Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(top: 6),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primarySoft,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFBFDBFE),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Buat Invoice tagihan atau Kwitansi pembayaran dari tombol + Buat. Ketuk dokumen untuk melihat detail, mengunduh PDF, atau menandai Lunas.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.4,
+                                              color: AppColors.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          SpringPressButton(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            onTap: () => _startSpotlightTour(
+                                              force: true,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 11,
+                                                    vertical: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.play_arrow_rounded,
+                                                    size: 15,
+                                                    color: Colors.white,
+                                                  ),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Mulai Tur Panduan',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              key: _tourFilterKey,
+                              child: _buildCompactFilterBar(catalog),
+                            ),
                             if (fromCache)
                               const Padding(
                                 padding: EdgeInsets.only(top: 8, left: 4),
@@ -413,42 +800,48 @@ class _InvoicesPageState extends State<InvoicesPage> {
                             else if (error != null && items.isEmpty)
                               AppErrorCard(message: error, onRetry: _load)
                             else if (items.isEmpty)
-                              _EmptyInvoicesCard(
-                                filtered:
-                                    _selectedType.isNotEmpty ||
-                                    _selectedStatus.isNotEmpty ||
-                                    _searchCtrl.text.trim().isNotEmpty,
-                                canManage: canManage,
-                                onReset: () {
-                                  setState(() {
-                                    _selectedType = '';
-                                    _selectedStatus = '';
-                                    _searchCtrl.clear();
-                                  });
-                                  _load();
-                                },
-                                onCreate: _openCreateSheet,
+                              Container(
+                                key: _tourListKey,
+                                child: _EmptyInvoicesCard(
+                                  filtered:
+                                      _selectedType.isNotEmpty ||
+                                      _selectedStatus.isNotEmpty ||
+                                      _searchCtrl.text.trim().isNotEmpty,
+                                  canManage: canManage,
+                                  onReset: () {
+                                    setState(() {
+                                      _selectedType = '';
+                                      _selectedStatus = '';
+                                      _searchCtrl.clear();
+                                    });
+                                    _load();
+                                  },
+                                  onCreate: _openCreateSheet,
+                                ),
                               )
                             else
                               for (var i = 0; i < items.length; i++)
                                 StaggeredEntrance(
                                   key: ValueKey('inv_stagger_${items[i].id}'),
                                   index: i,
-                                  child: SpringPressButton(
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: _MinimalInvoiceCard(
-                                      doc: items[i],
-                                      canManage: canManage,
-                                      onTap: () => _openDetailSheet(
-                                        items[i],
-                                        canManage,
+                                  child: KeyedSubtree(
+                                    key: i == 0 ? _tourListKey : null,
+                                    child: SpringPressButton(
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: _MinimalInvoiceCard(
+                                        doc: items[i],
+                                        canManage: canManage,
+                                        onTap: () => _openDetailSheet(
+                                          items[i],
+                                          canManage,
+                                        ),
+                                        onDownloadPdf: () =>
+                                            _downloadPdf(items[i]),
+                                        onSavePdf: () =>
+                                            _savePdfToDevice(items[i]),
+                                        onTogglePaid: () =>
+                                            _togglePaid(items[i]),
                                       ),
-                                      onDownloadPdf: () =>
-                                          _downloadPdf(items[i]),
-                                      onSavePdf: () =>
-                                          _savePdfToDevice(items[i]),
-                                      onTogglePaid: () =>
-                                          _togglePaid(items[i]),
                                     ),
                                   ),
                                 ),
@@ -889,104 +1282,147 @@ class _InvoicesSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
+            color: Color(0x26000080),
+            blurRadius: 14,
+            offset: Offset(0, 5),
           ),
         ],
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'BELUM LUNAS',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${stats.unpaidCount} Dokumen',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: stats.unpaidCount > 0
-                          ? AppColors.warning
-                          : AppColors.success,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Total ${stats.totalCount} dokumen',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const VerticalDivider(
-              width: 24,
-              thickness: 1,
-              color: AppColors.tileNeutral,
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'TOTAL NOMINAL',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      AppFormatters.rupiah(stats.totalAmount),
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total Nilai Dokumen',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDCE7FF),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${stats.paidCount} dokumen lunas',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.success,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        AppFormatters.rupiah(stats.totalAmount),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${stats.totalCount} Dokumen',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Belum Lunas',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFFDCE7FF),
+                        ),
+                      ),
+                      Text(
+                        '${stats.unpaidCount} Dokumen',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFFDE68A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Sudah Lunas',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFFDCE7FF),
+                        ),
+                      ),
+                      Text(
+                        '${stats.paidCount} Dokumen',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF86EFAC),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1206,31 +1642,33 @@ class _MinimalInvoiceCard extends StatelessWidget {
                       ),
                       if (canManage && !doc.isRevoked && doc.isBillingType) ...[
                         const SizedBox(width: 8),
-                        TextButton(
-                          key: Key('invoice_toggle_paid_${doc.id}'),
-                          onPressed: onTogglePaid,
-                          style: TextButton.styleFrom(
-                            foregroundColor: doc.isPaid
-                                ? AppColors.warning
-                                : AppColors.success,
-                            backgroundColor: doc.isPaid
-                                ? AppColors.warningSoft
-                                : AppColors.successSoft,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          child: Text(
-                            doc.isPaid ? 'Belum Lunas' : 'Tandai Lunas',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                        Tooltip(
+                          message: doc.isPaid
+                              ? 'Ubah ke Belum Lunas'
+                              : 'Tandai Lunas',
+                          child: SpringPressButton(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: onTogglePaid,
+                            child: AnimatedContainer(
+                              key: Key('invoice_toggle_paid_${doc.id}'),
+                              duration: const Duration(milliseconds: 200),
+                              curve: AppMotion.easeOut,
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: doc.isPaid
+                                    ? AppColors.warningSoft
+                                    : AppColors.successSoft,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Icon(
+                                doc.isPaid
+                                    ? Icons.undo_rounded
+                                    : Icons.check_circle_outline_rounded,
+                                size: 18,
+                                color: doc.isPaid
+                                    ? AppColors.warning
+                                    : AppColors.success,
+                              ),
                             ),
                           ),
                         ),

@@ -1632,18 +1632,40 @@ void main() {
 
         expect(find.text('Invoice & Kwitansi'), findsOneWidget);
         expect(find.textContaining('INV/001/XI/2026'), findsOneWidget);
+        expect(find.text('1 Dokumen'), findsAtLeastNWidgets(1));
+
+        await tester.scrollUntilVisible(
+          find.textContaining('KWT/002/XI/2026'),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.textContaining('KWT/002/XI/2026'), findsOneWidget);
-        expect(find.text('1 Dokumen'), findsOneWidget);
-        expect(find.text('LUNAS'), findsOneWidget);
+        expect(find.text('LUNAS'), findsWidgets);
 
         // Toggle Lunas
+        await tester.ensureVisible(
+          find.byKey(const Key('invoice_toggle_paid_101')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('invoice_toggle_paid_101')));
         await tester.pumpAndSettle();
+        expect(find.text('Tandai Dokumen Lunas?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('invoice_confirm_toggle_paid')));
+        await tester.pumpAndSettle();
         expect(fakeRepo.togglePaidCalls, [101]);
+        await tester.scrollUntilVisible(
+          find.text('0 Dokumen'),
+          -160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('0 Dokumen'), findsOneWidget);
-        expect(find.text('2 dokumen lunas'), findsOneWidget);
+        expect(find.text('2 Dokumen'), findsAtLeastNWidgets(1));
 
         // Filter berdasar jenis Kwitansi melalui menu pil jenis yang ringkas
+        await tester.ensureVisible(
+          find.byKey(const Key('invoice_type_filter_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('invoice_type_filter_button')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Kwitansi').last);
@@ -4547,7 +4569,7 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: DocumentsPage()));
         await tester.pumpAndSettle();
 
-        expect(find.text('Dokumen Proyek'), findsOneWidget);
+        expect(find.text('Manajemen Dokumen'), findsOneWidget);
         expect(
           find.byKey(const Key('documents_monitor_strip')),
           findsOneWidget,
@@ -4602,7 +4624,7 @@ void main() {
           find.byKey(const Key('invoice_type_reset_button')),
           findsOneWidget,
         );
-        expect(find.text('Belum Lunas'), findsOneWidget);
+        expect(find.text('Belum Lunas'), findsAtLeastNWidgets(1));
 
         await tester.tap(find.byKey(const Key('invoice_type_reset_button')));
         await tester.pumpAndSettle();
@@ -4929,6 +4951,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Open detail sheet -> shows Unduh, Edit Dokumen, metadata, custom fields, URL Hasil Pekerjaan
+        await tester.ensureVisible(find.text('Kontrak SPK Utama'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Kontrak SPK Utama'));
         await tester.pumpAndSettle();
         expect(find.text('Unduh'), findsOneWidget);

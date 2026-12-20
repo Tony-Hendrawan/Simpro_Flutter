@@ -42,6 +42,13 @@ class _DocumentsPageState extends State<DocumentsPage> {
   List<ProjectModel> _projects = const [];
   String _selectedCategory = 'semua';
   int? _selectedProjectId;
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+
+  final _tourSummaryKey = GlobalKey();
+  final _tourArchiveKey = GlobalKey();
+  final _tourUploadKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
 
   static const _categories = [
     ('semua', 'Semua'),
@@ -86,12 +93,74 @@ class _DocumentsPageState extends State<DocumentsPage> {
     super.dispose();
   }
 
-  Future<void> _load() {
+  Future<void> _load() async {
     final tab = _tabIndex == 1 ? 'archived' : 'active';
-    return _bloc.load(
+    await _bloc.load(
       tab: tab,
       category: _selectedCategory,
       search: _searchCtrl.text,
+    );
+    if (mounted && !_tourChecked) {
+      _tourChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startSpotlightTour(force: false));
+      });
+    }
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.documentsCreate,
+    );
+    final canArchiveView =
+        canCreate ||
+        AccessControl.canPermission(AppPermissions.documentsDelete) ||
+        AccessControl.isOwner;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'documents_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.summarize_outlined,
+          title: 'Ringkasan Manajemen Dokumen',
+          description:
+              'Lihat total berkas proyek, jumlah dokumen aktif, dan yang tersimpan di arsip.',
+          borderRadius: 18,
+        ),
+        if (canArchiveView)
+          SpotlightStep(
+            targetKey: _tourArchiveKey,
+            icon: Icons.inventory_2_outlined,
+            title: 'Ikon Arsip Dokumen',
+            description:
+                'Ketuk ikon arsip ini untuk beralih cepat antara Dokumen Aktif dan Dokumen Diarsipkan.',
+            borderRadius: 20,
+          ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourUploadKey,
+            icon: Icons.upload_file_rounded,
+            title: 'Unggah Dokumen Baru',
+            description:
+                'Ketuk + Unggah untuk menyimpan kontrak, gambar kerja, RAB, atau laporan proyek.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Cari & Filter Dokumen',
+          description:
+              'Cari berdasarkan judul, pilih proyek tujuan, atau saring kategori berkas sesuai kebutuhan.',
+          borderRadius: 16,
+        ),
+      ],
     );
   }
 
@@ -463,6 +532,8 @@ class _DocumentsPageState extends State<DocumentsPage> {
       AppPermissions.documentsDelete,
     );
 
+    final canArchiveView = canCreate || canDelete || AccessControl.isOwner;
+
     return BlocProvider.value(
       value: _bloc,
       child: BlocBuilder<DocumentsBloc, DocumentsState>(
@@ -475,16 +546,93 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 children: [
                   ProgressModernHeader(
                     eyebrow: '',
-                    title: 'Dokumen Proyek',
+                    title: 'Manajemen Dokumen',
                     backButtonKey: const Key('documents_back_button'),
                     onBack: () => Navigator.maybePop(context),
                     solidCard: true,
-                    trailing: canCreate
-                        ? _ModernDocUploadButton(
-                            key: const Key('documents_upload_button'),
-                            onTap: () => _openUploadSheet(),
-                          )
-                        : null,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        if (canArchiveView) ...[
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: _tabIndex == 1
+                                ? 'Kembali ke Dokumen Aktif'
+                                : 'Lihat Arsip Dokumen',
+                            child: Container(
+                              key: _tourArchiveKey,
+                              child: SpringPressButton(
+                                key: const Key('documents_archive_icon_button'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () {
+                                  setState(() {
+                                    _tabDirection = _tabIndex == 0 ? 1 : -1;
+                                    _tabIndex = _tabIndex == 0 ? 1 : 0;
+                                  });
+                                  _load();
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: AppMotion.easeOut,
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: _tabIndex == 1
+                                        ? AppColors.warningSoft
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: _tabIndex == 1
+                                          ? const Color(0xFFFCD34D)
+                                          : const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    _tabIndex == 1
+                                        ? Icons.unarchive_outlined
+                                        : Icons.inventory_2_outlined,
+                                    size: 17,
+                                    color: _tabIndex == 1
+                                        ? const Color(0xFFB45309)
+                                        : AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (canCreate) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            key: _tourUploadKey,
+                            child: _ModernDocUploadButton(
+                              key: const Key('documents_upload_button'),
+                              onTap: () => _openUploadSheet(),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                   Expanded(
                     child: ColoredBox(
@@ -500,9 +648,125 @@ class _DocumentsPageState extends State<DocumentsPage> {
                           children: [
                             _buildMonitorStrip(state.documents),
                     const SizedBox(height: 10),
+                    // Panduan singkat collapsible untuk user non-IT
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () =>
+                          setState(() => _guideExpanded = !_guideExpanded),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.lightbulb_outline_rounded,
+                              size: 16,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Panduan singkat pemakaian',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ),
+                            AnimatedRotation(
+                              turns: _guideExpanded ? 0.5 : 0.0,
+                              duration: const Duration(milliseconds: 180),
+                              curve: AppMotion.easeOut,
+                              child: const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: AppMotion.easeOut,
+                      alignment: Alignment.topCenter,
+                      child: _guideExpanded
+                          ? Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(top: 6),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.primarySoft,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFBFDBFE),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Simpan kontrak, gambar kerja, RAB, dan laporan proyek di sini. Gunakan ikon arsip di pojok kanan atas untuk melihat dokumen yang disimpan ke arsip.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.4,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  SpringPressButton(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () =>
+                                        _startSpotlightTour(force: true),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.play_arrow_rounded,
+                                            size: 15,
+                                            color: Colors.white,
+                                          ),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'Mulai Tur Panduan',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    const SizedBox(height: 10),
                     _buildSegmentedTabs(),
                     const SizedBox(height: 10),
                     Container(
+                      key: _tourFilterKey,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -798,56 +1062,126 @@ class _DocumentsPageState extends State<DocumentsPage> {
   Widget _buildMonitorStrip(List<DocumentEntity> documents) {
     final activeCount = documents.where((d) => !d.isArchived).length;
     final archivedCount = documents.where((d) => d.isArchived).length;
-    return Container(
-      key: const Key('documents_monitor_strip'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          _statCell('Dokumen Aktif', '$activeCount', const Color(0xFF047857)),
-          const SizedBox(width: 8),
-          _statCell('Diarsipkan', '$archivedCount', const Color(0xFFD97706)),
-          const SizedBox(width: 8),
-          _statCell('Total Berkas', '${documents.length}', const Color(0xFF1D4ED8)),
-        ],
-      ),
-    );
-  }
-
-  Widget _statCell(String label, String value, Color color) {
-    return Expanded(
+    return StaggeredEntrance(
+      index: 0,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        key: const Key('documents_monitor_strip'),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(11),
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 1),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.muted,
-              ),
+          gradient: const LinearGradient(
+            colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x26000080),
+              blurRadius: 14,
+              offset: Offset(0, 5),
             ),
           ],
+        ),
+        child: Container(
+          key: _tourSummaryKey,
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total Berkas',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDCE7FF),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${documents.length} File',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Dokumen Aktif',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Color(0xFFDCE7FF),
+                            ),
+                          ),
+                          Text(
+                            '$activeCount',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF86EFAC),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Diarsipkan',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Color(0xFFDCE7FF),
+                            ),
+                          ),
+                          Text(
+                            '$archivedCount',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFFFDE68A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1423,23 +1757,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
     );
   }
 
-  InputDecoration _deco(String label) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(fontSize: 12.5),
-      filled: true,
-      fillColor: AppColors.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
-      ),
-    );
-  }
+  InputDecoration _deco(String label) => appCleanInputDecoration(label);
 }
 
 class _UploadDocumentSheet extends StatefulWidget {
