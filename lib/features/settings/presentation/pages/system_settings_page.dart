@@ -293,7 +293,6 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
               onBack: () => Navigator.maybePop(context),
               solidCard: true,
             ),
-            const OfflineSyncBanner(),
             Expanded(
               child: BlocConsumer<SystemSettingsBloc, SystemSettingsState>(
                 bloc: _bloc,

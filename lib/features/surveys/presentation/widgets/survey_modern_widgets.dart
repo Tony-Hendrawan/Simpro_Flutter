@@ -4,6 +4,7 @@ import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../domain/entities/survey_entity.dart';
@@ -194,32 +195,50 @@ InputDecoration surveyInputDecoration(
   bool required = false,
 }) {
   final base = appModernInputDecoration(label, icon: icon);
-  if (!required) return base;
+  const enabledBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(14)),
+    borderSide: BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+  );
+  const focusedBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(14)),
+    borderSide: BorderSide(color: AppColors.primary, width: 1.5),
+  );
+  const errorBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(14)),
+    borderSide: BorderSide(color: AppColors.danger, width: 1.2),
+  );
+  const focusedErrorBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(14)),
+    borderSide: BorderSide(color: AppColors.danger, width: 1.5),
+  );
   return InputDecoration(
-    label: Text.rich(
-      TextSpan(
-        text: label,
-        children: const [
-          TextSpan(
-            text: ' *',
-            style: TextStyle(
-              color: AppColors.danger,
-              fontWeight: FontWeight.w700,
+    label: required
+        ? Text.rich(
+            TextSpan(
+              text: label,
+              children: const [
+                TextSpan(
+                  text: ' *',
+                  style: TextStyle(
+                    color: AppColors.danger,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-    ),
+          )
+        : null,
+    labelText: required ? null : label,
     labelStyle: base.labelStyle,
     prefixIcon: base.prefixIcon,
-    filled: base.filled,
-    fillColor: base.fillColor,
-    contentPadding: base.contentPadding,
-    border: base.border,
-    enabledBorder: base.enabledBorder,
-    focusedBorder: base.focusedBorder,
-    errorBorder: base.errorBorder,
-    focusedErrorBorder: base.focusedErrorBorder,
+    filled: true,
+    fillColor: const Color(0xFFF8FAFC),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+    border: enabledBorder,
+    enabledBorder: enabledBorder,
+    focusedBorder: focusedBorder,
+    errorBorder: errorBorder,
+    focusedErrorBorder: focusedErrorBorder,
   );
 }
 
@@ -295,7 +314,7 @@ class SurveyStatusBadge extends StatelessWidget {
   }
 }
 
-/// Panel pencarian pill putih + tab garis bawah (underline), dipakai bersama oleh halaman Survei & Validasi.
+/// Panel pencarian + kategori filter, dipakai bersama oleh halaman Survei & Validasi.
 class SurveyFilterPanel extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
@@ -306,6 +325,8 @@ class SurveyFilterPanel extends StatelessWidget {
   final VoidCallback onClear;
   final ValueChanged<String> onSelect;
   final Widget? footer;
+  final bool pillStyle;
+  final Map<String, int> badgeCounts;
 
   const SurveyFilterPanel({
     super.key,
@@ -318,10 +339,15 @@ class SurveyFilterPanel extends StatelessWidget {
     required this.onClear,
     required this.onSelect,
     this.footer,
+    this.pillStyle = false,
+    this.badgeCounts = const {},
   });
 
   @override
   Widget build(BuildContext context) {
+    final searchRadius = pillStyle ? 14.0 : 999.0;
+    final searchFill = pillStyle ? const Color(0xFFF8FAFC) : Colors.white;
+
     return ColoredBox(
       color: Colors.white,
       child: Column(
@@ -331,15 +357,17 @@ class SurveyFilterPanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0A0F172A),
-                    blurRadius: 12,
-                    offset: Offset(0, 3),
-                  ),
-                ],
+                color: searchFill,
+                borderRadius: BorderRadius.circular(searchRadius),
+                boxShadow: pillStyle
+                    ? null
+                    : const [
+                        BoxShadow(
+                          color: Color(0x0A0F172A),
+                          blurRadius: 12,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
               ),
               child: TextField(
                 controller: controller,
@@ -359,35 +387,40 @@ class SurveyFilterPanel extends StatelessWidget {
                   ),
                   suffixIcon: controller.text.isEmpty
                       ? null
-                      : IconButton(
-                          tooltip: 'Hapus pencarian',
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: AppColors.muted,
+                      : SpringPressButton(
+                          borderRadius: BorderRadius.circular(99),
+                          onTap: onClear,
+                          child: const Padding(
+                            padding: EdgeInsets.all(10),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.muted,
+                            ),
                           ),
-                          onPressed: onClear,
                         ),
                   filled: true,
-                  fillColor: Colors.white,
+                  fillColor: searchFill,
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: pillStyle ? 13 : 12,
                   ),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(searchRadius),
                     borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(searchRadius),
                     borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: const BorderSide(
-                      color: Color(0xFF1D4ED8),
-                      width: 1.4,
+                    borderRadius: BorderRadius.circular(searchRadius),
+                    borderSide: BorderSide(
+                      color: pillStyle
+                          ? AppColors.primary
+                          : const Color(0xFF1D4ED8),
+                      width: 1.5,
                     ),
                   ),
                 ),
@@ -397,11 +430,90 @@ class SurveyFilterPanel extends StatelessWidget {
           if (filters.isNotEmpty)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                0,
+                20,
+                pillStyle ? 12 : 0,
+              ),
               child: Row(
                 children: List.generate(filters.length, (index) {
                   final f = filters[index];
                   final isSelected = selected == f.$1;
+                  final badge = badgeCounts[f.$1] ?? 0;
+
+                  if (pillStyle) {
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        right: index == filters.length - 1 ? 0 : 8,
+                      ),
+                      child: SpringPressButton(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => onSelect(f.$1),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          curve: AppMotion.easeOut,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? AppColors.primary
+                                : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.primary
+                                  : const Color(0xFFE2E8F0),
+                              width: 1.1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                f.$2,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppColors.ink,
+                                ),
+                              ),
+                              if (badge > 0) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? Colors.white.withValues(alpha: 0.24)
+                                        : AppColors.danger,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    '$badge',
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
                   return Padding(
                     padding: EdgeInsets.only(
                       right: index == filters.length - 1 ? 0 : 20,
@@ -787,17 +899,45 @@ class _SurveyDetailSheetState extends State<_SurveyDetailSheet> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.dangerSoft,
+                    color: const Color(0xFFFFF1F2),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFFFECDD3)),
                   ),
-                  child: Text(
-                    'Catatan Revisi: ${s.notes}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.danger,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Catatan Revisi',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              s.notes,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF9F1239),
+                                fontWeight: FontWeight.w500,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

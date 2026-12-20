@@ -394,7 +394,6 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                 ),
               ),
             ),
-            const OfflineSyncBanner(),
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFF1D4ED8),

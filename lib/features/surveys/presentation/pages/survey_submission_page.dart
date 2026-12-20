@@ -64,72 +64,109 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
   Future<void> _onSaved(SurveyMutationResult outcome) async {
     if (!mounted) return;
     final synced = outcome.status == SurveyMutationStatus.syncedImmediately;
-    await showDialog<void>(
+    await showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: synced
-                    ? AppColors.successSoft
-                    : AppColors.warningSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                synced
-                    ? Icons.check_circle_rounded
-                    : Icons.cloud_upload_outlined,
-                color: synced ? AppColors.success : AppColors.warning,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                synced
-                    ? 'Pengajuan Survei Terkirim'
-                    : 'Disimpan di Antrean Offline',
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          outcome.message,
-          style: const TextStyle(
-            fontSize: 13,
-            height: 1.45,
-            color: AppColors.muted,
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1D4ED8),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Selesai',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
+      barrierLabel: 'Tutup',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      transitionDuration: AppMotion.resolveDuration(
+        context,
+        AppMotion.popupDuration,
       ),
+      pageBuilder: (ctx, _, _) => Center(
+        child: Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color: synced
+                        ? AppColors.successSoft
+                        : AppColors.warningSoft,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    synced
+                        ? Icons.check_circle_rounded
+                        : Icons.cloud_upload_outlined,
+                    color: synced ? AppColors.success : AppColors.warning,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  synced
+                      ? 'Pengajuan Survei Terkirim'
+                      : 'Disimpan di Antrean Offline',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  outcome.message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: SpringPressButton(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => Navigator.pop(ctx),
+                    child: Container(
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        'Selesai',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.easeOut,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
     if (!mounted) return;
     if (Navigator.canPop(context)) {
@@ -169,7 +206,7 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                     trailing: canListSurveys
                         ? SpringPressButton(
                             key: const Key('survey_submission_list_button'),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(999),
                             onTap: () => Navigator.pushNamed(
                               context,
                               SurveysPage.routeName,
@@ -177,27 +214,30 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
-                                vertical: 8,
+                                vertical: 7,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.primary,
-                                borderRadius: BorderRadius.circular(12),
+                                color: AppColors.primarySoft,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: const Color(0xFFBFDBFE),
+                                ),
                               ),
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
                                     Icons.list_alt_rounded,
-                                    color: Colors.white,
-                                    size: 17,
+                                    color: AppColors.primary,
+                                    size: 16,
                                   ),
-                                  SizedBox(width: 6),
+                                  SizedBox(width: 5),
                                   Text(
                                     'Daftar',
                                     style: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.white,
+                                      color: AppColors.primary,
                                     ),
                                   ),
                                 ],
@@ -206,7 +246,6 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                           )
                         : null,
                   ),
-                  const OfflineSyncBanner(),
                   Expanded(
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(
@@ -271,7 +310,7 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                                     : () =>
                                           _formKey.currentState?.submitDraft(),
                                 child: Container(
-                                  height: 50,
+                                  height: 48,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: (loading || _submitting)

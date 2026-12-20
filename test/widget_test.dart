@@ -2778,10 +2778,7 @@ void main() {
         expect(find.text('PERSETUJUAN'), findsNothing);
         expect(requestedStatuses.first, 'all');
         expect(
-          find.descendant(
-            of: find.byKey(const Key('approvals_monitor_strip')),
-            matching: find.byType(InkWell),
-          ),
+          find.byKey(const Key('approvals_monitor_strip')),
           findsNothing,
         );
         expect(find.text('Semua'), findsOneWidget);
@@ -2946,18 +2943,10 @@ void main() {
 
         // Latar klien bersih (#F8FAFC) tanpa backdrop dekoratif, kartu solid putih
         expect(find.byType(BackdropFilter), findsNothing);
-        final filterContainer = tester.widget<Container>(
-          find
-              .descendant(
-                of: find.byType(AppModernFilterPanel),
-                matching: find.byType(Container),
-              )
-              .first,
+        final filterWidget = tester.widget<SurveyFilterPanel>(
+          find.byType(SurveyFilterPanel),
         );
-        expect(
-          (filterContainer.decoration! as BoxDecoration).color,
-          AppColors.surface,
-        );
+        expect(filterWidget.pillStyle, isTrue);
 
         // Ketuk kartu untuk melihat Detail Mitra
         await tester.scrollUntilVisible(
@@ -3002,14 +2991,15 @@ void main() {
         expect(createdPayload?['category'], 'Vendor');
         expect(find.text('Sari Dewi'), findsOneWidget);
 
-        // Verifikasi pop-up Hapus Mitra modern
-        final deleteBtn = find.byKey(const Key('client_delete_1'));
+        // Verifikasi pop-up Hapus Mitra modern (dibuka lewat Detail Mitra)
         await tester.scrollUntilVisible(
-          deleteBtn,
+          find.byKey(const Key('client_card_1')),
           180,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(deleteBtn);
+        await tester.tap(find.byKey(const Key('client_card_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hapus'));
         await tester.pumpAndSettle();
         expect(find.text('Hapus Mitra?'), findsOneWidget);
         expect(find.text('Hendra Wijaya · Klien'), findsOneWidget);

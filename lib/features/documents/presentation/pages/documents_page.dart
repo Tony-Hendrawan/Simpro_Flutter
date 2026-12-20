@@ -486,7 +486,6 @@ class _DocumentsPageState extends State<DocumentsPage> {
                           )
                         : null,
                   ),
-                  const OfflineSyncBanner(),
                   Expanded(
                     child: ColoredBox(
                       color: Colors.white,

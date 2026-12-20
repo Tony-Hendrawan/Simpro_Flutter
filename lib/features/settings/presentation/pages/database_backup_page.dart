@@ -372,7 +372,6 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
               onBack: () => Navigator.maybePop(context),
               solidCard: true,
             ),
-            const OfflineSyncBanner(),
             Expanded(
               child: _loading
                   ? const Center(

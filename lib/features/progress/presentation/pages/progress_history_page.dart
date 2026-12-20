@@ -54,7 +54,6 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
               backButtonKey: const Key('progress_history_back_button'),
               onBack: () => Navigator.maybePop(context),
             ),
-            const OfflineSyncBanner(),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
               child: DecoratedBox(

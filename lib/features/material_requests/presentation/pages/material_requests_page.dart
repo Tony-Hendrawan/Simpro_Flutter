@@ -507,7 +507,6 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                 bloc: _bloc,
                 builder: (context, state) => Column(
                   children: [
-                    const OfflineSyncBanner(),
                     Expanded(
                       child: RefreshIndicator(
                         color: const Color(0xFF1D4ED8),

@@ -573,7 +573,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 onBack: () => Navigator.maybePop(context),
                 onCreate: () => _openFormSheet(),
               ),
-              const OfflineSyncBanner(),
               _ProjectsFilterPanel(
                 searchCtrl: _searchCtrl,
                 selectedStatus: _selectedStatus,

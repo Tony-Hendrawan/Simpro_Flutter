@@ -5,6 +5,7 @@ import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
+import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../domain/entities/progress_report_entity.dart';
 
 /// Latar belakang kanvas putih bersih solid (#FFFFFF) konsisten Beranda, Modul, Notifikasi, Profil & Proyek.
@@ -142,9 +143,215 @@ class ProgressModernHeader extends StatelessWidget {
                 ),
               ),
               if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+              if (AppServices.isInitialized) ...[
+                const SizedBox(width: 6),
+                const HeaderSyncIndicator(),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Indikator status koneksi & antrean sinkronisasi ringkas di sisi kanan header.
+class HeaderSyncIndicator extends StatelessWidget {
+  const HeaderSyncIndicator({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AppServices.isInitialized) return const SizedBox.shrink();
+    final services = AppServices.instance;
+
+    return StreamBuilder<bool>(
+      stream: services.connectivity.onlineStream,
+      initialData: services.connectivity.isOnline,
+      builder: (context, netSnap) {
+        final isOnline = netSnap.data ?? true;
+
+        return StreamBuilder<({int active, int failed})>(
+          stream: services.outbox.watchCounts(),
+          initialData: (active: 0, failed: 0),
+          builder: (context, countSnap) {
+            final counts = countSnap.data ?? (active: 0, failed: 0);
+            final activeCount = counts.active;
+            final failedCount = counts.failed;
+            final totalCount = activeCount + failedCount;
+
+            return ValueListenableBuilder<bool>(
+              valueListenable: services.outbox.isSyncing,
+              builder: (context, syncing, _) {
+                final Widget chip;
+                final String keyName;
+                final String tooltip;
+
+                if (!isOnline) {
+                  keyName = 'sync_offline_$totalCount';
+                  tooltip = totalCount > 0
+                      ? 'Offline · $totalCount data menunggu'
+                      : 'Offline';
+                  chip = _buildPill(
+                    key: ValueKey(keyName),
+                    bg: AppColors.warningSoft,
+                    border: const Color(0xFFFDE68A),
+                    fg: const Color(0xFF92400E),
+                    icon: const Icon(
+                      Icons.wifi_off_rounded,
+                      size: 14,
+                      color: Color(0xFF92400E),
+                    ),
+                    count: totalCount > 0 ? totalCount : null,
+                  );
+                } else if (syncing) {
+                  keyName = 'sync_active';
+                  tooltip = 'Menyinkronkan data...';
+                  chip = _buildPill(
+                    key: ValueKey(keyName),
+                    bg: AppColors.primarySoft,
+                    border: const Color(0xFFBFDBFE),
+                    fg: AppColors.primary,
+                    icon: const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  );
+                } else if (failedCount > 0) {
+                  keyName = 'sync_failed_$failedCount';
+                  tooltip = '$failedCount data gagal dikirim';
+                  chip = _buildPill(
+                    key: ValueKey(keyName),
+                    bg: AppColors.dangerSoft,
+                    border: const Color(0xFFFECDD3),
+                    fg: AppColors.danger,
+                    icon: const Icon(
+                      Icons.error_outline_rounded,
+                      size: 14,
+                      color: AppColors.danger,
+                    ),
+                    count: failedCount,
+                  );
+                } else if (activeCount > 0) {
+                  keyName = 'sync_pending_$activeCount';
+                  tooltip = '$activeCount data menunggu dikirim';
+                  chip = _buildPill(
+                    key: ValueKey(keyName),
+                    bg: AppColors.primarySoft,
+                    border: const Color(0xFFBFDBFE),
+                    fg: AppColors.primary,
+                    icon: const Icon(
+                      Icons.cloud_upload_outlined,
+                      size: 14,
+                      color: AppColors.primary,
+                    ),
+                    count: activeCount,
+                  );
+                } else {
+                  keyName = 'sync_ok';
+                  tooltip = 'Online · Data tersinkron';
+                  chip = Container(
+                    key: ValueKey(keyName),
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF10B981),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  );
+                }
+
+                return Tooltip(
+                  message: tooltip,
+                  child: SpringPressButton(
+                    key: const Key('header_sync_indicator'),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => OutboxQueueSheet.show(context),
+                    child: AnimatedSize(
+                      duration: AppMotion.resolveDuration(
+                        context,
+                        const Duration(milliseconds: 220),
+                      ),
+                      curve: AppMotion.easeOut,
+                      child: AnimatedSwitcher(
+                        duration: AppMotion.resolveDuration(
+                          context,
+                          const Duration(milliseconds: 220),
+                        ),
+                        switchInCurve: AppMotion.easeOut,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: ScaleTransition(
+                            scale: Tween<double>(
+                              begin: 0.88,
+                              end: 1.0,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                        child: chip,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildPill({
+    required Key key,
+    required Color bg,
+    required Color border,
+    required Color fg,
+    required Widget icon,
+    int? count,
+  }) {
+    final hasCount = count != null && count > 0;
+    return Container(
+      key: key,
+      height: 28,
+      constraints: const BoxConstraints(minWidth: 28),
+      padding: EdgeInsets.symmetric(horizontal: hasCount ? 8 : 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          icon,
+          if (hasCount) ...[
+            const SizedBox(width: 4),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: fg,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

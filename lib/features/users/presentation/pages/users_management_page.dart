@@ -192,7 +192,6 @@ class _UsersManagementPageState extends State<UsersManagementPage>
                       ],
                     ),
                   ),
-                  const OfflineSyncBanner(),
                   if (_isOwner && _tabCtrl != null)
                     ColoredBox(
                       color: Colors.white,

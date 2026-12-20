@@ -613,7 +613,6 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                           )
                         : null,
                   ),
-                  const OfflineSyncBanner(),
                   _buildKpiStrip(),
                   _buildSegmentedTabs(),
                   Expanded(

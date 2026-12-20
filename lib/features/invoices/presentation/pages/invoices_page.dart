@@ -381,7 +381,6 @@ class _InvoicesPageState extends State<InvoicesPage> {
                           )
                         : null,
                   ),
-                  const OfflineSyncBanner(),
                   Expanded(
                     child: ColoredBox(
                       color: Colors.white,

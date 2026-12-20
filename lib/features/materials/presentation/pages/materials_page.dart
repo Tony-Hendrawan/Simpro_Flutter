@@ -467,7 +467,6 @@ class _MaterialsPageState extends State<MaterialsPage>
                               )
                             : null,
                       ),
-                      const OfflineSyncBanner(),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
                         child: Container(
