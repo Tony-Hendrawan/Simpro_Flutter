@@ -66,7 +66,9 @@ class UserPermissionConfigData {
       case 'clients.delete':
         return 'Menghapus data Klien atau Vendor dari sistem';
       case 'projects.view':
-        return 'Melihat daftar proyek, jadwal, dan rincian anggaran proyek';
+        return 'Melihat daftar proyek dan jadwal pelaksanaan proyek';
+      case 'projects.detail':
+        return 'Melihat halaman detail lengkap proyek (nominal keuangan tetap tersembunyi tanpa izin Lihat Keuangan)';
       case 'projects.create':
         return 'Membuat dan mendaftarkan proyek baru beserta target anggarannya';
       case 'projects.edit':

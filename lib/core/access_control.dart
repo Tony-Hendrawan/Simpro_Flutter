@@ -14,6 +14,7 @@ class AppPermissions {
   static const clientsDelete = 'clients.delete';
 
   static const projectsView = 'projects.view';
+  static const projectsDetail = 'projects.detail';
   static const projectsCreate = 'projects.create';
   static const projectsEdit = 'projects.edit';
   static const projectsDelete = 'projects.delete';
@@ -182,6 +183,7 @@ class AccessControl {
       AppPermissions.clientsEdit,
       AppPermissions.clientsDelete,
       AppPermissions.projectsView,
+      AppPermissions.projectsDetail,
       AppPermissions.projectsCreate,
       AppPermissions.projectsEdit,
       AppPermissions.projectsDelete,
@@ -237,6 +239,7 @@ class AccessControl {
       AppPermissions.clientsEdit,
       AppPermissions.clientsDelete,
       AppPermissions.projectsView,
+      AppPermissions.projectsDetail,
       AppPermissions.projectsCreate,
       AppPermissions.projectsEdit,
       AppPermissions.projectsDelete,

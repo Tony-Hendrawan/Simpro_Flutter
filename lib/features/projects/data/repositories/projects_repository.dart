@@ -203,6 +203,18 @@ class ProjectsRepository implements ProjectsRepositoryContract {
     };
   }
 
+  Future<String> updateProjectStatus(int id, String status) async {
+    final res = await AppServices.instance.apiClient.patch(
+      '/projects/$id/status',
+      body: {'status': status},
+    );
+    final body = res.data;
+    if (body is Map && body['data'] is Map && body['data']['status'] != null) {
+      return body['data']['status'].toString();
+    }
+    return status;
+  }
+
   @override
   Future<String> deleteProject(int id) async {
     if (!AppServices.isInitialized) {

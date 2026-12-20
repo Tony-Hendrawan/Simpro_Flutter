@@ -19,6 +19,7 @@ import '../../domain/use_cases/delete_project_use_case.dart';
 import '../../domain/use_cases/get_next_project_code_use_case.dart';
 import '../../domain/use_cases/get_projects_use_case.dart';
 import '../../domain/use_cases/update_project_use_case.dart';
+import 'project_detail_page.dart';
 import '../blocs/projects_bloc.dart';
 import '../blocs/projects_state.dart';
 import '../../../../core/ui/spotlight_tutorial_overlay.dart';
@@ -194,6 +195,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
   );
 
   Future<void> _openDetailSheet(ProjectEntity project) async {
+    final canViewDetail =
+        AccessControl.canPermission(AppPermissions.projectsDetail);
+    if (!canViewDetail) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Anda belum memiliki izin untuk melihat halaman detail proyek.',
+          ),
+        ),
+      );
+      return;
+    }
+    final canViewFinance =
+        AccessControl.canPermission(AppPermissions.financeView);
     final canEdit = AccessControl.canPermission(AppPermissions.projectsEdit);
     final canDelete =
         AccessControl.canPermission(AppPermissions.projectsDelete);
@@ -309,60 +324,88 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   ),
                 ],
               ),
-              footer: (canEdit || canDelete)
-                  ? Row(
-                      children: [
-                        if (canDelete) ...[
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              unawaited(_delete(project));
-                            },
-                            icon: const Icon(
-                              Icons.archive_outlined,
-                              size: 17,
-                            ),
-                            label: const Text('Arsipkan'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.danger,
-                              side: const BorderSide(color: Color(0xFFFECDD3)),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 13,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
+              footer: Row(
+                children: [
+                  if (canDelete) ...[
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        unawaited(_delete(project));
+                      },
+                      icon: const Icon(Icons.archive_outlined, size: 17),
+                      label: const Text('Arsipkan'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                        side: const BorderSide(color: Color(0xFFFECDD3)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 13,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (canEdit) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('project_detail_edit_button'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          unawaited(_openFormSheet(project));
+                        },
+                        icon: const Icon(Icons.edit_rounded, size: 17),
+                        label: const Text('Edit'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF1D4ED8),
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 13,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      key: const Key('project_open_full_detail_button'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => ProjectDetailPage(
+                              project: project,
+                              repository: _repo,
                             ),
                           ),
-                          if (canEdit) const SizedBox(width: 10),
-                        ],
-                        if (canEdit)
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              key: const Key('project_detail_edit_button'),
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                unawaited(_openFormSheet(project));
-                              },
-                              icon: const Icon(Icons.edit_rounded, size: 18),
-                              label: const Text('Edit Proyek'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF1D4ED8),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 13,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    )
-                  : null,
+                        );
+                      },
+                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                      label: const Text('Detail Proyek'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1D4ED8),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 13,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               body: FutureBuilder<Map<String, dynamic>>(
                 future: _repo.fetchProjectDetail(project.id),
                 builder: (ctx, snap) {
@@ -395,7 +438,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                           ],
                         ),
                       ),
-                      if (project.hasFinanceData) ...[
+                      if (project.hasFinanceData && canViewFinance) ...[
                         const SizedBox(height: 12),
                         _GlassSectionCard(
                           icon: Icons.account_balance_wallet_outlined,
