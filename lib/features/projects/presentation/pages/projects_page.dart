@@ -187,6 +187,38 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
+  Future<void> _quickSwitchProjectStatus(
+    ProjectEntity project,
+    String nextStatus,
+  ) async {
+    if (nextStatus == project.status.toLowerCase()) return;
+    const labels = {
+      'perencanaan': 'Perencanaan',
+      'aktif': 'Aktif',
+      'tertunda': 'Tertunda',
+      'selesai': 'Selesai',
+    };
+    try {
+      final saved = await _repo.updateProjectStatus(project.id, nextStatus);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Status "${project.name}" diubah menjadi ${labels[saved] ?? saved}.',
+          ),
+        ),
+      );
+      unawaited(_load());
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal mengubah status proyek. Coba lagi nanti.'),
+        ),
+      );
+    }
+  }
+
   static final AnimationStyle _sheetAnimStyle = AnimationStyle(
     duration: const Duration(milliseconds: 300),
     reverseDuration: const Duration(milliseconds: 220),
@@ -929,14 +961,74 @@ class _ProjectsPageState extends State<ProjectsPage> {
                               ),
                               const SizedBox(width: 6),
                             ],
-                            Text(
-                              statusLabel,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: color,
+                            if (AccessControl.canPermission(
+                              AppPermissions.projectsEdit,
+                            ))
+                              PopupMenuButton<String>(
+                                tooltip: 'Ubah status proyek',
+                                padding: EdgeInsets.zero,
+                                onSelected: (next) =>
+                                    _quickSwitchProjectStatus(p, next),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'perencanaan',
+                                    child: Text('Perencanaan'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'aktif',
+                                    child: Text('Aktif'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'tertunda',
+                                    child: Text('Tertunda'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'selesai',
+                                    child: Text('Selesai'),
+                                  ),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: color.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: color.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        statusLabel,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: color,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 14,
+                                        color: color,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              Text(
+                                statusLabel,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: color,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 3),
