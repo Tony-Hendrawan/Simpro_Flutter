@@ -39,8 +39,19 @@ class ProfilePage extends StatelessWidget {
 
 class ProfileBody extends StatefulWidget {
   final bool showBackButton;
+  final GlobalKey? headerTourKey;
+  final GlobalKey? securityTourKey;
+  final GlobalKey? systemTourKey;
+  final GlobalKey? actionsTourKey;
 
-  const ProfileBody({super.key, this.showBackButton = false});
+  const ProfileBody({
+    super.key,
+    this.showBackButton = false,
+    this.headerTourKey,
+    this.securityTourKey,
+    this.systemTourKey,
+    this.actionsTourKey,
+  });
 
   @override
   State<ProfileBody> createState() => _ProfileBodyState();
@@ -253,46 +264,56 @@ class _ProfileBodyState extends State<ProfileBody> {
                       ],
                     ),
                   ),
-                StaggeredEntrance(
-                  index: 0,
-                  triggerKey: _staggerEpoch,
-                  child: ProfileInfoCard(
-                    user: currentUser,
-                    isOffline: isOffline,
-                    onSave: _bloc != null
-                        ? _bloc!.saveProfile
-                        : ({required String name, String? email}) async =>
-                              const Left('Layanan belum diinisialisasi.'),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                StaggeredEntrance(
-                  index: 1,
-                  triggerKey: _staggerEpoch,
-                  child: services != null
-                      ? StreamBuilder<int>(
-                          stream: services.outbox.watchCount(),
-                          initialData: 0,
-                          builder: (_, snap) => _buildMonitorStrip(
-                            roleText: currentUser?.displayRole ?? '-',
-                            roleColor: roleColor,
-                            pendingCount: snap.data ?? 0,
-                          ),
-                        )
-                      : _buildMonitorStrip(
-                          roleText: currentUser?.displayRole ?? '-',
-                          roleColor: roleColor,
-                          pendingCount: 0,
-                        ),
-                ),
-                const SizedBox(height: 14),
-                StaggeredEntrance(
-                  index: 2,
-                  triggerKey: _staggerEpoch,
+                Container(
+                  key: widget.headerTourKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildSectionLabel('Keamanan & Akun'),
+                      StaggeredEntrance(
+                        index: 0,
+                        triggerKey: _staggerEpoch,
+                        child: ProfileInfoCard(
+                          user: currentUser,
+                          isOffline: isOffline,
+                          onSave: _bloc != null
+                              ? _bloc!.saveProfile
+                              : ({required String name, String? email}) async =>
+                                    const Left('Layanan belum diinisialisasi.'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      StaggeredEntrance(
+                        index: 1,
+                        triggerKey: _staggerEpoch,
+                        child: services != null
+                            ? StreamBuilder<int>(
+                                stream: services.outbox.watchCount(),
+                                initialData: 0,
+                                builder: (_, snap) => _buildMonitorStrip(
+                                  roleText: currentUser?.displayRole ?? '-',
+                                  roleColor: roleColor,
+                                  pendingCount: snap.data ?? 0,
+                                ),
+                              )
+                            : _buildMonitorStrip(
+                                roleText: currentUser?.displayRole ?? '-',
+                                roleColor: roleColor,
+                                pendingCount: 0,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  key: widget.securityTourKey,
+                  child: StaggeredEntrance(
+                    index: 2,
+                    triggerKey: _staggerEpoch,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSectionLabel('Keamanan & Akun'),
                       _buildCardGroup([
                         _ProfileMenuTile(
                           rowKey: const Key('profile_edit_menu_row'),
@@ -349,15 +370,18 @@ class _ProfileBodyState extends State<ProfileBody> {
                     ],
                   ),
                 ),
+                ),
                 if (showCompanySettings || showBackup) ...[
                   const SizedBox(height: 14),
-                  StaggeredEntrance(
-                    index: 3,
-                    triggerKey: _staggerEpoch,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildSectionLabel('Pengaturan Sistem'),
+                  Container(
+                    key: widget.systemTourKey,
+                    child: StaggeredEntrance(
+                      index: 3,
+                      triggerKey: _staggerEpoch,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildSectionLabel('Pengaturan Sistem'),
                         _buildCardGroup([
                           if (showCompanySettings)
                             _ProfileMenuTile(
@@ -389,15 +413,18 @@ class _ProfileBodyState extends State<ProfileBody> {
                       ],
                     ),
                   ),
+                  ),
                 ],
                 const SizedBox(height: 14),
-                StaggeredEntrance(
-                  index: 4,
-                  triggerKey: _staggerEpoch,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildSectionLabel('Sinkronisasi & Aplikasi'),
+                Container(
+                  key: widget.actionsTourKey,
+                  child: StaggeredEntrance(
+                    index: 4,
+                    triggerKey: _staggerEpoch,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSectionLabel('Sinkronisasi & Aplikasi'),
                       _buildCardGroup([
                         if (services != null)
                           StreamBuilder<int>(
@@ -500,6 +527,7 @@ class _ProfileBodyState extends State<ProfileBody> {
                       ),
                     ],
                   ),
+                ),
                 ),
               ],
             ),

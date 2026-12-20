@@ -16,6 +16,7 @@ import '../../domain/use_cases/review_survey_use_case.dart';
 import '../blocs/surveys_bloc.dart';
 import '../blocs/surveys_state.dart';
 import '../widgets/survey_modern_widgets.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 class SurveyApprovalsPage extends StatefulWidget {
   const SurveyApprovalsPage({super.key});
@@ -35,11 +36,65 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
   String _selectedStatus = 'all';
   int _tabDirection = 1;
 
+  final _tourHeaderKey = GlobalKey();
+  final _tourRefreshKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     _bloc = SurveysBloc(GetSurveysUseCase(_repo));
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'survey_approvals_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.fact_check_outlined,
+          title: 'Validasi Survei',
+          description:
+              'Halaman ini dipakai untuk meninjau laporan survei yang masuk. Anda bisa mengecek hasil, menyetujui, atau meminta revisi dengan mudah.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourRefreshKey,
+          icon: Icons.refresh_rounded,
+          title: 'Muat Ulang Data',
+          description:
+              'Ketuk tombol ini kapan saja untuk mengambil daftar laporan survei terbaru dari server.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_list_rounded,
+          title: 'Cari & Pindah Kategori Status',
+          description:
+              'Cari proyek atau nama surveyor di kolom atas, lalu geser pill kategori (Menunggu, Sedang Ditinjau, Semua, Diterima, Ditolak) untuk pindah tampilan. Angka merah pada Menunggu menandakan laporan yang perlu segera diperiksa.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.assignment_turned_in_outlined,
+          title: 'Daftar Survei & Aksi Validasi',
+          description:
+              'Ketuk kartu untuk melihat detail foto dan lampiran. Pada laporan yang menunggu, gunakan tombol Setujui atau Tolak disertai catatan revisi. Laporan yang ditolak akan disorot merah pada bagian Catatan Revisi. Jika belum ada data, area ini akan menampilkan pesan kosong.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   @override
@@ -221,35 +276,40 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                 final pendingCount = state.surveys
                     .where((s) => s.status == 'pending')
                     .length;
-                return SurveyFilterPanel(
-                  controller: _searchCtrl,
-                  hint: 'Cari proyek atau nama surveyor...',
-                  filters: _statusFilters,
-                  selected: _selectedStatus,
-                  pillStyle: true,
-                  badgeCounts: pendingCount > 0
-                      ? {'pending': pendingCount}
-                      : const {},
-                  onTextChanged: () => setState(() {}),
-                  onSubmit: _load,
-                  onClear: () {
-                _searchCtrl.clear();
-                setState(() {});
-                _load();
-              },
-              onSelect: (status) {
-                if (status == _selectedStatus) return;
-                final oldIdx = _statusFilters.indexWhere(
-                  (e) => e.$1 == _selectedStatus,
+                return Container(
+                  key: _tourFilterKey,
+                  child: SurveyFilterPanel(
+                    controller: _searchCtrl,
+                    hint: 'Cari proyek atau nama surveyor...',
+                    filters: _statusFilters,
+                    selected: _selectedStatus,
+                    pillStyle: true,
+                    badgeCounts: pendingCount > 0
+                        ? {'pending': pendingCount}
+                        : const {},
+                    onTextChanged: () => setState(() {}),
+                    onSubmit: _load,
+                    onClear: () {
+                      _searchCtrl.clear();
+                      setState(() {});
+                      _load();
+                    },
+                    onSelect: (status) {
+                      if (status == _selectedStatus) return;
+                      final oldIdx = _statusFilters.indexWhere(
+                        (e) => e.$1 == _selectedStatus,
+                      );
+                      final newIdx = _statusFilters.indexWhere(
+                        (e) => e.$1 == status,
+                      );
+                      setState(() {
+                        _tabDirection = newIdx >= oldIdx ? 1 : -1;
+                        _selectedStatus = status;
+                      });
+                      _load();
+                    },
+                  ),
                 );
-                final newIdx = _statusFilters.indexWhere((e) => e.$1 == status);
-                setState(() {
-                  _tabDirection = newIdx >= oldIdx ? 1 : -1;
-                  _selectedStatus = status;
-                });
-                _load();
-              },
-            );
           },
         ),
             Expanded(
@@ -267,40 +327,43 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
                     MediaQuery.paddingOf(context).bottom + 28,
                   ),
                   children: [
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      switchInCurve: AppMotion.easeOut,
-                      switchOutCurve: Curves.easeInCubic,
-                      layoutBuilder: (currentChild, previousChildren) => Stack(
-                        alignment: Alignment.topCenter,
-                        children: [
-                          ...previousChildren,
-                          ?currentChild,
-                        ],
-                      ),
-                      transitionBuilder: (child, animation) {
-                        final isIncoming =
-                            child.key == ValueKey('approvals_tab_$_selectedStatus');
-                        final offsetTween = Tween<Offset>(
-                          begin: Offset(
-                            isIncoming
-                                ? 0.16 * _tabDirection
-                                : -0.16 * _tabDirection,
-                            0,
-                          ),
-                          end: Offset.zero,
-                        );
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: offsetTween.animate(animation),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: KeyedSubtree(
-                        key: ValueKey('approvals_tab_$_selectedStatus'),
-                        child: _buildBody(),
+                    Container(
+                      key: _tourListKey,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: AppMotion.easeOut,
+                        switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) => Stack(
+                          alignment: Alignment.topCenter,
+                          children: [
+                            ...previousChildren,
+                            ?currentChild,
+                          ],
+                        ),
+                        transitionBuilder: (child, animation) {
+                          final isIncoming =
+                              child.key == ValueKey('approvals_tab_$_selectedStatus');
+                          final offsetTween = Tween<Offset>(
+                            begin: Offset(
+                              isIncoming
+                                  ? 0.16 * _tabDirection
+                                  : -0.16 * _tabDirection,
+                              0,
+                            ),
+                            end: Offset.zero,
+                          );
+                          return FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: offsetTween.animate(animation),
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: KeyedSubtree(
+                          key: ValueKey('approvals_tab_$_selectedStatus'),
+                          child: _buildBody(),
+                        ),
                       ),
                     ),
                   ],
@@ -712,29 +775,59 @@ class _SurveyApprovalsPageState extends State<SurveyApprovalsPage> {
 
   /// Header putih bersih tanpa strip angka di bawahnya agar fokus ke filter & daftar.
   Widget _buildHero() {
-    return ProgressModernHeader(
-      eyebrow: '',
-      title: 'Validasi Survei',
-      backButtonKey: const Key('survey_approvals_back_button'),
-      onBack: () => Navigator.maybePop(context),
-      solidCard: true,
-      trailing: SpringPressButton(
-        key: const Key('survey_approvals_refresh_button'),
-        borderRadius: BorderRadius.circular(12),
-        onTap: _load,
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: const Icon(
-            Icons.refresh_rounded,
-            color: AppColors.primary,
-            size: 19,
-          ),
+    return Container(
+      key: _tourHeaderKey,
+      child: ProgressModernHeader(
+        eyebrow: '',
+        title: 'Validasi Survei',
+        backButtonKey: const Key('survey_approvals_back_button'),
+        onBack: () => Navigator.maybePop(context),
+        solidCard: true,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SpringPressButton(
+              borderRadius: BorderRadius.circular(999),
+              onTap: () => _startSpotlightTour(force: true),
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: const Icon(
+                  Icons.help_outline_rounded,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              key: _tourRefreshKey,
+              child: SpringPressButton(
+                key: const Key('survey_approvals_refresh_button'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: _load,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Icon(
+                    Icons.refresh_rounded,
+                    color: AppColors.primary,
+                    size: 19,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -213,10 +213,15 @@ class _SpotlightOverlayViewState extends State<_SpotlightOverlayView>
     _lastRect = targetRect;
 
     final isLast = _index == widget.steps.length - 1;
-    final spaceBelow = screenSize.height - targetRect.bottom;
-    final showBelow = spaceBelow >= 230 || targetRect.top < 220;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final safeTop = MediaQuery.paddingOf(context).top;
+    final spaceBelow = screenSize.height - safeBottom - targetRect.bottom - 24;
+    final spaceAbove = targetRect.top - safeTop - 24;
+    final useCenterSheet = spaceBelow < 210 && spaceAbove < 210;
+    final showBelow = !useCenterSheet && spaceBelow >= spaceAbove;
+    final double maxCardHeight = useCenterSheet
+        ? (screenSize.height - safeTop - safeBottom - 36).clamp(220.0, 460.0)
+        : (showBelow ? spaceBelow : spaceAbove).clamp(210.0, 460.0);
 
     return FadeTransition(
       opacity: CurvedAnimation(parent: _fadeCtrl, curve: AppMotion.easeOut),
@@ -247,175 +252,185 @@ class _SpotlightOverlayViewState extends State<_SpotlightOverlayView>
             Positioned(
               left: 18,
               right: 18,
-              top: showBelow
-                  ? (targetRect.bottom + 14).clamp(
-                      safeTop + 12,
-                      screenSize.height - 230 - safeBottom,
-                    )
-                  : null,
-              bottom: showBelow
+              top: useCenterSheet
                   ? null
-                  : (screenSize.height - targetRect.top + 14).clamp(
-                      safeBottom + 16,
-                      screenSize.height - 230 - safeTop,
+                  : (showBelow ? (targetRect.bottom + 12) : null),
+              bottom: useCenterSheet
+                  ? safeBottom + 16
+                  : (showBelow
+                        ? null
+                        : (screenSize.height - targetRect.top + 12)),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxCardHeight),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: AppMotion.easeOut,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.04),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
                     ),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: AppMotion.easeOut,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, anim) => FadeTransition(
-                  opacity: anim,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.04),
-                      end: Offset.zero,
-                    ).animate(anim),
-                    child: child,
                   ),
-                ),
-                child: Container(
-                  key: ValueKey('spotlight_card_$_index'),
-                  padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x330F172A),
-                        blurRadius: 24,
-                        offset: Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              step.icon,
-                              size: 18,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              '${_index + 1} dari ${widget.steps.length}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
+                  child: Container(
+                    key: ValueKey('spotlight_card_$_index'),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x330F172A),
+                          blurRadius: 24,
+                          offset: Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AppColors.primarySoft,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                step.icon,
+                                size: 18,
                                 color: AppColors.primary,
                               ),
                             ),
-                          ),
-                          SpringPressButton(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => _close(persistIfChecked: true),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
+                            const SizedBox(width: 10),
+                            Expanded(
                               child: Text(
-                                'Lewati',
-                                style: TextStyle(
-                                  fontSize: 12,
+                                '${_index + 1} dari ${widget.steps.length}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.muted,
+                                  color: AppColors.primary,
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        step.title,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        step.description,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          height: 1.45,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () =>
-                            setState(() => _dontShowAgain = !_dontShowAgain),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: Checkbox(
-                                  value: _dontShowAgain,
-                                  activeColor: AppColors.primary,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  onChanged: (v) => setState(
-                                    () => _dontShowAgain = v ?? false,
+                            SpringPressButton(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _close(persistIfChecked: true),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  'Lewati',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.muted,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              const Text(
-                                'Jangan tampilkan panduan ini lagi',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  step.title,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  step.description,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.45,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () =>
+                              setState(() => _dontShowAgain = !_dontShowAgain),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: Checkbox(
+                                    value: _dontShowAgain,
+                                    activeColor: AppColors.primary,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    onChanged: (v) => setState(
+                                      () => _dontShowAgain = v ?? false,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'Jangan tampilkan panduan ini lagi',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SpringPressButton(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: _next,
+                            child: Container(
+                              height: 42,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                isLast ? 'Selesai' : 'Lanjut',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SpringPressButton(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: _next,
-                          child: Container(
-                            height: 42,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppColors.primary,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              isLast ? 'Selesai' : 'Lanjut',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

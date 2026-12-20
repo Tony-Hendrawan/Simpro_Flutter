@@ -21,6 +21,7 @@ import '../../domain/use_cases/get_projects_use_case.dart';
 import '../../domain/use_cases/update_project_use_case.dart';
 import '../blocs/projects_bloc.dart';
 import '../blocs/projects_state.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({super.key});
@@ -43,6 +44,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
   String _selectedStatus = '';
   Timer? _searchDebounce;
 
+  bool _tourChecked = false;
+  final _tourHeaderKey = GlobalKey();
+  final _tourCreateKey = GlobalKey();
+  final _tourSearchKey = GlobalKey();
+  final _tourStatusTabsKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
   static const _statusFilters = [
     ('', 'Semua'),
     ('aktif', 'Aktif'),
@@ -59,6 +67,75 @@ class _ProjectsPageState extends State<ProjectsPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_tourChecked) {
+        _tourChecked = true;
+        unawaited(_startSpotlightTour(force: false));
+      }
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.projectsCreate,
+    );
+    final hasProjects = _bloc.state.projects.isNotEmpty;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'projects_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.apartment_rounded,
+          title: 'Daftar Proyek',
+          description:
+              'Pantau seluruh proyek perusahaan di sini, mulai dari perencanaan hingga selesai.',
+          borderRadius: 14,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourCreateKey,
+            icon: Icons.add_box_outlined,
+            title: 'Tambah Proyek Baru',
+            description:
+                'Ketuk tombol + Tambah untuk mendaftarkan proyek baru lengkap dengan klien, lokasi, dan anggaran.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourSearchKey,
+          icon: Icons.search_rounded,
+          title: 'Cari Proyek Cepat',
+          description:
+              'Ketik nama proyek, kode, atau lokasi untuk langsung menemukan proyek yang Anda cari.',
+          borderRadius: 24,
+        ),
+        SpotlightStep(
+          targetKey: _tourStatusTabsKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Pindah Kategori Status',
+          description:
+              'Ketuk pilihan Semua, Aktif, Perencanaan, Tertunda, atau Selesai untuk menyaring daftar proyek.',
+          borderRadius: 20,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.insights_rounded,
+          title: hasProjects
+              ? 'Lihat Detail & Progres Proyek'
+              : 'Daftar Proyek Masih Kosong',
+          description: hasProjects
+              ? 'Ketuk kartu proyek untuk membuka rincian anggaran, lokasi, progres lapangan, dan dokumen.'
+              : 'Belum ada proyek pada kategori ini. Nanti seluruh kartu proyek akan tampil rapi di area ini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -568,12 +645,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
           bloc: _bloc,
           builder: (context, state) => Column(
             children: [
-              _ProjectsModernHeader(
-                canCreate: canCreate,
-                onBack: () => Navigator.maybePop(context),
-                onCreate: () => _openFormSheet(),
+              Container(
+                key: _tourHeaderKey,
+                child: _ProjectsModernHeader(
+                  canCreate: canCreate,
+                  createButtonKey: _tourCreateKey,
+                  onBack: () => Navigator.maybePop(context),
+                  onCreate: () => _openFormSheet(),
+                  onHelp: () => _startSpotlightTour(force: true),
+                ),
               ),
               _ProjectsFilterPanel(
+                searchTourKey: _tourSearchKey,
+                statusTabsTourKey: _tourStatusTabsKey,
                 searchCtrl: _searchCtrl,
                 selectedStatus: _selectedStatus,
                 statusFilters: _statusFilters,
@@ -605,7 +689,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
                       MediaQuery.paddingOf(context).bottom + 24,
                     ),
                     children: [
-                      AnimatedSwitcher(
+                      Container(
+                        key: _tourListKey,
+                        child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
@@ -691,6 +777,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                                           ],
                                         ],
                                       ),
+                        ),
                       ),
                     ],
                   ),
@@ -2588,11 +2675,15 @@ class _ProjectsModernHeader extends StatelessWidget {
   final bool canCreate;
   final VoidCallback onBack;
   final VoidCallback onCreate;
+  final VoidCallback? onHelp;
+  final GlobalKey? createButtonKey;
 
   const _ProjectsModernHeader({
     required this.canCreate,
     required this.onBack,
     required this.onCreate,
+    this.onHelp,
+    this.createButtonKey,
   });
 
   @override
@@ -2640,8 +2731,31 @@ class _ProjectsModernHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onHelp != null) ...[
+                SpringPressButton(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onHelp,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Icon(
+                      Icons.help_outline_rounded,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               if (canCreate)
-                _TapScaleWrapper(
+                Container(
+                  key: createButtonKey,
+                  child: _TapScaleWrapper(
                   child: Tooltip(
                     message: 'Tambah Proyek',
                     child: Material(
@@ -2679,6 +2793,7 @@ class _ProjectsModernHeader extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ),
                 ),
             ],
           ),
@@ -2696,6 +2811,8 @@ class _ProjectsFilterPanel extends StatelessWidget {
   final VoidCallback onSearchSubmit;
   final VoidCallback onClearSearch;
   final ValueChanged<String> onStatusSelected;
+  final GlobalKey? searchTourKey;
+  final GlobalKey? statusTabsTourKey;
 
   const _ProjectsFilterPanel({
     required this.searchCtrl,
@@ -2705,6 +2822,8 @@ class _ProjectsFilterPanel extends StatelessWidget {
     required this.onSearchSubmit,
     required this.onClearSearch,
     required this.onStatusSelected,
+    this.searchTourKey,
+    this.statusTabsTourKey,
   });
 
   @override
@@ -2717,6 +2836,7 @@ class _ProjectsFilterPanel extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: DecoratedBox(
+              key: searchTourKey,
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(999),
@@ -2783,6 +2903,7 @@ class _ProjectsFilterPanel extends StatelessWidget {
             ),
           ),
           SingleChildScrollView(
+            key: statusTabsTourKey,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(

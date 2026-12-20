@@ -28,6 +28,7 @@ class NotificationsBody extends StatefulWidget {
   final NotificationRepositoryContract repository;
   final ValueListenable<int>? refreshSignal;
   final int staggerEpoch;
+  final GlobalKey? headerTourKey;
 
   const NotificationsBody({
     super.key,
@@ -35,6 +36,7 @@ class NotificationsBody extends StatefulWidget {
     this.onUnreadCountChanged,
     this.refreshSignal,
     this.staggerEpoch = 0,
+    this.headerTourKey,
   });
 
   @override
@@ -223,17 +225,20 @@ class _NotificationsBodyState extends State<NotificationsBody> {
                 DashboardBottomNavBar.reservedScrollBottomPadding(context),
               ),
               children: [
-                _NotificationHeaderSection(
-                  unreadOnly: state.unreadOnly,
-                  unreadCount: state.unreadCount,
-                  hasAnyUnread: hasAnyUnread,
-                  markingAll: state.markingAll,
-                  onSelectFilter: (unreadOnly) {
-                    if (state.unreadOnly == unreadOnly) return;
-                    setState(() => _localEpoch++);
-                    unawaited(_bloc.load(unreadOnly: unreadOnly));
-                  },
-                  onMarkAllRead: _markAllRead,
+                Container(
+                  key: widget.headerTourKey,
+                  child: _NotificationHeaderSection(
+                    unreadOnly: state.unreadOnly,
+                    unreadCount: state.unreadCount,
+                    hasAnyUnread: hasAnyUnread,
+                    markingAll: state.markingAll,
+                    onSelectFilter: (unreadOnly) {
+                      if (state.unreadOnly == unreadOnly) return;
+                      setState(() => _localEpoch++);
+                      unawaited(_bloc.load(unreadOnly: unreadOnly));
+                    },
+                    onMarkAllRead: _markAllRead,
+                  ),
                 ),
                 if (state.loading && state.items.isEmpty)
                   const Padding(

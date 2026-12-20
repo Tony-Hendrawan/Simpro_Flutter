@@ -61,6 +61,83 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  final _tourHeaderKey = GlobalKey();
+  final _tourHistoryKey = GlobalKey();
+  final _tourProjectKey = GlobalKey();
+  final _tourNotesKey = GlobalKey();
+  final _tourSubmitKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final hasReports = _reports.isNotEmpty;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'progress_report_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.trending_up_rounded,
+          title: 'Laporan Progres Lapangan',
+          description:
+              'Catat perkembangan pekerjaan harian di lapangan lengkap dengan catatan dan foto bukti.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourHistoryKey,
+          icon: Icons.history_rounded,
+          title: 'Buka Riwayat Laporan',
+          description:
+              'Ketuk tombol Riwayat di pojok kanan atas untuk melihat seluruh laporan progres sebelumnya.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourProjectKey,
+          icon: Icons.apartment_rounded,
+          title: 'Pilih Proyek',
+          description:
+              'Ketuk di sini untuk memilih proyek yang akan dilaporkan progres pengerjaannya.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourNotesKey,
+          icon: Icons.edit_note_rounded,
+          title: 'Tulis Catatan Pekerjaan',
+          description:
+              'Jelaskan secara singkat pekerjaan apa saja yang sudah diselesaikan di lapangan hari ini.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourSubmitKey,
+          icon: Icons.cloud_upload_outlined,
+          title: 'Kirim Laporan Progres',
+          description:
+              'Setelah data dan foto siap, ketuk tombol ini untuk mengirim laporan progres proyek.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.list_alt_rounded,
+          title: hasReports
+              ? 'Daftar Laporan Terbaru'
+              : 'Belum Ada Laporan Terbaru',
+          description: hasReports
+              ? 'Pantau laporan progres terbaru yang sudah masuk pada daftar di bawah formulir.'
+              : 'Belum ada laporan progres yang masuk. Setelah Anda mengirim laporan, hasilnya akan tampil di sini.',
+          borderRadius: 14,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -367,30 +444,63 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
         bottom: false,
         child: Column(
           children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Laporan Progres',
-              backButtonKey: const Key('progress_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              trailing: TextButton.icon(
-                key: const Key('progress_history_button'),
-                onPressed: () => Navigator.pushNamed(
-                  context,
-                  ProgressHistoryPage.routeName,
-                ),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF1D4ED8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.history_rounded, size: 17),
-                label: const Text(
-                  'Riwayat',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            Container(
+              key: _tourHeaderKey,
+              child: ProgressModernHeader(
+                eyebrow: '',
+                title: 'Laporan Progres',
+                backButtonKey: const Key('progress_back_button'),
+                onBack: () => Navigator.maybePop(context),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _startSpotlightTour(force: true),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 17,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Container(
+                      key: _tourHistoryKey,
+                      child: TextButton.icon(
+                        key: const Key('progress_history_button'),
+                        onPressed: () => Navigator.pushNamed(
+                          context,
+                          ProgressHistoryPage.routeName,
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.history_rounded, size: 17),
+                        label: const Text(
+                          'Riwayat',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -459,7 +569,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                       thickness: 1,
                       color: Color(0xFFE2E8F0),
                     ),
-                    AnimatedSwitcher(
+                    Container(
+                      key: _tourListKey,
+                      child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
                       switchInCurve: Curves.easeOutCubic,
                       switchOutCurve: Curves.easeInCubic,
@@ -510,6 +622,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                                   ),
                               ],
                             ),
+                    ),
                     ),
                   ],
                 ),
@@ -601,6 +714,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
               )
             else
               Material(
+                key: _tourProjectKey,
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
                 child: InkWell(
@@ -776,9 +890,11 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: const Key('progress_notes_field'),
-              controller: _notesCtrl,
+            Container(
+              key: _tourNotesKey,
+              child: TextField(
+                key: const Key('progress_notes_field'),
+                controller: _notesCtrl,
               maxLines: 3,
               maxLength: 1000,
               style: const TextStyle(fontSize: 13),
@@ -806,6 +922,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                   ),
                 ),
               ),
+            ),
             ),
             const SizedBox(height: 10),
             Row(
@@ -991,6 +1108,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
             const SizedBox(height: 14),
             ProgressTapScale(
               child: SizedBox(
+                key: _tourSubmitKey,
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   key: const Key('progress_submit_button'),

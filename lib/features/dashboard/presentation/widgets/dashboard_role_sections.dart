@@ -1900,11 +1900,13 @@ class _ComponentCardShell extends StatelessWidget {
 class DashboardSimpleInsightsSection extends StatelessWidget {
   final DashboardSummary summary;
   final int staggerEpoch;
+  final GlobalKey? activitiesTourKey;
 
   const DashboardSimpleInsightsSection({
     super.key,
     required this.summary,
     this.staggerEpoch = 0,
+    this.activitiesTourKey,
   });
 
   @override
@@ -1990,7 +1992,12 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
 
     if (summary.showWidget('activities') &&
         summary.recentActivities.isNotEmpty) {
-      addCardBlock(_SimpleActivitiesBlock(items: summary.recentActivities));
+      addCardBlock(
+        Container(
+          key: activitiesTourKey,
+          child: _SimpleActivitiesBlock(items: summary.recentActivities),
+        ),
+      );
     }
 
     if (blocks.isEmpty) return const SizedBox.shrink();

@@ -17,6 +17,7 @@ import '../../domain/entities/client_entity.dart';
 import '../../domain/use_cases/get_clients_use_case.dart';
 import '../blocs/clients_bloc.dart';
 import '../blocs/clients_state.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 /// Halaman manajemen Klien, Vendor & Subkontraktor bergaya kartu solid modern.
 class ClientsPage extends StatefulWidget {
@@ -41,6 +42,11 @@ class _ClientsPageState extends State<ClientsPage> {
   bool get _fromCache => _bloc.state.fromCache;
   String? get _error => _bloc.state.error;
 
+  final _tourHeaderKey = GlobalKey();
+  final _tourCreateKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -49,6 +55,55 @@ class _ClientsPageState extends State<ClientsPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'clients_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.groups_rounded,
+          title: 'Klien & Vendor',
+          description:
+              'Halaman ini dipakai untuk menyimpan dan mengelola seluruh kontak Klien, Vendor, dan Subkontraktor. Anda bisa mencari data lama atau menghubungi langsung lewat WhatsApp.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourCreateKey,
+          icon: Icons.person_add_alt_1_rounded,
+          title: 'Tambah Kontak Baru',
+          description:
+              'Ketuk tombol + Tambah untuk mendaftarkan Klien, Vendor, atau Subkontraktor baru lengkap dengan nama, perusahaan, nomor telepon, dan email.',
+          borderRadius: 999,
+        ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_list_rounded,
+          title: 'Cari & Pindah Kategori',
+          description:
+              'Ketik nama, perusahaan, atau email di kolom pencarian. Geser pill kategori (Klien, Vendor, Subkontraktor, Semua) untuk pindah tampilan. Angka di samping pill menunjukkan jumlah kontak pada kategori tersebut.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.contact_phone_outlined,
+          title: 'Kartu Kontak, WhatsApp & Aksi',
+          description:
+              'Ketuk ikon WhatsApp pada kartu untuk langsung membuka obrolan dengan nomor kontak tersebut. Gunakan tombol ubah atau hapus sesuai hak akses Anda, dan tarik layar ke bawah untuk memuat ulang data. Jika belum ada kontak, area ini menampilkan pesan kosong.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -247,13 +302,44 @@ class _ClientsPageState extends State<ClientsPage> {
             bottom: false,
             child: Column(
               children: [
-                ProgressModernHeader(
-                  eyebrow: '',
-                  title: 'Klien & Vendor',
-                  backButtonKey: const Key('clients_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
-                  trailing: canCreate ? _buildCreateButton() : null,
+                Container(
+                  key: _tourHeaderKey,
+                  child: ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Klien & Vendor',
+                    backButtonKey: const Key('clients_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        if (canCreate) ...[
+                          const SizedBox(width: 6),
+                          _buildCreateButton(),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
                 Builder(
                   builder: (_) {
@@ -270,44 +356,47 @@ class _ClientsPageState extends State<ClientsPage> {
                     if (_clients.isNotEmpty) {
                       badgeCounts[''] = _clients.length;
                     }
-                    return SurveyFilterPanel(
-                      controller: _searchCtrl,
-                      hint: 'Cari nama, perusahaan, atau email...',
-                      filters: filters,
-                      selected: _selectedCategory,
-                      pillStyle: true,
-                      badgeCounts: badgeCounts,
-                      onTextChanged: () => setState(() {}),
-                      onSubmit: _load,
-                      onClear: () {
-                        _searchCtrl.clear();
-                        setState(() {});
-                        _load();
-                      },
-                      onSelect: (cat) {
-                        if (cat == _selectedCategory) return;
-                        final oldIdx = filters.indexWhere(
-                          (e) => e.$1 == _selectedCategory,
-                        );
-                        final newIdx = filters.indexWhere((e) => e.$1 == cat);
-                        setState(() {
-                          _tabDirection = newIdx >= oldIdx ? 1 : -1;
-                          _selectedCategory = cat;
-                        });
-                        _load();
-                      },
-                      footer: _fromCache
-                          ? const Padding(
-                              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                              child: Text(
-                                'Menampilkan daftar tersimpan (offline)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.warning,
+                    return Container(
+                      key: _tourFilterKey,
+                      child: SurveyFilterPanel(
+                        controller: _searchCtrl,
+                        hint: 'Cari nama, perusahaan, atau email...',
+                        filters: filters,
+                        selected: _selectedCategory,
+                        pillStyle: true,
+                        badgeCounts: badgeCounts,
+                        onTextChanged: () => setState(() {}),
+                        onSubmit: _load,
+                        onClear: () {
+                          _searchCtrl.clear();
+                          setState(() {});
+                          _load();
+                        },
+                        onSelect: (cat) {
+                          if (cat == _selectedCategory) return;
+                          final oldIdx = filters.indexWhere(
+                            (e) => e.$1 == _selectedCategory,
+                          );
+                          final newIdx = filters.indexWhere((e) => e.$1 == cat);
+                          setState(() {
+                            _tabDirection = newIdx >= oldIdx ? 1 : -1;
+                            _selectedCategory = cat;
+                          });
+                          _load();
+                        },
+                        footer: _fromCache
+                            ? const Padding(
+                                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                                child: Text(
+                                  'Menampilkan daftar tersimpan (offline)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.warning,
+                                  ),
                                 ),
-                              ),
-                            )
-                          : null,
+                              )
+                            : null,
+                      ),
                     );
                   },
                 ),
@@ -326,41 +415,44 @@ class _ClientsPageState extends State<ClientsPage> {
                         MediaQuery.paddingOf(context).bottom + 28,
                       ),
                       children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          switchInCurve: AppMotion.easeOut,
-                          switchOutCurve: Curves.easeInCubic,
-                          layoutBuilder: (currentChild, previousChildren) =>
-                              Stack(
-                            alignment: Alignment.topCenter,
-                            children: [...previousChildren, ?currentChild],
-                          ),
-                          transitionBuilder: (child, animation) {
-                            final isIncoming =
-                                child.key ==
-                                ValueKey('clients_tab_$_selectedCategory');
-                            final offsetTween = Tween<Offset>(
-                              begin: Offset(
-                                isIncoming
-                                    ? 0.16 * _tabDirection
-                                    : -0.16 * _tabDirection,
-                                0,
+                        Container(
+                          key: _tourListKey,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            switchInCurve: AppMotion.easeOut,
+                            switchOutCurve: Curves.easeInCubic,
+                            layoutBuilder: (currentChild, previousChildren) =>
+                                Stack(
+                              alignment: Alignment.topCenter,
+                              children: [...previousChildren, ?currentChild],
+                            ),
+                            transitionBuilder: (child, animation) {
+                              final isIncoming =
+                                  child.key ==
+                                  ValueKey('clients_tab_$_selectedCategory');
+                              final offsetTween = Tween<Offset>(
+                                begin: Offset(
+                                  isIncoming
+                                      ? 0.16 * _tabDirection
+                                      : -0.16 * _tabDirection,
+                                  0,
+                                ),
+                                end: Offset.zero,
+                              );
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: offsetTween.animate(animation),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: KeyedSubtree(
+                              key: ValueKey('clients_tab_$_selectedCategory'),
+                              child: _buildBody(
+                                canEdit: canEdit,
+                                canDelete: canDelete,
                               ),
-                              end: Offset.zero,
-                            );
-                            return FadeTransition(
-                              opacity: animation,
-                              child: SlideTransition(
-                                position: offsetTween.animate(animation),
-                                child: child,
-                              ),
-                            );
-                          },
-                          child: KeyedSubtree(
-                            key: ValueKey('clients_tab_$_selectedCategory'),
-                            child: _buildBody(
-                              canEdit: canEdit,
-                              canDelete: canDelete,
                             ),
                           ),
                         ),
@@ -377,30 +469,33 @@ class _ClientsPageState extends State<ClientsPage> {
   }
 
   Widget _buildCreateButton() {
-    return SpringPressButton(
-      key: const Key('clients_create_button'),
-      borderRadius: BorderRadius.circular(999),
-      onTap: () => _openFormSheet(),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-        decoration: BoxDecoration(
-          color: AppColors.primary,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_rounded, color: Colors.white, size: 16),
-            SizedBox(width: 4),
-            Text(
-              'Tambah',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
+    return Container(
+      key: _tourCreateKey,
+      child: SpringPressButton(
+        key: const Key('clients_create_button'),
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => _openFormSheet(),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, color: Colors.white, size: 16),
+              SizedBox(width: 4),
+              Text(
+                'Tambah',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

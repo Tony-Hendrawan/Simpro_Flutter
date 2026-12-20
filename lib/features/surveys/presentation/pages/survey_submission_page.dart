@@ -17,6 +17,8 @@ import '../../domain/use_cases/update_survey_use_case.dart';
 import '../blocs/survey_submission_bloc.dart';
 import '../widgets/survey_form_widget.dart';
 import 'surveys_page.dart';
+import '../../../../core/di/app_services.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 /// Halaman khusus Pengajuan Survei Lokasi (`/survey-submission`) agar pengguna
 /// lapangan, konsultan, admin, & owner dapat mengajukan survei proyek baru atau
@@ -43,6 +45,11 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
 
   bool _submitting = false;
 
+  final _tourHeaderKey = GlobalKey();
+  final _tourListBtnKey = GlobalKey();
+  final _tourFormAreaKey = GlobalKey();
+  final _tourSubmitKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +58,60 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
       projectsRepository: _projectsRepo,
     );
     _loadContext();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final canListSurveys = AccessControl.canPermission(
+      AppPermissions.siteSurveysView,
+    );
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'survey_submission_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.assignment_outlined,
+          title: 'Pengajuan Survei',
+          description:
+              'Gunakan halaman ini untuk mengajukan survei lokasi proyek baru agar segera ditinjau oleh tim terkait.',
+          borderRadius: 14,
+        ),
+        if (canListSurveys)
+          SpotlightStep(
+            targetKey: _tourListBtnKey,
+            icon: Icons.list_alt_rounded,
+            title: 'Buka Daftar Survei',
+            description:
+                'Ketuk tombol Daftar di pojok kanan atas untuk melihat hasil dan status seluruh survei lokasi.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFormAreaKey,
+          icon: Icons.edit_note_rounded,
+          title: 'Lengkapi Formulir Survei',
+          description:
+              'Pilih proyek atau isi data klien & lokasi (opsional), lalu lengkapi jenis tanah, luas area, elevasi, dan unggah foto lokasi.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourSubmitKey,
+          icon: Icons.save_rounded,
+          title: 'Simpan Pengajuan Survei',
+          description:
+              'Setelah seluruh data dan foto sesuai, ketuk tombol ini untuk menyimpan dan mengirimkan pengajuan survei.',
+          borderRadius: 14,
+        ),
+      ],
+    );
   }
 
   @override
@@ -197,25 +258,23 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
               bottom: false,
               child: Column(
                 children: [
-                  ProgressModernHeader(
-                    eyebrow: '',
-                    title: 'Pengajuan Survei',
-                    backButtonKey: const Key('survey_submission_back_button'),
-                    onBack: () => Navigator.maybePop(context),
-                    solidCard: true,
-                    trailing: canListSurveys
-                        ? SpringPressButton(
-                            key: const Key('survey_submission_list_button'),
+                  Container(
+                    key: _tourHeaderKey,
+                    child: ProgressModernHeader(
+                      eyebrow: '',
+                      title: 'Pengajuan Survei',
+                      backButtonKey: const Key('survey_submission_back_button'),
+                      onBack: () => Navigator.maybePop(context),
+                      solidCard: true,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SpringPressButton(
                             borderRadius: BorderRadius.circular(999),
-                            onTap: () => Navigator.pushNamed(
-                              context,
-                              SurveysPage.routeName,
-                            ),
+                            onTap: () => _startSpotlightTour(force: true),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
-                              ),
+                              width: 34,
+                              height: 34,
                               decoration: BoxDecoration(
                                 color: AppColors.primarySoft,
                                 borderRadius: BorderRadius.circular(999),
@@ -223,28 +282,62 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                                   color: const Color(0xFFBFDBFE),
                                 ),
                               ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.list_alt_rounded,
-                                    color: AppColors.primary,
-                                    size: 16,
-                                  ),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'Daftar',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ],
+                              child: const Icon(
+                                Icons.help_outline_rounded,
+                                size: 18,
+                                color: AppColors.primary,
                               ),
                             ),
-                          )
-                        : null,
+                          ),
+                          if (canListSurveys) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              key: _tourListBtnKey,
+                              child: SpringPressButton(
+                                key: const Key('survey_submission_list_button'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                SurveysPage.routeName,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primarySoft,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.list_alt_rounded,
+                                      color: AppColors.primary,
+                                      size: 16,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Daftar',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                   Expanded(
                     child: ListView(
@@ -268,19 +361,22 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                         if (loading)
                           const AppShimmerSkeleton(itemCount: 3)
                         else
-                          SurveySubmissionForm(
-                            key: _formKey,
-                            createSurvey: _createSurvey,
-                            submitDraft: _submitSurveyDraft,
-                            updateSurvey: _updateSurvey,
-                            projects: projects,
-                            photoRequired: photoRequired,
-                            showSheetChrome: false,
-                            showDraftButton: false,
-                            showInlineActions: false,
-                            onSubmittingChanged: (val) =>
-                                setState(() => _submitting = val),
-                            onSaved: _onSaved,
+                          Container(
+                            key: _tourFormAreaKey,
+                            child: SurveySubmissionForm(
+                              key: _formKey,
+                              createSurvey: _createSurvey,
+                              submitDraft: _submitSurveyDraft,
+                              updateSurvey: _updateSurvey,
+                              projects: projects,
+                              photoRequired: photoRequired,
+                              showSheetChrome: false,
+                              showDraftButton: false,
+                              showInlineActions: false,
+                              onSubmittingChanged: (val) =>
+                                  setState(() => _submitting = val),
+                              onSaved: _onSaved,
+                            ),
                           ),
                       ],
                     ),
@@ -300,6 +396,7 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                             child: SizedBox(
+                              key: _tourSubmitKey,
                               width: double.infinity,
                               child: SpringPressButton(
                                 key: const Key('survey_submit_button'),

@@ -8,6 +8,8 @@ import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/app_motion.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/system_settings_repository.dart';
+import '../../../../core/di/app_services.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 class DatabaseBackupPage extends StatefulWidget {
   const DatabaseBackupPage({super.key, this.repository});
@@ -36,11 +38,38 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
     (id: 'disabled', label: 'Tidak Aktif', hint: 'Manual saja'),
   ];
 
+  final _tourHeaderKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? SystemSettingsRepository();
     unawaited(_load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'database_backup_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.cloud_done_outlined,
+          title: 'Cadangan Rutin Data',
+          description:
+              'Atur jadwal penyimpanan salinan data otomatis atau jalankan pencadangan manual agar data proyek selalu aman.',
+          borderRadius: 14,
+        ),
+      ],
+    );
   }
 
   Future<void> _load() async {
@@ -365,12 +394,33 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
         bottom: false,
         child: Column(
           children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Cadangan Rutin',
-              backButtonKey: const Key('backup_page_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
+            Container(
+              key: _tourHeaderKey,
+              child: ProgressModernHeader(
+                eyebrow: '',
+                title: 'Cadangan Rutin',
+                backButtonKey: const Key('backup_page_back_button'),
+                onBack: () => Navigator.maybePop(context),
+                solidCard: true,
+                trailing: SpringPressButton(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _startSpotlightTour(force: true),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Icon(
+                      Icons.help_outline_rounded,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
             ),
             Expanded(
               child: _loading

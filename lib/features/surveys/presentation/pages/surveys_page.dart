@@ -25,6 +25,7 @@ import '../blocs/surveys_bloc.dart';
 import '../blocs/surveys_state.dart';
 import '../widgets/survey_form_widget.dart';
 import '../widgets/survey_modern_widgets.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 class SurveysPage extends StatefulWidget {
   const SurveysPage({super.key});
@@ -57,6 +58,12 @@ class _SurveysPageState extends State<SurveysPage> {
     ('rejected', 'Ditolak'),
   ];
 
+  final _tourHeaderKey = GlobalKey();
+  final _tourCreateKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourPhotoSettingKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -65,6 +72,73 @@ class _SurveysPageState extends State<SurveysPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final canCreate =
+        _isOwnerOrAdmin &&
+        (AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
+            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+    final hasSurveys = _bloc.state.surveys.isNotEmpty;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'surveys_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.location_on_outlined,
+          title: 'Survei Lokasi',
+          description:
+              'Pantau seluruh laporan survei lokasi proyek, lengkap dengan status peninjauan dan catatan revisi.',
+          borderRadius: 14,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourCreateKey,
+            icon: Icons.add_location_alt_outlined,
+            title: 'Tambah Survei Baru',
+            description:
+                'Ketuk tombol ini untuk membuat laporan survei lokasi baru langsung dari lapangan.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Cari & Pindah Kategori Status',
+          description:
+              'Ketik nama proyek atau pindah kategori status (Semua, Menunggu, Ditolak, Disetujui). Badge angka menunjukkan jumlah yang perlu diperhatikan.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourPhotoSettingKey,
+          icon: Icons.photo_camera_outlined,
+          title: 'Pengaturan Wajib Foto Survei',
+          description:
+              'Atur apakah tim survei wajib mengunggah foto lokasi saat mengirim laporan.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.fact_check_outlined,
+          title: hasSurveys
+              ? 'Kartu Survei & Catatan Revisi'
+              : 'Daftar Survei Masih Kosong',
+          description: hasSurveys
+              ? 'Ketuk kartu untuk melihat foto & detail. Jika ditolak, catatan revisi akan disorot merah dan tombol Revisi langsung tersedia.'
+              : 'Belum ada laporan survei pada kategori ini. Nanti seluruh laporan survei akan tampil rapi di sini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -169,7 +243,9 @@ class _SurveysPageState extends State<SurveysPage> {
 
   Widget _buildPhotoSettingCard(bool photoRequired) {
     return Container(
-      key: const Key('surveys_photo_setting_card'),
+      key: _tourPhotoSettingKey,
+      child: Container(
+        key: const Key('surveys_photo_setting_card'),
       margin: const EdgeInsets.fromLTRB(20, 6, 20, 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -221,6 +297,7 @@ class _SurveysPageState extends State<SurveysPage> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -602,15 +679,50 @@ class _SurveysPageState extends State<SurveysPage> {
         bottom: false,
         child: Column(
           children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Survei Lokasi',
-              backButtonKey: const Key('surveys_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canCreate ? _buildCreateButton() : null,
+            Container(
+              key: _tourHeaderKey,
+              child: ProgressModernHeader(
+                eyebrow: '',
+                title: 'Survei Lokasi',
+                backButtonKey: const Key('surveys_back_button'),
+                onBack: () => Navigator.maybePop(context),
+                solidCard: true,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _startSpotlightTour(force: true),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    if (canCreate) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        key: _tourCreateKey,
+                        child: _buildCreateButton(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-            _buildFilterPanel(),
+            Container(
+              key: _tourFilterKey,
+              child: _buildFilterPanel(),
+            ),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.primary,
@@ -636,7 +748,9 @@ class _SurveysPageState extends State<SurveysPage> {
                         builder: (_, state) =>
                             _buildPhotoSettingCard(state.photoRequired),
                       ),
-                    AnimatedSwitcher(
+                    Container(
+                      key: _tourListKey,
+                      child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
                       switchInCurve: AppMotion.easeOut,
                       switchOutCurve: Curves.easeInCubic,
@@ -671,6 +785,7 @@ class _SurveysPageState extends State<SurveysPage> {
                         key: ValueKey('surveys_tab_$_selectedStatus'),
                         child: _buildBody(),
                       ),
+                    ),
                     ),
                   ],
                 ),

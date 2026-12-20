@@ -1208,11 +1208,17 @@ class _ModulesSearchPopupState extends State<_ModulesSearchPopup> {
 class ModulesDirectoryBody extends StatelessWidget {
   final Authentication? user;
   final int staggerEpoch;
+  final GlobalKey? mainGridTourKey;
+  final GlobalKey? systemGridTourKey;
+  final GlobalKey Function(String route)? itemTourKeyBuilder;
 
   const ModulesDirectoryBody({
     super.key,
     this.user,
     this.staggerEpoch = 0,
+    this.mainGridTourKey,
+    this.systemGridTourKey,
+    this.itemTourKeyBuilder,
   });
 
   bool _isSystemModule(AppModuleDestination item) {
@@ -1255,9 +1261,12 @@ class ModulesDirectoryBody extends StatelessWidget {
           return StaggeredEntrance(
             index: indexOffset + i,
             triggerKey: staggerEpoch,
-            child: _SimpleModuleGridCard(
-              item: item,
-              onTap: () => Navigator.pushNamed(context, item.route),
+            child: Container(
+              key: itemTourKeyBuilder?.call(item.route),
+              child: _SimpleModuleGridCard(
+                item: item,
+                onTap: () => Navigator.pushNamed(context, item.route),
+              ),
             ),
           );
         },
@@ -1275,25 +1284,37 @@ class ModulesDirectoryBody extends StatelessWidget {
           DashboardBottomNavBar.reservedScrollBottomPadding(context),
         ),
         children: [
-          if (mainItems.isNotEmpty) buildGrid(mainItems, 0),
+          if (mainItems.isNotEmpty)
+            Container(
+              key: mainGridTourKey,
+              child: buildGrid(mainItems, 0),
+            ),
           if (systemItems.isNotEmpty) ...[
             const SizedBox(height: 22),
-            StaggeredEntrance(
-              index: mainItems.length,
-              triggerKey: staggerEpoch,
-              child: const Padding(
-                padding: EdgeInsets.only(bottom: 10, left: 2),
-                child: Text(
-                  'Lainnya / Sistem',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.muted,
+            Container(
+              key: systemGridTourKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  StaggeredEntrance(
+                    index: mainItems.length,
+                    triggerKey: staggerEpoch,
+                    child: const Padding(
+                      padding: EdgeInsets.only(bottom: 10, left: 2),
+                      child: Text(
+                        'Lainnya / Sistem',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  buildGrid(systemItems, mainItems.length + 1),
+                ],
               ),
             ),
-            buildGrid(systemItems, mainItems.length + 1),
           ],
         ],
       ),
