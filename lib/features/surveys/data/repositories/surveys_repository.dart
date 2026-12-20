@@ -278,4 +278,16 @@ class SurveysRepository implements SurveysRepositoryContract {
     }
     return outcome.message;
   }
+
+  Future<bool> updatePhotoRequired(bool required) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/site-surveys/photo-setting',
+      body: {'photo_required': required},
+    );
+    final data = res.dataMap;
+    return data['photo_required'] == true || required;
+  }
 }

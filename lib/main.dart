@@ -6,6 +6,7 @@ import 'core/di/app_services.dart';
 import 'core/ui/app_components.dart';
 import 'core/ui/app_motion.dart';
 import 'features/authentication/presentation/pages/authentication_page.dart';
+import 'features/authentication/presentation/pages/startup_welcome_page.dart';
 import 'features/clients/presentation/pages/clients_page.dart';
 import 'features/dashboard/presentation/pages/dashboard_page.dart';
 import 'features/documents/presentation/pages/documents_page.dart';
@@ -37,7 +38,13 @@ Future<void> main() async {
     debugPrint('Inisialisasi layanan gagal: $e\n$st');
   }
 
-  runApp(SimproApp(initialRoute: hasSession ? DashboardPage.routeName : AuthenticationPage.routeName));
+  runApp(
+    SimproApp(
+      initialRoute: hasSession
+          ? StartupWelcomePage.routeName
+          : AuthenticationPage.routeName,
+    ),
+  );
 }
 
 class SimproApp extends StatelessWidget {
@@ -146,6 +153,7 @@ class SimproApp extends StatelessWidget {
   static Route<dynamic> _onGenerateRoute(RouteSettings settings) {
     final routes = <String, WidgetBuilder>{
       '/': (_) => const AuthenticationPage(),
+      StartupWelcomePage.routeName: (_) => const StartupWelcomePage(),
       AuthenticationPage.routeName: (_) => const AuthenticationPage(),
       '/login': (_) => const AuthenticationPage(),
       DashboardPage.routeName: (_) => const PermissionGuard(
@@ -239,6 +247,7 @@ class SimproApp extends StatelessWidget {
         routes[settings.name] ?? routes[AuthenticationPage.routeName]!;
 
     final isAuthRoute = settings.name == '/' ||
+        settings.name == StartupWelcomePage.routeName ||
         settings.name == AuthenticationPage.routeName ||
         settings.name == '/login' ||
         !routes.containsKey(settings.name);

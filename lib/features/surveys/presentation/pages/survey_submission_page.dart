@@ -167,40 +167,40 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                     onBack: () => Navigator.maybePop(context),
                     solidCard: true,
                     trailing: canListSurveys
-                        ? Material(
-                            color: const Color(0xFF1D4ED8),
+                        ? SpringPressButton(
+                            key: const Key('survey_submission_list_button'),
                             borderRadius: BorderRadius.circular(12),
-                            child: InkWell(
-                              key: const Key('survey_submission_list_button'),
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => Navigator.pushNamed(
-                                context,
-                                SurveysPage.routeName,
+                            onTap: () => Navigator.pushNamed(
+                              context,
+                              SurveysPage.routeName,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
                               ),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.list_alt_rounded,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.list_alt_rounded,
+                                    color: Colors.white,
+                                    size: 17,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Daftar',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
                                       color: Colors.white,
-                                      size: 17,
                                     ),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Daftar',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           )
@@ -262,39 +262,69 @@ class _SurveySubmissionPageState extends State<SurveySubmissionPage> {
                             padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                             child: SizedBox(
                               width: double.infinity,
-                              child: ElevatedButton.icon(
+                              child: SpringPressButton(
                                 key: const Key('survey_submit_button'),
-                                onPressed: (loading || _submitting)
+                                enabled: !(loading || _submitting),
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: (loading || _submitting)
                                     ? null
-                                    : () => _formKey.currentState
-                                          ?.submitDraft(),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 15,
-                                  ),
-                                  shape: RoundedRectangleBorder(
+                                    : () =>
+                                          _formKey.currentState?.submitDraft(),
+                                child: Container(
+                                  height: 50,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: (loading || _submitting)
+                                        ? AppColors.primary.withValues(
+                                            alpha: 0.72,
+                                          )
+                                        : AppColors.primary,
                                     borderRadius: BorderRadius.circular(14),
                                   ),
-                                ),
-                                icon: _submitting
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
+                                  child: _submitting
+                                      ? const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            SizedBox(width: 8),
+                                            Text(
+                                              'Menyimpan...',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.save_rounded,
+                                              size: 17,
+                                              color: Colors.white,
+                                            ),
+                                            SizedBox(width: 8),
+                                            Text(
+                                              'Simpan Survei',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      )
-                                    : const Icon(Icons.save_rounded, size: 17),
-                                label: const Text(
-                                  'Simpan Survei',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
                                 ),
                               ),
                             ),

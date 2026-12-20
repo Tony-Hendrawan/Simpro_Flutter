@@ -696,7 +696,7 @@ class _DashboardPageState extends State<DashboardPage>
           final collapseT = 1.0 - t;
           final textOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
           final headerRadius = const BorderRadius.vertical(
-            bottom: Radius.circular(24),
+            bottom: Radius.circular(10),
           );
 
           return AnnotatedRegion<SystemUiOverlayStyle>(

@@ -47,6 +47,7 @@ class _SurveysPageState extends State<SurveysPage> {
   late final SurveysBloc _bloc;
   String _selectedStatus = '';
   Timer? _searchDebounce;
+  bool _updatingPhotoSetting = false;
 
   static const _statusFilters = [
     ('', 'Semua'),
@@ -97,6 +98,108 @@ class _SurveysPageState extends State<SurveysPage> {
 
   Future<void> _load() =>
       _bloc.load(status: _selectedStatus, search: _searchCtrl.text);
+
+  bool get _canManagePhotoSetting {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUserNotifier.value;
+    if (user == null) return false;
+    return user.isOwner ||
+        user.role.trim().toLowerCase() == 'owner' ||
+        AccessControl.canPermission(AppPermissions.siteSurveysPhotoSetting);
+  }
+
+  Future<void> _togglePhotoSetting(bool nextVal) async {
+    if (_updatingPhotoSetting) return;
+    setState(() => _updatingPhotoSetting = true);
+    try {
+      await _repo.updatePhotoRequired(nextVal);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              nextVal
+                  ? 'Wajib foto saat survei diaktifkan.'
+                  : 'Wajib foto saat survei dinonaktifkan.',
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Gagal mengubah pengaturan: $e'),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _updatingPhotoSetting = false);
+    }
+  }
+
+  Widget _buildPhotoSettingCard(bool photoRequired) {
+    return Container(
+      key: const Key('surveys_photo_setting_card'),
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.photo_camera_outlined,
+              size: 18,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Wajib Foto Saat Survei',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                SizedBox(height: 1),
+                Text(
+                  'Petugas wajib melampirkan foto lokasi',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          Switch.adaptive(
+            key: const Key('surveys_photo_required_switch'),
+            value: photoRequired,
+            activeTrackColor: AppColors.primary,
+            onChanged: _updatingPhotoSetting ? null : _togglePhotoSetting,
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _openSurveyForm({SurveyEntity? existing}) async {
     List<ProjectModel> projects = const [];
@@ -322,6 +425,12 @@ class _SurveysPageState extends State<SurveysPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: _buildOutboxBanner(),
                     ),
+                    if (_canManagePhotoSetting)
+                      BlocBuilder<SurveysBloc, SurveysState>(
+                        bloc: _bloc,
+                        builder: (_, state) =>
+                            _buildPhotoSettingCard(state.photoRequired),
+                      ),
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
                       switchInCurve: Curves.easeOutCubic,

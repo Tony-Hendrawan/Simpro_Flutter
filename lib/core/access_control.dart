@@ -62,6 +62,7 @@ class AppPermissions {
   static const siteSurveysEdit = 'site-surveys.edit';
   static const siteSurveysApprove = 'site-surveys.approve';
   static const siteSurveysDelete = 'site-surveys.delete';
+  static const siteSurveysPhotoSetting = 'site-surveys.photo_setting';
   static const siteSurveysRequestsView = 'site-surveys.requests.view';
   static const siteSurveysRequestsViewAll = 'site-surveys.requests.view_all';
   static const siteSurveysRequestsCreate = 'site-surveys.requests.create';

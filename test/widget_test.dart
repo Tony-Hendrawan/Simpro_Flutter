@@ -24,6 +24,7 @@ import 'package:simpro/core/ui/server_settings_dialog.dart';
 import 'package:simpro/features/authentication/data/models/authentication_model.dart';
 import 'package:simpro/features/authentication/domain/entities/auth_error.dart';
 import 'package:simpro/features/authentication/domain/entities/authentication.dart';
+import 'package:simpro/features/authentication/presentation/pages/startup_welcome_page.dart';
 import 'package:simpro/features/authentication/presentation/widgets/auth_feedback_dialogs.dart';
 import 'package:simpro/features/clients/presentation/pages/clients_page.dart';
 import 'package:simpro/features/dashboard/domain/entities/dashboard_summary.dart';
@@ -358,6 +359,48 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
       expect(find.text('Data Login Belum Valid'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'StartupWelcomePage shows Welcome screen for logged-in user and routes to DashboardPage',
+    (WidgetTester tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final services = AppServices.initForTesting(
+        db: db,
+        tokenStore: MemoryTokenStore('tok-welcome-session'),
+        connectivity: _WidgetTestConnectivity(),
+        httpClient: MockClient((req) async {
+          return http.Response(jsonEncode({'data': {}}), 200);
+        }),
+      );
+      services.currentUserNotifier.value = const AuthenticationModel(
+        id: 1,
+        name: 'Pemilik Perusahaan',
+        username: 'owner',
+        role: 'owner',
+        roleLabel: 'Pemilik Perusahaan',
+        isOwner: true,
+        token: 'tok-welcome-session',
+        permissions: [AppPermissions.dashboardView],
+      );
+
+      await tester.pumpWidget(
+        const SimproApp(initialRoute: StartupWelcomePage.routeName),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('SIMPRO'), findsOneWidget);
+      expect(find.text('Sistem Informasi Manajemen Proyek'), findsOneWidget);
+      expect(find.text('CV. Arthamas Graha'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DashboardPage), findsOneWidget);
+      expect(find.text('CV. Arthamas Graha Login'), findsNothing);
+
+      await _disposeTestServices(tester);
     },
   );
 
@@ -1531,13 +1574,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ProfileBody), findsOneWidget);
         expect(find.text('Ubah Kata Sandi'), findsOneWidget);
-        expect(find.text('Kata Sandi Saat Ini *'), findsNothing);
+        expect(find.text('KATA SANDI SAAT INI *'), findsNothing);
         await tester.ensureVisible(
           find.byKey(const Key('profile_toggle_password_form')),
         );
         await tester.tap(find.byKey(const Key('profile_toggle_password_form')));
         await tester.pumpAndSettle();
-        expect(find.text('Kata Sandi Saat Ini *'), findsOneWidget);
+        expect(find.text('KATA SANDI SAAT INI *'), findsOneWidget);
       },
     );
 
@@ -1765,27 +1808,21 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: SystemSettingsPage()));
         await tester.pumpAndSettle();
 
-        expect(find.byType(SwitchListTile), findsOneWidget);
+        expect(find.text('Identitas Perusahaan'), findsOneWidget);
+        expect(find.byType(SwitchListTile), findsNothing);
         expect(tester.takeException(), isNull);
-
-        await tester.ensureVisible(find.byType(SwitchListTile));
-        await tester.tap(find.byType(SwitchListTile));
-        await tester.pumpAndSettle();
 
         final fields = find.byType(TextFormField);
         await tester.enterText(fields.at(3), '   ');
         await tester.enterText(fields.at(4), 'bukan-email');
 
-        await tester.drag(find.byType(ListView), const Offset(0, -350));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.text('Simpan Info Perusahaan & Website'),
-        );
-        await tester.tap(find.text('Simpan Info Perusahaan & Website'));
+        await tester.tap(find.byKey(const Key('settings_save_button')));
         await tester.pumpAndSettle();
 
         expect(find.text('Telepon wajib diisi'), findsOneWidget);
         expect(find.text('Format email tidak valid'), findsOneWidget);
+        await tester.drag(find.byType(ListView), const Offset(0, -450));
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('settings_letterhead_preview_card')),
           findsOneWidget,
@@ -4421,9 +4458,10 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: DatabaseBackupPage()));
         await tester.pumpAndSettle();
 
-        expect(find.text('Backup MariaDB ke Google Drive'), findsOneWidget);
+        expect(find.text('Cadangan Rutin'), findsOneWidget);
+        expect(find.text('Jadwal Simpan Otomatis'), findsOneWidget);
         expect(
-          find.byKey(const Key('backup_schedule_dropdown')),
+          find.byKey(const Key('backup_schedule_chip_weekly')),
           findsOneWidget,
         );
 
@@ -4433,13 +4471,16 @@ void main() {
         await tester.tap(find.byKey(const Key('backup_drive_now_button')));
         await tester.pumpAndSettle();
 
-        expect(find.text('Backup Database Sekarang?'), findsOneWidget);
-        await tester.tap(find.text('Ya, Backup Sekarang'));
+        expect(find.text('Simpan Cadangan Sekarang?'), findsOneWidget);
+        await tester.tap(find.text('Ya, Simpan'));
         await tester.pumpAndSettle();
 
         expect(backupTriggered, isTrue);
-        expect(find.text('Berkas: simpro-db-2026-12-09.zip'), findsOneWidget);
-        expect(find.text('Salin Tautan Google Drive'), findsOneWidget);
+        expect(find.text('Cadangan Tersimpan'), findsOneWidget);
+        await tester.tap(find.text('Selesai'));
+        await tester.pumpAndSettle();
+        expect(find.text('Data Aman Tersimpan'), findsOneWidget);
+        expect(find.text('Salin Tautan'), findsOneWidget);
 
         await _disposeTestServices(tester);
       },
@@ -5128,11 +5169,16 @@ void main() {
         await tester.tap(find.byKey(const Key('profile_edit_button')));
         await tester.pumpAndSettle();
         expect(find.text('Edit Profil Akun'), findsOneWidget);
+        expect(find.byKey(const Key('edit_profile_cancel_button')), findsOneWidget);
+        expect(find.byKey(const Key('edit_profile_close_button')), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('edit_profile_name_field')),
           'Budi Baru',
         );
         await tester.tap(find.byKey(const Key('edit_profile_submit_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Profil Diperbarui'), findsOneWidget);
+        await tester.tap(find.text('Selesai'));
         await tester.pumpAndSettle();
 
         // Open Hak Akses Saya modal

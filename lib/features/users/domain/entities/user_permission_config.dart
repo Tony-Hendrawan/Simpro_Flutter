@@ -159,6 +159,8 @@ class UserPermissionConfigData {
         return 'Meninjau, menyetujui, atau menolak laporan survei lokasi';
       case 'site-surveys.delete':
         return 'Menghapus laporan survei lokasi dari sistem';
+      case 'site-surveys.photo_setting':
+        return 'Mengatur kewajiban unggah foto saat survei lokasi';
       case 'settings.view':
         return 'Membuka halaman Info Perusahaan dan pengaturan identitas aplikasi';
       case 'settings.edit':

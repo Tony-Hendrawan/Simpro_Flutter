@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
@@ -569,7 +570,7 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
   }
 
   Widget _section(int index, Widget child) =>
-      ProgressRevealItem(index: index, child: child);
+      StaggeredEntrance(index: index, child: child);
 
   Widget _buildHeader() {
     return Row(
@@ -661,53 +662,50 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
               ),
               if (_canCreateInstantClient) ...[
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.tileNeutral,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
+                const Divider(height: 1, color: AppColors.border),
+                const SizedBox(height: 10),
+                const Text(
+                  'Data Klien & Lokasi (Opsional)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Data Klien & Lokasi Instan (Direktur / Admin)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextFormField(
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
                         key: const ValueKey('survey_instant_client_name'),
                         controller: _instantClientNameCtrl,
                         decoration: surveyInputDecoration(
-                          'Nama Klien (opsional)',
-                          icon: Icons.person_add_alt_1_outlined,
+                          'Nama Klien',
+                          icon: Icons.person_outline_rounded,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      TextFormField(
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
                         key: const ValueKey('survey_instant_client_phone'),
                         controller: _instantClientPhoneCtrl,
                         keyboardType: TextInputType.phone,
                         decoration: surveyInputDecoration(
-                          'No. Telepon Klien (opsional)',
+                          'No. Telepon',
                           icon: Icons.phone_outlined,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        key: const ValueKey('survey_instant_location'),
-                        controller: _instantLocationCtrl,
-                        decoration: surveyInputDecoration(
-                          'Alamat / Lokasi Proyek & Klien',
-                          icon: Icons.location_on_outlined,
-                        ),
-                      ),
-                    ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: const ValueKey('survey_instant_location'),
+                  controller: _instantLocationCtrl,
+                  decoration: surveyInputDecoration(
+                    'Alamat / Lokasi Proyek',
+                    icon: Icons.location_on_outlined,
                   ),
                 ),
               ],
@@ -1468,24 +1466,27 @@ class _ProjectModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.primary : Colors.transparent,
+    return SpringPressButton(
+      enabled: onTap != null,
       borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-          child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : AppColors.muted,
-              ),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: AppMotion.easeOut,
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.muted,
             ),
           ),
         ),

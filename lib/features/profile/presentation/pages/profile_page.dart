@@ -101,70 +101,34 @@ class _ProfileBodyState extends State<ProfileBody> {
   }) {
     final perms = user?.permissions ?? const <String>[];
     final isOwner = user?.isOwner ?? false;
-    showOriginPopup<void>(
-      anchorContext: anchorContext,
-      preferBelow: true,
-      width: MediaQuery.sizeOf(anchorContext).width - 32,
-      maxHeight: MediaQuery.sizeOf(anchorContext).height * 0.48,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Hak Akses Saya',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              isOwner
-                  ? 'Akun Owner memiliki akses penuh ke seluruh modul sistem.'
-                  : 'Daftar fitur yang aktif untuk akun Anda (${perms.length} izin):',
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-            const SizedBox(height: 12),
-            if (!isOwner)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.38,
-                ),
-                child: perms.isEmpty
-                    ? const Text(
-                        'Belum ada izin khusus yang ditetapkan.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-                      )
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: perms.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (_, i) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.check_circle_rounded,
-                                size: 16,
-                                color: Color(0xFF047857),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  UserPermissionConfigData.describe(perms[i]),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-              ),
-          ],
+    showGeneralDialog<void>(
+      context: anchorContext,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup Hak Akses Saya',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      transitionDuration: AppMotion.resolveDuration(
+        anchorContext,
+        AppMotion.popupDuration,
+      ),
+      pageBuilder: (ctx, _, _) => Center(
+        child: _PermissionsCenterDialog(
+          perms: perms,
+          isOwner: isOwner,
         ),
       ),
+      transitionBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.easeOut,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -400,9 +364,8 @@ class _ProfileBodyState extends State<ProfileBody> {
                               rowKey: const Key('profile_open_company_settings'),
                               icon: Icons.business_outlined,
                               accentColor: const Color(0xFF0F766E),
-                              title: 'Info Perusahaan & Website',
-                              subtitle:
-                                  'Nama aplikasi, logo sidebar, dan profil CV',
+                              title: 'Identitas Perusahaan',
+                              subtitle: 'Logo, nama & kontak kantor',
                               onTap: () => Navigator.pushNamed(
                                 context,
                                 SystemSettingsPage.routeName,
@@ -413,10 +376,10 @@ class _ProfileBodyState extends State<ProfileBody> {
                           if (showBackup)
                             _ProfileMenuTile(
                               rowKey: const Key('profile_open_database_backup'),
-                              icon: Icons.backup_outlined,
+                              icon: Icons.cloud_done_outlined,
                               accentColor: const Color(0xFFD97706),
-                              title: 'Backup Database Google Drive',
-                              subtitle: 'Jadwal otomatis & cadangkan MariaDB',
+                              title: 'Cadangan Data',
+                              subtitle: 'Jadwal & simpan salinan data',
                               onTap: () => Navigator.pushNamed(
                                 context,
                                 DatabaseBackupPage.routeName,
@@ -740,6 +703,336 @@ class _ProfileMenuTile extends StatelessWidget {
                 Icons.chevron_right_rounded,
                 size: 20,
                 color: Color(0xFF94A3B8),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PermissionsCenterDialog extends StatefulWidget {
+  final List<String> perms;
+  final bool isOwner;
+
+  const _PermissionsCenterDialog({
+    required this.perms,
+    required this.isOwner,
+  });
+
+  @override
+  State<_PermissionsCenterDialog> createState() =>
+      _PermissionsCenterDialogState();
+}
+
+class _PermissionsCenterDialogState extends State<_PermissionsCenterDialog> {
+  static const _ownerModules = <String>[
+    'dashboard',
+    'clients',
+    'projects',
+    'progress',
+    'materials',
+    'material_requests',
+    'equipments',
+    'finance',
+    'documents',
+    'invoices',
+    'reports',
+    'users',
+    'site-surveys',
+    'settings',
+  ];
+
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final rawItems = widget.isOwner
+        ? _ownerModules
+            .map(
+              (m) => '${UserPermissionConfigData.moduleLabel(m)} (Akses Penuh)',
+            )
+            .toList()
+        : widget.perms.map(UserPermissionConfigData.describe).toList();
+    final showSearch = !widget.isOwner && rawItems.length > 8;
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? rawItems
+        : rawItems.where((item) => item.toLowerCase().contains(q)).toList();
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 460,
+          maxHeight: size.height * 0.80,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              StaggeredEntrance(
+                index: 0,
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Hak Akses Saya',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (widget.isOwner) ...[
+                const SizedBox(height: 12),
+                StaggeredEntrance(
+                  index: 1,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.verified_user_rounded,
+                          color: AppColors.primary,
+                          size: 20,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Akses Penuh Pemilik Sistem',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Seluruh modul dan fitur operasional terbuka penuh.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (showSearch) ...[
+                const SizedBox(height: 12),
+                StaggeredEntrance(
+                  index: 1,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _query = v),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.ink,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Cari hak akses...',
+                      hintStyle: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF64748B),
+                      ),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 11,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              if (rawItems.isEmpty)
+                StaggeredEntrance(
+                  index: 1,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 22,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Column(
+                      children: [
+                        Icon(
+                          Icons.lock_outline_rounded,
+                          size: 28,
+                          color: AppColors.muted,
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          'Belum ada hak akses yang ditetapkan untuk akun ini',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (filtered.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 18),
+                  child: Center(
+                    child: Text(
+                      'Hak akses tidak ditemukan.',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    physics: const ClampingScrollPhysics(),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, i) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: AppColors.successSoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: Color(0xFF059669),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              filtered[i],
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              StaggeredEntrance(
+                index: 2,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SpringPressButton(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Container(
+                      height: 46,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Text(
+                        'Tutup',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

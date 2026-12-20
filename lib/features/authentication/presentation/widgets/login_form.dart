@@ -30,7 +30,6 @@ class _LoginFormState extends State<LoginForm>
   late final AnimationController _shakeCtrl;
 
   bool _showPassword = false;
-  bool _isPressed = false;
   Timer? _lockCountdownTimer;
   Duration _lockRemaining = Duration.zero;
 
@@ -175,162 +174,161 @@ class _LoginFormState extends State<LoginForm>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _ModernAuthField(
-                  label: 'USERNAME',
-                  hint: 'Contoh: admin, owner, logistik',
-                  controller: _usernameController,
-                  focusNode: _usernameFocus,
-                  icon: Icons.person_rounded,
-                  textInputAction: TextInputAction.next,
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Username tidak boleh kosong';
-                    }
-                    return null;
-                  },
+                StaggeredEntrance(
+                  index: 1,
+                  child: _ModernAuthField(
+                    label: 'USERNAME',
+                    hint: 'Contoh: admin, owner, logistik',
+                    controller: _usernameController,
+                    focusNode: _usernameFocus,
+                    icon: Icons.person_rounded,
+                    textInputAction: TextInputAction.next,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Username tidak boleh kosong';
+                      }
+                      return null;
+                    },
+                  ),
                 ),
                 const SizedBox(height: 18),
-                _ModernAuthField(
-                  label: 'KATA SANDI',
-                  hint: '••••••••',
-                  controller: _passwordController,
-                  focusNode: _passwordFocus,
-                  icon: _showPassword
-                      ? Icons.lock_open_rounded
-                      : Icons.lock_rounded,
-                  obscureText: !_showPassword,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _onSubmit(),
-                  trailing: Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Material(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(10),
-                      child: InkWell(
+                StaggeredEntrance(
+                  index: 2,
+                  child: _ModernAuthField(
+                    label: 'KATA SANDI',
+                    hint: '••••••••',
+                    controller: _passwordController,
+                    focusNode: _passwordFocus,
+                    icon: _showPassword
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_rounded,
+                    obscureText: !_showPassword,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _onSubmit(),
+                    trailing: Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SpringPressButton(
                         borderRadius: BorderRadius.circular(10),
                         onTap: () =>
                             setState(() => _showPassword = !_showPassword),
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
-                            child: Icon(
-                              _showPassword
-                                  ? Icons.visibility_off_rounded
-                                  : Icons.visibility_rounded,
-                              key: ValueKey(_showPassword),
-                              size: 18,
-                              color: _passwordFocus.hasFocus
-                                  ? AppColors.primary
-                                  : AppColors.muted,
-                            ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Kata sandi tidak boleh kosong';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 24),
-                BlocBuilder<AuthBloc, AuthState>(
-                  builder: (context, state) {
-                    final isLoading = state is AuthLoading;
-                    return GestureDetector(
-                      onTapDown: isLoading
-                          ? null
-                          : (_) => setState(() => _isPressed = true),
-                      onTapUp: (_) => setState(() => _isPressed = false),
-                      onTapCancel: () => setState(() => _isPressed = false),
-                      child: AnimatedScale(
-                        scale: _isPressed ? 0.98 : 1.0,
-                        duration: const Duration(milliseconds: 110),
-                        curve: Curves.easeOut,
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 54,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(15),
-                              gradient: isLoading
-                                  ? null
-                                  : const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Color(0xFF2563EB),
-                                        Color(0xFF1D4ED8),
-                                        Color(0xFF1E40AF),
-                                      ],
-                                    ),
-                              color: isLoading ? const Color(0xFF93C5FD) : null,
-                              boxShadow: isLoading
-                                  ? null
-                                  : const [
-                                      BoxShadow(
-                                        color: Color(0x451D4ED8),
-                                        blurRadius: 18,
-                                        offset: Offset(0, 8),
-                                      ),
-                                    ],
-                            ),
-                            child: SpringPressButton(
-                              enabled: !isLoading,
-                              borderRadius: BorderRadius.circular(15),
-                              child: ElevatedButton(
-                                onPressed: isLoading ? null : _onSubmit,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.transparent,
-                                  disabledBackgroundColor: Colors.transparent,
-                                  shadowColor: Colors.transparent,
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(15),
-                                  ),
-                                ),
-                                child: isLoading
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          color: Colors.white,
-                                          strokeWidth: 2.5,
-                                        ),
-                                      )
-                                    : Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            _lockRemaining > Duration.zero
-                                                ? 'TUNGGU ${(_lockRemaining.inSeconds ~/ 60).toString().padLeft(2, '0')}:${(_lockRemaining.inSeconds % 60).toString().padLeft(2, '0')}'
-                                                : 'MASUK',
-                                            style: const TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 1.5,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Icon(
-                                            _lockRemaining > Duration.zero
-                                                ? Icons.lock_clock_rounded
-                                                : Icons.arrow_forward_rounded,
-                                            size: 19,
-                                          ),
-                                        ],
-                                      ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 200),
+                              child: Icon(
+                                _showPassword
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                key: ValueKey(_showPassword),
+                                size: 18,
+                                color: _passwordFocus.hasFocus
+                                    ? AppColors.primary
+                                    : AppColors.muted,
                               ),
                             ),
                           ),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Kata sandi tidak boleh kosong';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(height: 24),
+                StaggeredEntrance(
+                  index: 3,
+                  child: BlocBuilder<AuthBloc, AuthState>(
+                    builder: (context, state) {
+                      final isLoading = state is AuthLoading;
+                      return SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(15),
+                            gradient: isLoading
+                                ? null
+                                : const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      Color(0xFF2563EB),
+                                      Color(0xFF1D4ED8),
+                                      Color(0xFF1E40AF),
+                                    ],
+                                  ),
+                            color: isLoading ? const Color(0xFF93C5FD) : null,
+                            boxShadow: isLoading
+                                ? null
+                                : const [
+                                    BoxShadow(
+                                      color: Color(0x451D4ED8),
+                                      blurRadius: 18,
+                                      offset: Offset(0, 8),
+                                    ),
+                                  ],
+                          ),
+                          child: SpringPressButton(
+                            enabled: !isLoading,
+                            borderRadius: BorderRadius.circular(15),
+                            child: ElevatedButton(
+                              onPressed: isLoading ? null : _onSubmit,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                disabledBackgroundColor: Colors.transparent,
+                                shadowColor: Colors.transparent,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              child: isLoading
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                        strokeWidth: 2.5,
+                                      ),
+                                    )
+                                  : Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          _lockRemaining > Duration.zero
+                                              ? 'TUNGGU ${(_lockRemaining.inSeconds ~/ 60).toString().padLeft(2, '0')}:${(_lockRemaining.inSeconds % 60).toString().padLeft(2, '0')}'
+                                              : 'MASUK',
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 1.5,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Icon(
+                                          _lockRemaining > Duration.zero
+                                              ? Icons.lock_clock_rounded
+                                              : Icons.arrow_forward_rounded,
+                                          size: 19,
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
