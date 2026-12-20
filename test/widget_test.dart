@@ -4560,24 +4560,47 @@ void main() {
           );
         });
 
-        AppServices.initForTesting(
+        final services = AppServices.initForTesting(
           db: db,
           tokenStore: MemoryTokenStore('tok-docs'),
           httpClient: mockHttp,
         );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner Test',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-docs',
+          permissions: [
+            AppPermissions.documentsView,
+            AppPermissions.documentsCreate,
+            AppPermissions.documentsDelete,
+          ],
+        );
 
         await tester.pumpWidget(const MaterialApp(home: DocumentsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.text('Manajemen Dokumen'), findsOneWidget);
         expect(
           find.byKey(const Key('documents_monitor_strip')),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('documents_tab_0')), findsOneWidget);
-        expect(find.byKey(const Key('documents_tab_1')), findsOneWidget);
+        expect(find.byKey(const Key('documents_tab_0')), findsNothing);
+        expect(find.byKey(const Key('documents_tab_1')), findsNothing);
+        expect(
+          find.byKey(const Key('documents_archive_icon_button')),
+          findsOneWidget,
+        );
         expect(find.text('Kontrak SPK Utama'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('Kontrak SPK Utama'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Kontrak SPK Utama'));
         await tester.pumpAndSettle();
         expect(find.text('Buka / Pratinjau Berkas'), findsOneWidget);
@@ -4587,9 +4610,12 @@ void main() {
         ).pop();
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('documents_tab_1')));
+        await tester.tap(
+          find.byKey(const Key('documents_archive_icon_button')),
+        );
         await tester.pumpAndSettle();
         expect(lastTab, 'archived');
+        expect(find.text('Arsip Dokumen'), findsOneWidget);
         expect(find.text('Arsip SPK Lama'), findsOneWidget);
 
         await _disposeTestServices(tester);
@@ -5093,16 +5119,24 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: ReportsExportPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        expect(find.text('Pusat Laporan & Ekspor'), findsOneWidget);
+        expect(find.text('Laporan Proyek'), findsOneWidget);
         expect(find.byKey(const Key('reports_monitor_strip')), findsOneWidget);
-        expect(find.text('Jenis Laporan'), findsOneWidget);
+        expect(find.text('Jenis Laporan Aktif'), findsOneWidget);
         expect(find.text('Total Data'), findsOneWidget);
-        expect(find.text('Riwayat Ekspor'), findsWidgets);
+        expect(find.text('Riwayat Unduh'), findsOneWidget);
         expect(find.text('Hari Ini'), findsOneWidget);
         expect(find.text('Bulan Ini'), findsOneWidget);
 
         // Searchable project bottom sheet
+        await tester.ensureVisible(
+          find.byKey(const Key('reports_project_filter_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const Key('reports_project_filter_button')),
         );

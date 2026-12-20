@@ -23,7 +23,9 @@ import '../../domain/use_cases/upload_document_use_case.dart';
 import '../blocs/documents_bloc.dart';
 
 class DocumentsPage extends StatefulWidget {
-  const DocumentsPage({super.key});
+  final bool archivedOnly;
+
+  const DocumentsPage({super.key, this.archivedOnly = false});
 
   static const String routeName = '/documents';
 
@@ -32,8 +34,8 @@ class DocumentsPage extends StatefulWidget {
 }
 
 class _DocumentsPageState extends State<DocumentsPage> {
-  int _tabIndex = 0; // 0 = active, 1 = archived
-  int _tabDirection = 1;
+  late int _tabIndex; // 0 = active, 1 = archived
+  final int _tabDirection = 1;
   final _projectsRepo = ProjectsRepository();
   final _searchCtrl = TextEditingController();
   late final DocumentsBloc _bloc;
@@ -63,6 +65,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
   @override
   void initState() {
     super.initState();
+    _tabIndex = widget.archivedOnly ? 1 : 0;
     final repository = DocumentsRepository();
     _uploadDocumentUseCase = UploadDocumentUseCase(repository);
     _bloc = DocumentsBloc(
@@ -134,23 +137,23 @@ class _DocumentsPageState extends State<DocumentsPage> {
               'Lihat total berkas proyek, jumlah dokumen aktif, dan yang tersimpan di arsip.',
           borderRadius: 18,
         ),
-        if (canArchiveView)
+        if (canArchiveView && !widget.archivedOnly)
           SpotlightStep(
             targetKey: _tourArchiveKey,
             icon: Icons.inventory_2_outlined,
             title: 'Ikon Arsip Dokumen',
             description:
-                'Ketuk ikon arsip ini untuk beralih cepat antara Dokumen Aktif dan Dokumen Diarsipkan.',
+                'Ketuk ikon arsip di pojok kanan atas untuk membuka halaman Arsip Dokumen tersendiri.',
             borderRadius: 20,
           ),
-        if (canCreate)
+        if (canCreate && !widget.archivedOnly)
           SpotlightStep(
             targetKey: _tourUploadKey,
             icon: Icons.upload_file_rounded,
             title: 'Unggah Dokumen Baru',
             description:
-                'Ketuk + Unggah untuk menyimpan kontrak, gambar kerja, RAB, atau laporan proyek.',
-            borderRadius: 20,
+                'Ketuk tombol mengambang + Unggah di kanan bawah untuk menyimpan kontrak, gambar kerja, RAB, atau laporan proyek.',
+            borderRadius: 24,
           ),
         SpotlightStep(
           targetKey: _tourFilterKey,
@@ -540,99 +543,102 @@ class _DocumentsPageState extends State<DocumentsPage> {
         builder: (context, state) {
           return Scaffold(
             backgroundColor: Colors.white,
+            floatingActionButton: canCreate && !widget.archivedOnly
+                ? Container(
+                    key: _tourUploadKey,
+                    child: SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _openUploadSheet(),
+                      child: Container(
+                        key: const Key('documents_upload_button'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x33000080),
+                              blurRadius: 14,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.upload_file_rounded,
+                              size: 19,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Unggah',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
             body: SafeArea(
               bottom: false,
               child: Column(
                 children: [
                   ProgressModernHeader(
                     eyebrow: '',
-                    title: 'Manajemen Dokumen',
+                    title: widget.archivedOnly
+                        ? 'Arsip Dokumen'
+                        : 'Manajemen Dokumen',
                     backButtonKey: const Key('documents_back_button'),
                     onBack: () => Navigator.maybePop(context),
                     solidCard: true,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SpringPressButton(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () => _startSpotlightTour(force: true),
-                          child: Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: const Color(0xFFBFDBFE),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.help_outline_rounded,
-                              size: 18,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ),
-                        if (canArchiveView) ...[
-                          const SizedBox(width: 6),
-                          Tooltip(
-                            message: _tabIndex == 1
-                                ? 'Kembali ke Dokumen Aktif'
-                                : 'Lihat Arsip Dokumen',
+                    trailing: canArchiveView && !widget.archivedOnly
+                        ? Tooltip(
+                            message: 'Lihat Arsip Dokumen',
                             child: Container(
                               key: _tourArchiveKey,
                               child: SpringPressButton(
                                 key: const Key('documents_archive_icon_button'),
                                 borderRadius: BorderRadius.circular(999),
-                                onTap: () {
-                                  setState(() {
-                                    _tabDirection = _tabIndex == 0 ? 1 : -1;
-                                    _tabIndex = _tabIndex == 0 ? 1 : 0;
-                                  });
-                                  _load();
+                                onTap: () async {
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const DocumentsPage(
+                                        archivedOnly: true,
+                                      ),
+                                    ),
+                                  );
+                                  if (mounted) unawaited(_load());
                                 },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  curve: AppMotion.easeOut,
-                                  width: 34,
-                                  height: 34,
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
                                   decoration: BoxDecoration(
-                                    color: _tabIndex == 1
-                                        ? AppColors.warningSoft
-                                        : const Color(0xFFF1F5F9),
+                                    color: const Color(0xFFF1F5F9),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: _tabIndex == 1
-                                          ? const Color(0xFFFCD34D)
-                                          : const Color(0xFFE2E8F0),
+                                      color: const Color(0xFFE2E8F0),
                                     ),
                                   ),
-                                  child: Icon(
-                                    _tabIndex == 1
-                                        ? Icons.unarchive_outlined
-                                        : Icons.inventory_2_outlined,
-                                    size: 17,
-                                    color: _tabIndex == 1
-                                        ? const Color(0xFFB45309)
-                                        : AppColors.ink,
+                                  child: const Icon(
+                                    Icons.inventory_2_outlined,
+                                    size: 18,
+                                    color: AppColors.primary,
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                        if (canCreate) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            key: _tourUploadKey,
-                            child: _ModernDocUploadButton(
-                              key: const Key('documents_upload_button'),
-                              onTap: () => _openUploadSheet(),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                          )
+                        : null,
                   ),
                   Expanded(
                     child: ColoredBox(
@@ -644,7 +650,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: ClampingScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
                           children: [
                             _buildMonitorStrip(state.documents),
                     const SizedBox(height: 10),
@@ -762,8 +768,6 @@ class _DocumentsPageState extends State<DocumentsPage> {
                             )
                           : const SizedBox.shrink(),
                     ),
-                    const SizedBox(height: 10),
-                    _buildSegmentedTabs(),
                     const SizedBox(height: 10),
                     Container(
                       key: _tourFilterKey,
@@ -1183,59 +1187,6 @@ class _DocumentsPageState extends State<DocumentsPage> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildSegmentedTabs() {
-    Widget tabBtn(int idx, String label) {
-      final selected = _tabIndex == idx;
-      return Expanded(
-        child: Material(
-          color: selected ? const Color(0xFF1D4ED8) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            key: Key('documents_tab_$idx'),
-            borderRadius: BorderRadius.circular(10),
-            onTap: () {
-              if (_tabIndex == idx) return;
-              setState(() {
-                _tabDirection = idx > _tabIndex ? 1 : -1;
-                _tabIndex = idx;
-              });
-              _load();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              child: Center(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : AppColors.muted,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          tabBtn(0, 'Aktif'),
-          const SizedBox(width: 4),
-          tabBtn(1, 'Diarsipkan'),
-        ],
       ),
     );
   }
@@ -2568,61 +2519,3 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
   }
 }
 
-class _ModernDocUploadButton extends StatefulWidget {
-  final VoidCallback onTap;
-
-  const _ModernDocUploadButton({super.key, required this.onTap});
-
-  @override
-  State<_ModernDocUploadButton> createState() => _ModernDocUploadButtonState();
-}
-
-class _ModernDocUploadButtonState extends State<_ModernDocUploadButton> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) {
-        setState(() => _pressed = false);
-        widget.onTap();
-      },
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.94 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1D4ED8),
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x331D4ED8),
-                blurRadius: 8,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.upload_file_rounded, size: 16, color: Colors.white),
-              SizedBox(width: 5),
-              Text(
-                'Unggah',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
