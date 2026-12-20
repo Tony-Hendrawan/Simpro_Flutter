@@ -15,6 +15,7 @@ import 'features/finance/presentation/pages/finance_page.dart';
 import 'features/invoices/presentation/pages/invoices_page.dart';
 import 'features/material_requests/presentation/pages/material_requests_page.dart';
 import 'features/materials/presentation/pages/materials_page.dart';
+import 'features/materials/presentation/pages/project_materials_page.dart';
 import 'features/profile/presentation/pages/profile_page.dart';
 import 'features/progress/presentation/pages/progress_history_page.dart';
 import 'features/progress/presentation/pages/progress_report_page.dart';
@@ -206,7 +207,7 @@ class SimproApp extends StatelessWidget {
           ),
       MaterialsPage.projectItemsRouteName: (_) => const PermissionGuard(
             permission: AppPermissions.materialsView,
-            child: MaterialsPage(initialTabIndex: 1),
+            child: ProjectMaterialsPage(),
           ),
       MaterialRequestsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.materialRequestsView,

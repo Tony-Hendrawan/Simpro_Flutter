@@ -3326,12 +3326,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final tabView = tester.widget<TabBarView>(find.byType(TabBarView));
-        expect(tabView.controller?.index, 1);
         expect(
-          find.byKey(const Key('materials_segmented_tabs')),
+          find.byKey(const Key('project_materials_list')),
           findsOneWidget,
         );
+        expect(find.text('Total Nilai Belanja Proyek'), findsOneWidget);
+        expect(find.text('Total Pembelian'), findsOneWidget);
+        expect(find.text('Proyek Penerima'), findsOneWidget);
+        expect(find.byType(TabBarView), findsNothing);
 
         // Non-owner ditolak di /material-approvals
         await tester.pumpWidget(const SizedBox.shrink());
