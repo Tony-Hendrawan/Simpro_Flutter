@@ -1829,8 +1829,12 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: SystemSettingsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        expect(find.text('Identitas Perusahaan'), findsOneWidget);
+        expect(find.text('Pengaturan'), findsOneWidget);
         expect(find.byType(SwitchListTile), findsNothing);
         expect(tester.takeException(), isNull);
 

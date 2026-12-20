@@ -6,12 +6,16 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/media/auth_media_service.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_motion.dart';
+import '../../../../core/ui/modern_select_field.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
+import 'database_backup_page.dart';
 import '../../data/repositories/system_settings_repository.dart';
 import '../../domain/entities/system_settings_entity.dart';
 import '../../domain/use_cases/get_system_settings_use_case.dart';
@@ -40,6 +44,10 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   late final SystemSettingsBloc _bloc;
   bool _photoRequired = false;
   bool _canEdit = false;
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+  final _tourSummaryKey = GlobalKey();
+  final _tourSaveKey = GlobalKey();
   String? _appLogoUrl;
   bool _hasCustomLogo = false;
   bool _removeLogo = false;
@@ -54,6 +62,43 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
       getSettingsUseCase: GetSystemSettingsUseCase(repository),
       saveSettingsUseCase: SaveSystemSettingsUseCase(repository),
     )..add(const SystemSettingsLoadRequested());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_tourChecked) {
+        _tourChecked = true;
+        unawaited(_startSpotlightTour(force: false));
+      }
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'system_settings_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.business_rounded,
+          title: 'Identitas Perusahaan',
+          description:
+              'Ringkasan nama aplikasi, logo, dan nama usaha yang tampil pada halaman depan dan laporan.',
+          borderRadius: 18,
+        ),
+        if (_canEdit)
+          SpotlightStep(
+            targetKey: _tourSaveKey,
+            icon: Icons.save_rounded,
+            title: 'Simpan Perubahan',
+            description:
+                'Setelah mengubah logo atau kontak perusahaan, ketuk tombol ini agar perubahan langsung aktif.',
+            borderRadius: 16,
+          ),
+      ],
+    );
   }
 
   @override
@@ -288,10 +333,28 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
           children: [
             ProgressModernHeader(
               eyebrow: '',
-              title: 'Identitas Perusahaan',
+              title: 'Pengaturan',
               backButtonKey: const Key('settings_back_button'),
               onBack: () => Navigator.maybePop(context),
               solidCard: true,
+              trailing: SpringPressButton(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _startSpotlightTour(force: true),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: const Icon(
+                    Icons.help_outline_rounded,
+                    size: 18,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
             ),
             Expanded(
               child: BlocConsumer<SystemSettingsBloc, SystemSettingsState>(
@@ -365,8 +428,245 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                       Expanded(
                         child: ListView(
                           physics: const ClampingScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
                           children: [
+                            StaggeredEntrance(
+                              index: 0,
+                              child: Container(
+                                key: _tourSummaryKey,
+                                padding: const EdgeInsets.all(15),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF000080),
+                                      Color(0xFF1E3A8A),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius: BorderRadius.circular(18),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x26000080),
+                                      blurRadius: 14,
+                                      offset: Offset(0, 5),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.16,
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: const Icon(
+                                        Icons.business_rounded,
+                                        color: Colors.white,
+                                        size: 22,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _appNameCtrl.text.trim().isEmpty
+                                                ? 'SIMPRO'
+                                                : _appNameCtrl.text.trim(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 16.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _nameCtrl.text.trim().isEmpty
+                                                ? 'Nama usaha belum diisi'
+                                                : _nameCtrl.text.trim(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFFDCE7FF),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            if (!_canEdit) ...[
+                              Container(
+                                padding: const EdgeInsets.all(11),
+                                margin: const EdgeInsets.only(bottom: 10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warningSoft,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFFCD34D),
+                                  ),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 17,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Mode Lihat Saja — hubungi Admin atau Direktur untuk mengubah.',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF92400E),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            SpringPressButton(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setState(
+                                () => _guideExpanded = !_guideExpanded,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.lightbulb_outline_rounded,
+                                      size: 16,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Panduan singkat pemakaian',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    AnimatedRotation(
+                                      turns: _guideExpanded ? 0.5 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      curve: AppMotion.easeOut,
+                                      child: const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 18,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: AppMotion.easeOut,
+                              alignment: Alignment.topCenter,
+                              child: _guideExpanded
+                                  ? Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(top: 6),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primarySoft,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFBFDBFE),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Isi nama aplikasi, logo, dan kontak perusahaan di sini. Data ini otomatis dipakai pada halaman depan, invoice, dan laporan.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.4,
+                                              color: AppColors.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          SpringPressButton(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            onTap: () => _startSpotlightTour(
+                                              force: true,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 11,
+                                                    vertical: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.play_arrow_rounded,
+                                                    size: 15,
+                                                    color: Colors.white,
+                                                  ),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Mulai Tur Panduan',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            const SizedBox(height: 12),
                             Form(
                               key: _formKey,
                               child: Column(
@@ -734,11 +1034,83 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                               index: 2,
                               child: _buildLetterheadPreviewCard(),
                             ),
+                            if (AccessControl.isOwner ||
+                                AccessControl.canPermission(
+                                  AppPermissions.settingsBackupDatabase,
+                                )) ...[
+                              const SizedBox(height: 12),
+                              SpringPressButton(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const DatabaseBackupPage(),
+                                  ),
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primarySoft,
+                                          borderRadius: BorderRadius.circular(
+                                            11,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.cloud_done_outlined,
+                                          size: 20,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      const Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Cadangan Rutin Data',
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.ink,
+                                              ),
+                                            ),
+                                            Text(
+                                              'Atur jadwal simpan salinan data otomatis.',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppColors.muted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: AppColors.muted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       if (_canEdit)
                         Container(
+                          key: _tourSaveKey,
                           padding: EdgeInsets.fromLTRB(
                             16,
                             12,
@@ -936,32 +1308,13 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   }
 
   InputDecoration _deco(String hint, IconData icon) {
-    return InputDecoration(
+    return appCleanInputDecoration('', icon: icon).copyWith(
       hintText: hint,
+      labelText: null,
       hintStyle: const TextStyle(
-        fontSize: 13.5,
+        fontSize: 13,
         fontWeight: FontWeight.w400,
         color: Color(0xFF64748B),
-      ),
-      filled: true,
-      fillColor: const Color(0xFFF8FAFC),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      prefixIcon: Icon(icon, size: 19, color: AppColors.muted),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.danger, width: 1.3),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.danger, width: 1.6),
       ),
     );
   }

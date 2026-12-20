@@ -92,11 +92,11 @@ class UserPermissionConfigData {
       case 'material_requests.view_all':
         return 'Melihat seluruh pengajuan material dari semua pemohon';
       case 'material_requests.approve':
-        return 'Memvalidasi, menyetujui, menolak, dan memproses pengajuan material';
+        return 'Halaman Validasi Material: menyetujui, menolak, dan memvalidasi pengajuan material';
       case 'material_requests.create':
         return 'Membuat pengajuan pembelian material atau peminjaman alat baru';
       case 'material_requests.edit':
-        return 'Menyetujui, menolak, mengunggah nota, dan memproses pengajuan material';
+        return 'Mengunggah nota pembelian, bukti bayar, dan memperbarui pengajuan material';
       case 'material_requests.delete':
         return 'Membatalkan atau menghapus pengajuan material yang masih menunggu';
       case 'equipments.view':
@@ -144,19 +144,19 @@ class UserPermissionConfigData {
       case 'site-surveys.view':
         return 'Melihat daftar hasil survei lokasi beserta foto dan dokumentasinya';
       case 'site-surveys.requests.view':
-        return 'Melihat pengajuan survei yang dibuat oleh akun sendiri';
+        return 'Halaman Pengajuan Survei: melihat pengajuan survei milik sendiri';
       case 'site-surveys.requests.view_all':
-        return 'Melihat seluruh pengajuan survei dari semua pemohon';
+        return 'Halaman Pengajuan Survei: melihat seluruh pengajuan survei dari semua pemohon';
       case 'site-surveys.requests.create':
-        return 'Membuat pengajuan survei lokasi baru';
+        return 'Halaman Pengajuan Survei: membuat pengajuan survei lokasi baru';
       case 'site-surveys.requests.edit':
-        return 'Mengubah draf atau pengajuan survei yang perlu direvisi';
+        return 'Halaman Pengajuan Survei: mengubah draf atau revisi pengajuan survei';
       case 'site-surveys.create':
         return 'Membuat dan mengirimkan laporan survei lokasi baru';
       case 'site-surveys.edit':
         return 'Mengubah atau merevisi laporan survei lokasi yang belum disetujui';
       case 'site-surveys.approve':
-        return 'Meninjau, menyetujui, atau menolak laporan survei lokasi';
+        return 'Halaman Validasi Survei: meninjau, menyetujui, atau menolak laporan survei lokasi';
       case 'site-surveys.delete':
         return 'Menghapus laporan survei lokasi dari sistem';
       case 'site-surveys.photo_setting':
