@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/ui/core_ui.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
@@ -42,6 +43,17 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   List<EquipmentEntity> _allEquipmentsSnapshot = const [];
   String _statusFilter = '';
   String _rentalStatusFilter = '';
+  int? _selectedProjectId;
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+
+  final _tourKpiKey = GlobalKey();
+  final _tourTabsKey = GlobalKey();
+  final _tourAddKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourContentKey = GlobalKey();
+  final _tourRentalFilterKey = GlobalKey();
+  final _tourRentalContentKey = GlobalKey();
 
   List<EquipmentEntity> get _equipments => _bloc.state.equipments;
   List<EquipmentRentalEntity> get _rentals => _bloc.state.rentals;
@@ -82,6 +94,157 @@ class _EquipmentsPageState extends State<EquipmentsPage>
         result.equipments.isNotEmpty) {
       _allEquipmentsSnapshot = result.equipments;
     }
+
+    if (mounted && !_tourChecked && _tabCtrl.index == 0) {
+      _tourChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startSpotlightTour(force: false));
+      });
+    }
+  }
+
+  Future<void> _switchTabForTour(int index) async {
+    if (!mounted) return;
+    if (_tabCtrl.index == index) return;
+    _tabCtrl.animateTo(
+      index,
+      duration: const Duration(milliseconds: 220),
+      curve: AppMotion.easeOut,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 280));
+    if (!mounted) return;
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final startTab = _tabCtrl.index;
+    final hasEquipments = _visibleEquipments.isNotEmpty;
+    final hasRentals = _visibleRentals.isNotEmpty;
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.equipmentsCreate,
+    );
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'equipments_page',
+      userId: userId,
+      force: force,
+      onDone: () {
+        if (mounted && _tabCtrl.index != startTab) {
+          _tabCtrl.animateTo(
+            startTab,
+            duration: const Duration(milliseconds: 220),
+            curve: AppMotion.easeOut,
+          );
+        }
+      },
+      steps: [
+        SpotlightStep(
+          targetKey: _tourKpiKey,
+          icon: Icons.summarize_outlined,
+          title: 'Ringkasan Alat Berat',
+          description:
+              'Pantau jumlah total alat, berapa unit yang sedang dipakai di proyek, dan yang tersedia atau sedang diservis.',
+          borderRadius: 16,
+          onBeforeShow: () => _switchTabForTour(0),
+        ),
+        SpotlightStep(
+          targetKey: _tourTabsKey,
+          icon: Icons.tab_rounded,
+          title: 'Pindah Tampilan Alat',
+          description:
+              'Gunakan tab ini untuk berpindah antara Daftar Alat yang aktif dan Riwayat Sewa proyek.',
+          borderRadius: 14,
+          onBeforeShow: () => _switchTabForTour(0),
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourAddKey,
+            icon: Icons.add_box_outlined,
+            title: 'Tambah Alat Baru',
+            description:
+                'Ketuk tombol + Alat untuk mendaftarkan alat berat atau aset baru dengan kode otomatis.',
+            borderRadius: 20,
+            onBeforeShow: () => _switchTabForTour(0),
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Filter Proyek & Status',
+          description:
+              'Pilih proyek tujuan atau saring alat berdasarkan status Dipinjam, Tersedia, atau Semua.',
+          borderRadius: 16,
+          onBeforeShow: () => _switchTabForTour(0),
+        ),
+        SpotlightStep(
+          targetKey: _tourContentKey,
+          icon: Icons.construction_rounded,
+          title: hasEquipments
+              ? 'Kirim / Kembalikan Alat'
+              : 'Daftar Alat Kosong',
+          description: hasEquipments
+              ? 'Ketuk tombol Kirim ke Proyek atau Kembalikan untuk langsung memperbarui lokasi dan status alat.'
+              : 'Belum ada alat yang terdaftar. Nanti daftar alat dan tombol Kirim / Kembalikan akan tampil di sini.',
+          borderRadius: 16,
+          onBeforeShow: () => _switchTabForTour(0),
+        ),
+        SpotlightStep(
+          targetKey: _tourRentalFilterKey,
+          icon: Icons.history_rounded,
+          title: 'Riwayat Sewa Proyek',
+          description:
+              'Saring riwayat pemakaian alat berdasarkan Sedang Berjalan atau Sudah Kembali.',
+          borderRadius: 16,
+          onBeforeShow: () => _switchTabForTour(1),
+        ),
+        SpotlightStep(
+          targetKey: _tourRentalContentKey,
+          icon: Icons.receipt_long_outlined,
+          title: hasRentals
+              ? 'Detail Lama Sewa & Biaya'
+              : 'Riwayat Masih Kosong',
+          description: hasRentals
+              ? 'Ketuk kartu riwayat untuk melihat lama sewa, proyek tujuan, dan total biaya pemakaian.'
+              : 'Belum ada riwayat sewa alat. Catatan pemakaian proyek akan tampil otomatis di sini.',
+          borderRadius: 16,
+          onBeforeShow: () => _switchTabForTour(1),
+        ),
+      ],
+    );
+  }
+
+  List<ModernSelectOption<int?>> _projectFilterOptions() {
+    final source = _allEquipmentsSnapshot.isNotEmpty
+        ? _allEquipmentsSnapshot
+        : _equipments;
+    final map = <int, String>{};
+    for (final eq in source) {
+      final pid = eq.currentProjectId;
+      final pname = eq.projectName?.trim() ?? '';
+      if (pid != null && pid > 0 && pname.isNotEmpty) {
+        map[pid] = pname;
+      }
+    }
+    final sorted = map.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    return [
+      const ModernSelectOption<int?>(
+        value: null,
+        label: 'Semua Proyek',
+        subtitle: 'Tampilkan alat di semua lokasi',
+        icon: Icons.apps_rounded,
+      ),
+      ...sorted.map(
+        (e) => ModernSelectOption<int?>(
+          value: e.key,
+          label: e.value,
+          icon: Icons.apartment_rounded,
+        ),
+      ),
+    ];
   }
 
   void _onSearchChanged(String value) {
@@ -192,6 +355,10 @@ class _EquipmentsPageState extends State<EquipmentsPage>
     return _equipments.where((eq) {
       if (_statusFilter.isNotEmpty &&
           eq.status.toLowerCase() != _statusFilter) {
+        return false;
+      }
+      if (_selectedProjectId != null &&
+          eq.currentProjectId != _selectedProjectId) {
         return false;
       }
       if (query.isEmpty) return true;
@@ -577,41 +744,70 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                     backButtonKey: const Key('equipments_back_button'),
                     onBack: () => Navigator.maybePop(context),
                     solidCard: true,
-                    trailing: canCreate
-                        ? Material(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(99),
-                            child: InkWell(
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        if (canCreate) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            key: _tourAddKey,
+                            child: SpringPressButton(
                               onTap: _openCreateModal,
-                              borderRadius: BorderRadius.circular(99),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
                                   vertical: 7,
                                 ),
-                                child: Row(
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
                                       Icons.add_rounded,
                                       size: 16,
-                                      color: Color(0xFF1D4ED8),
+                                      color: Colors.white,
                                     ),
-                                    SizedBox(width: 4),
+                                    SizedBox(width: 3),
                                     Text(
-                                      'Tambah',
+                                      'Alat',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
-                                        color: Color(0xFF1D4ED8),
+                                        color: Colors.white,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                          )
-                        : null,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                   _buildKpiStrip(),
                   _buildSegmentedTabs(),
@@ -647,47 +843,133 @@ class _EquipmentsPageState extends State<EquipmentsPage>
 
     return Container(
       color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-      child: Row(
-        children: [
-          _KpiMiniCard(
-            label: 'Total',
-            value: '$total',
-            textColor: const Color(0xFF1E293B),
-            bgColor: const Color(0xFFF8FAFC),
-            borderColor: const Color(0xFFE2E8F0),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: StaggeredEntrance(
+        index: 0,
+        child: Container(
+          key: _tourKpiKey,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x26000080),
+                blurRadius: 14,
+                offset: Offset(0, 5),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          _KpiMiniCard(
-            label: 'Tersedia',
-            value: '$available',
-            textColor: const Color(0xFF059669),
-            bgColor: const Color(0xFFECFDF5),
-            borderColor: const Color(0xFFA7F3D0),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total Alat',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDCE7FF),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$total Unit',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Dipakai di Proyek',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Color(0xFFDCE7FF),
+                            ),
+                          ),
+                          Text(
+                            '$borrowed',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Tersedia / Servis',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Color(0xFFDCE7FF),
+                            ),
+                          ),
+                          Text(
+                            '$available / $serviced',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          _KpiMiniCard(
-            label: 'Dipinjam',
-            value: '$borrowed',
-            textColor: const Color(0xFF1D4ED8),
-            bgColor: const Color(0xFFEFF6FF),
-            borderColor: const Color(0xFFBFDBFE),
-          ),
-          const SizedBox(width: 8),
-          _KpiMiniCard(
-            label: 'Servis',
-            value: '$serviced',
-            textColor: const Color(0xFFD97706),
-            bgColor: const Color(0xFFFFFBEB),
-            borderColor: const Color(0xFFFDE68A),
-          ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildSegmentedTabs() {
     return Container(
+      key: _tourTabsKey,
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: Container(
@@ -705,12 +987,12 @@ class _EquipmentsPageState extends State<EquipmentsPage>
             return Row(
               children: [
                 _SegmentedTabItem(
-                  label: 'Inventaris Alat',
+                  label: 'Daftar Alat',
                   selected: current == 0,
                   onTap: () => _tabCtrl.animateTo(
                     0,
                     duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
+                    curve: AppMotion.easeOut,
                   ),
                 ),
                 _SegmentedTabItem(
@@ -719,7 +1001,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                   onTap: () => _tabCtrl.animateTo(
                     1,
                     duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
+                    curve: AppMotion.easeOut,
                   ),
                 ),
               ],
@@ -799,33 +1081,155 @@ class _EquipmentsPageState extends State<EquipmentsPage>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _buildSearchField(hint: 'Cari nama, kode alat, atau proyek...'),
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children:
-                  const [
-                    ('', 'Semua'),
-                    ('tersedia', 'Tersedia'),
-                    ('dipinjam', 'Dipinjam'),
-                    ('diservis', 'Diservis'),
-                  ].map((f) {
-                    final selected = _statusFilter == f.$1;
-                    final count = counts[f.$1] ?? 0;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _FilterPillButton(
-                        label: '${f.$2} ($count)',
-                        selected: selected,
-                        onTap: () {
-                          setState(() => _statusFilter = f.$1);
-                          unawaited(_load());
-                        },
+          // Panduan singkat collapsible untuk user non-IT
+          SpringPressButton(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _guideExpanded = !_guideExpanded),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.lightbulb_outline_rounded,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Panduan singkat pemakaian',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
                       ),
-                    );
-                  }).toList(),
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _guideExpanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    curve: AppMotion.easeOut,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
             ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: AppMotion.easeOut,
+            alignment: Alignment.topCenter,
+            child: _guideExpanded
+                ? Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Pantau lokasi alat berat proyek dari sini. Gunakan tombol Kirim ke Proyek saat alat dipakai, atau Kembalikan saat pemakaian selesai.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 15,
+                                  color: Colors.white,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Mulai Tur Panduan',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const SizedBox(height: 10),
+          Column(
+            key: _tourFilterKey,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildSearchField(hint: 'Cari nama, kode alat, atau proyek...'),
+              const SizedBox(height: 8),
+              ModernSelectField<int?>(
+                label: 'Proyek Tujuan',
+                hint: 'Semua Proyek',
+                icon: Icons.apartment_rounded,
+                value: _selectedProjectId,
+                options: _projectFilterOptions(),
+                onChanged: (v) => setState(() => _selectedProjectId = v),
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children:
+                      const [
+                        ('dipinjam', 'Dipinjam'),
+                        ('tersedia', 'Tersedia'),
+                        ('', 'Semua'),
+                      ].map((f) {
+                        final selected = _statusFilter == f.$1;
+                        final count = counts[f.$1] ?? 0;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _FilterPillButton(
+                            label: '${f.$2} ($count)',
+                            selected: selected,
+                            onTap: () {
+                              setState(() => _statusFilter = f.$1);
+                              unawaited(_load());
+                            },
+                          ),
+                        );
+                      }).toList(),
+                ),
+              ),
+            ],
           ),
           if (_fromCache)
             Padding(
@@ -866,26 +1270,43 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           else if (_error != null && items.isEmpty)
             AppErrorCard(message: _error!, onRetry: _load)
           else if (items.isEmpty)
-            _EquipmentsEmptyState(
-              icon: Icons.construction_rounded,
-              title: _statusFilter.isNotEmpty || _searchCtrl.text.isNotEmpty
-                  ? 'Tidak ada alat yang cocok'
-                  : 'Belum ada data alat berat & aset',
-              subtitle: _statusFilter.isNotEmpty || _searchCtrl.text.isNotEmpty
-                  ? 'Coba ubah kata kunci pencarian atau reset filter status.'
-                  : 'Tambahkan inventaris alat baru untuk mulai memantau pemakaian di proyek.',
-              onReset: (_statusFilter.isNotEmpty || _searchCtrl.text.isNotEmpty)
-                  ? () {
-                      _searchCtrl.clear();
-                      setState(() => _statusFilter = '');
-                      unawaited(_load());
-                    }
-                  : null,
+            Container(
+              key: _tourContentKey,
+              child: _EquipmentsEmptyState(
+                icon: Icons.construction_rounded,
+                title:
+                    _statusFilter.isNotEmpty ||
+                        _searchCtrl.text.isNotEmpty ||
+                        _selectedProjectId != null
+                    ? 'Tidak ada alat yang cocok'
+                    : 'Belum ada data alat berat & aset',
+                subtitle:
+                    _statusFilter.isNotEmpty ||
+                        _searchCtrl.text.isNotEmpty ||
+                        _selectedProjectId != null
+                    ? 'Coba ubah kata kunci pencarian atau reset filter.'
+                    : 'Tambahkan inventaris alat baru untuk mulai memantau pemakaian di proyek.',
+                onReset:
+                    (_statusFilter.isNotEmpty ||
+                        _searchCtrl.text.isNotEmpty ||
+                        _selectedProjectId != null)
+                    ? () {
+                        _searchCtrl.clear();
+                        setState(() {
+                          _statusFilter = '';
+                          _selectedProjectId = null;
+                        });
+                        unawaited(_load());
+                      }
+                    : null,
+              ),
             )
           else
-            ...items.map((eq) {
+            ...items.asMap().entries.map((entry) {
+              final eq = entry.value;
               final st = _statusStyle(eq.status);
               return Container(
+                key: entry.key == 0 ? _tourContentKey : null,
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -1016,9 +1437,13 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                                   Icons.swap_horiz_rounded,
                                   size: 15,
                                 ),
-                                label: const Text(
-                                  'Ubah Status / Lokasi',
-                                  style: TextStyle(
+                                label: Text(
+                                  eq.status.toLowerCase() == 'tersedia'
+                                      ? 'Kirim ke Proyek'
+                                      : (eq.status.toLowerCase() == 'dipinjam'
+                                            ? 'Kembalikan'
+                                            : 'Ubah Status / Lokasi'),
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -1062,13 +1487,14 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           _buildSearchField(hint: 'Cari riwayat alat atau proyek...'),
           const SizedBox(height: 10),
           SingleChildScrollView(
+            key: _tourRentalFilterKey,
             scrollDirection: Axis.horizontal,
             child: Row(
               children:
                   const [
                     ('', 'Semua'),
-                    ('active', 'Sedang Dipakai'),
-                    ('returned', 'Dikembalikan'),
+                    ('active', 'Sedang Berjalan'),
+                    ('returned', 'Sudah Kembali'),
                   ].map((f) {
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -1087,25 +1513,29 @@ class _EquipmentsPageState extends State<EquipmentsPage>
           else if (_rentalsError != null && _rentals.isEmpty)
             AppErrorCard(message: _rentalsError!, onRetry: _load)
           else if (rentals.isEmpty)
-            _EquipmentsEmptyState(
-              icon: Icons.history_rounded,
-              title: 'Belum ada riwayat sewa/pemakaian alat',
-              subtitle:
-                  (_rentalStatusFilter.isNotEmpty ||
-                      _searchCtrl.text.isNotEmpty)
-                  ? 'Tidak ditemukan riwayat yang sesuai filter saat ini.'
-                  : 'Riwayat pemakaian alat proyek akan tercatat otomatis di sini.',
-              onReset:
-                  (_rentalStatusFilter.isNotEmpty ||
-                      _searchCtrl.text.isNotEmpty)
-                  ? () {
-                      _searchCtrl.clear();
-                      setState(() => _rentalStatusFilter = '');
-                    }
-                  : null,
+            Container(
+              key: _tourRentalContentKey,
+              child: _EquipmentsEmptyState(
+                icon: Icons.history_rounded,
+                title: 'Belum ada riwayat sewa/pemakaian alat',
+                subtitle:
+                    (_rentalStatusFilter.isNotEmpty ||
+                        _searchCtrl.text.isNotEmpty)
+                    ? 'Tidak ditemukan riwayat yang sesuai filter saat ini.'
+                    : 'Riwayat pemakaian alat proyek akan tercatat otomatis di sini.',
+                onReset:
+                    (_rentalStatusFilter.isNotEmpty ||
+                        _searchCtrl.text.isNotEmpty)
+                    ? () {
+                        _searchCtrl.clear();
+                        setState(() => _rentalStatusFilter = '');
+                      }
+                    : null,
+              ),
             )
           else
-            ...rentals.map((r) {
+            ...rentals.asMap().entries.map((entry) {
+              final r = entry.value;
               final returned = _isRentalReturned(r);
               final badge = returned
                   ? const _EquipmentStatusStyle(
@@ -1121,6 +1551,7 @@ class _EquipmentsPageState extends State<EquipmentsPage>
                       borderColor: Color(0xFFBFDBFE),
                     );
               return Container(
+                key: entry.key == 0 ? _tourRentalContentKey : null,
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -1245,24 +1676,37 @@ class _EquipmentsPageState extends State<EquipmentsPage>
   }
 
   InputDecoration _deco(String label, {Widget? labelWidget}) {
+    if (labelWidget == null) return appCleanInputDecoration(label);
+    OutlineInputBorder border(Color color, [double width = 1.1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: color, width: width),
+        );
     return InputDecoration(
-      labelText: labelWidget == null ? label : null,
       label: labelWidget,
-      labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+      labelStyle: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.muted,
+      ),
+      floatingLabelStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: AppColors.primary,
+      ),
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.4),
+      fillColor: Colors.white,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: border(const Color(0xFFE2E8F0)),
+      enabledBorder: border(const Color(0xFFDDE3EC)),
+      focusedBorder: border(AppColors.primary, 1.6),
+      errorBorder: border(AppColors.danger, 1.2),
+      focusedErrorBorder: border(AppColors.danger, 1.6),
+      errorStyle: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: AppColors.danger,
       ),
     );
   }
@@ -1304,59 +1748,6 @@ class _StatusPill extends StatelessWidget {
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
           color: style.textColor,
-        ),
-      ),
-    );
-  }
-}
-
-class _KpiMiniCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color textColor;
-  final Color bgColor;
-  final Color borderColor;
-
-  const _KpiMiniCard({
-    required this.label,
-    required this.value,
-    required this.textColor,
-    required this.bgColor,
-    required this.borderColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: borderColor),
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: textColor,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.muted,
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -2174,6 +2565,35 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
                 );
               }).toList(),
             ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: safeStatus == 'dipinjam'
+                    ? AppColors.primarySoft
+                    : (safeStatus == 'tersedia'
+                          ? AppColors.successSoft
+                          : AppColors.warningSoft),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                safeStatus == 'dipinjam'
+                    ? 'Alat akan tercatat aktif di proyek yang dipilih.'
+                    : (safeStatus == 'tersedia'
+                          ? 'Alat kembali tersedia dan siap dikirim ke proyek lain.'
+                          : 'Alat ditandai sedang diservis / dalam perbaikan.'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: safeStatus == 'dipinjam'
+                      ? AppColors.primary
+                      : (safeStatus == 'tersedia'
+                            ? AppColors.success
+                            : const Color(0xFF92400E)),
+                ),
+              ),
+            ),
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeOutCubic,
@@ -2200,22 +2620,18 @@ class _EquipmentStatusSheetState extends State<_EquipmentStatusSheet> {
                         ),
                       )
                     else ...[
-                      DropdownButtonFormField<int?>(
-                        initialValue: safeProject,
-                        isExpanded: true,
-                        decoration: widget.decoBuilder(
-                          'Proyek Peminjam',
-                          labelWidget: const _RequiredLabel('Proyek Peminjam'),
-                        ),
-                        items: _effectiveProjects
+                      ModernSelectField<int?>(
+                        label: 'Proyek Peminjam *',
+                        hint: 'Pilih proyek tujuan',
+                        icon: Icons.apartment_rounded,
+                        value: safeProject,
+                        options: _effectiveProjects
                             .map(
-                              (p) => DropdownMenuItem<int?>(
+                              (p) => ModernSelectOption<int?>(
                                 value: p.id,
-                                child: Text(
-                                  '${p.code} — ${p.name}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                label: p.name,
+                                subtitle: p.code,
+                                icon: Icons.apartment_rounded,
                               ),
                             )
                             .toList(),

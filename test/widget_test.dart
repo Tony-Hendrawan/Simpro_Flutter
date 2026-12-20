@@ -1912,8 +1912,14 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: EquipmentsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        await tester.tap(find.text('Ubah Status / Lokasi'));
+        await tester.ensureVisible(find.text('Kembalikan'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kembalikan'));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
@@ -3941,6 +3947,10 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: FinancePage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.byKey(const Key('finance_back_button')), findsOneWidget);
         expect(find.byKey(const Key('finance_create_button')), findsOneWidget);
@@ -3949,13 +3959,11 @@ void main() {
         expect(find.text('Keuangan Proyek'), findsOneWidget);
         expect(find.text('Invoice & Dokumen'), findsNothing);
         expect(find.byType(TabBar), findsNothing);
-        expect(find.text('Total Pengeluaran'), findsOneWidget);
-        expect(find.text('Statistik'), findsOneWidget);
-        expect(find.text('Rincian per Kategori'), findsOneWidget);
+        expect(find.text('Total Pengeluaran'), findsAtLeastNWidgets(1));
         expect(find.byKey(const Key('finance_tab_0')), findsOneWidget);
         expect(find.byKey(const Key('finance_tab_1')), findsOneWidget);
         expect(find.byKey(const Key('finance_tab_2')), findsOneWidget);
-        expect(find.byKey(const Key('finance_tab_3')), findsOneWidget);
+        expect(find.byKey(const Key('finance_tab_3')), findsNothing);
 
         // Toggle privasi menyamarkan nominal
         await tester.tap(find.byKey(const Key('finance_privacy_toggle')));
@@ -3965,11 +3973,17 @@ void main() {
         // Pindah ke tab Pemasukan
         await tester.tap(find.byKey(const Key('finance_tab_1')));
         await tester.pumpAndSettle();
-        expect(find.text('Total Pemasukan'), findsOneWidget);
+        expect(find.text('Total Pemasukan'), findsAtLeastNWidgets(1));
 
-        // Pindah ke tab Riwayat untuk filter & detail transaksi
-        await tester.tap(find.byKey(const Key('finance_tab_3')));
+        // Pindah ke tab Ringkasan untuk statistik, filter & detail transaksi
+        await tester.tap(find.byKey(const Key('finance_tab_0')));
         await tester.pumpAndSettle();
+        expect(find.text('Statistik'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('finance_project_filter_button')),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(
           find.byKey(const Key('finance_project_filter_button')),
           findsOneWidget,
@@ -3993,8 +4007,8 @@ void main() {
         await tester.tap(find.byKey(const Key('finance_detail_void_42')));
         await tester.pumpAndSettle();
 
-        // Dialog Void dengan chip alasan cepat
-        expect(find.text('Batalkan (Void) Transaksi?'), findsOneWidget);
+        // Dialog batalkan transaksi dengan chip alasan cepat
+        expect(find.text('Batalkan Transaksi?'), findsOneWidget);
         await tester.tap(find.byKey(const Key('finance_void_reason_0')));
         await tester.pumpAndSettle();
         final reasonField = tester.widget<TextFormField>(
@@ -4099,10 +4113,14 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: EquipmentsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.byKey(const Key('equipments_back_button')), findsOneWidget);
         expect(find.text('Alat Berat & Aset'), findsOneWidget);
-        expect(find.text('Inventaris Alat'), findsOneWidget);
+        expect(find.text('Daftar Alat'), findsOneWidget);
         expect(find.text('Riwayat Sewa'), findsOneWidget);
         expect(find.text('Excavator Mini'), findsOneWidget);
         expect(find.text('Aset Internal'), findsOneWidget);
@@ -4120,8 +4138,10 @@ void main() {
         ).pop();
         await tester.pumpAndSettle();
 
-        // Open Ubah Status / Lokasi and select Dipinjam Proyek -> reveals rate toggle
-        await tester.tap(find.text('Ubah Status / Lokasi'));
+        // Open Kirim ke Proyek and select Dipinjam Proyek -> reveals rate toggle
+        await tester.ensureVisible(find.text('Kirim ke Proyek'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kirim ke Proyek'));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('equipment_status_rate_toggle')),
@@ -4155,7 +4175,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Open Create Equipment sheet and verify disabled EQ-0010 code & no daily_cost
-        await tester.tap(find.text('Tambah'));
+        await tester.tap(find.text('Alat'));
         await tester.pumpAndSettle();
         expect(find.text('Daftarkan Alat Berat Baru'), findsOneWidget);
         final codeField = tester.widget<TextFormField>(
