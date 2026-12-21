@@ -821,7 +821,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               final roleLabel = roleInfo.$3;
 
               return Container(
-                key: entry.key == 0 ? _tourListKey : Key('user_card_${u.id}'),
+                key: Key('user_card_${u.id}'),
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(

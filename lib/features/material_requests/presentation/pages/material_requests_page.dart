@@ -1201,13 +1201,11 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       );
     }
     return Column(
+      key: _tourListKey,
       children: state.requests.asMap().entries.map((entry) {
         return StaggeredEntrance(
           index: entry.key < 6 ? entry.key : 5,
-          child: KeyedSubtree(
-            key: entry.key == 0 ? _tourListKey : null,
-            child: _buildCard(entry.value, isOwner),
-          ),
+          child: _buildCard(entry.value, isOwner),
         );
       }).toList(),
     );

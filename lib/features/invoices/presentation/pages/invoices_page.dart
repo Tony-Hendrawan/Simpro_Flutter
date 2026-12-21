@@ -800,42 +800,37 @@ class _InvoicesPageState extends State<InvoicesPage> {
                             else if (error != null && items.isEmpty)
                               AppErrorCard(message: error, onRetry: _load)
                             else if (items.isEmpty)
-                              Container(
-                                key: _tourListKey,
-                                child: _EmptyInvoicesCard(
-                                  filtered:
-                                      _selectedType.isNotEmpty ||
-                                      _selectedStatus.isNotEmpty ||
-                                      _searchCtrl.text.trim().isNotEmpty,
-                                  canManage: canManage,
-                                  onReset: () {
-                                    setState(() {
-                                      _selectedType = '';
-                                      _selectedStatus = '';
-                                      _searchCtrl.clear();
-                                    });
-                                    _load();
-                                  },
-                                  onCreate: _openCreateSheet,
-                                ),
+                              _EmptyInvoicesCard(
+                                filtered:
+                                    _selectedType.isNotEmpty ||
+                                    _selectedStatus.isNotEmpty ||
+                                    _searchCtrl.text.trim().isNotEmpty,
+                                canManage: canManage,
+                                onReset: () {
+                                  setState(() {
+                                    _selectedType = '';
+                                    _selectedStatus = '';
+                                    _searchCtrl.clear();
+                                  });
+                                  _load();
+                                },
+                                onCreate: _openCreateSheet,
                               )
                             else
                               for (var i = 0; i < items.length; i++)
                                 StaggeredEntrance(
                                   key: ValueKey('inv_stagger_${items[i].id}'),
                                   index: i,
-                                  child: KeyedSubtree(
-                                    key: i == 0 ? _tourListKey : null,
-                                    child: SpringPressButton(
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: _MinimalInvoiceCard(
-                                        doc: items[i],
-                                        canManage: canManage,
-                                        onTap: () => _openDetailSheet(
-                                          items[i],
-                                          canManage,
-                                        ),
-                                        onDownloadPdf: () =>
+                                  child: SpringPressButton(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: _MinimalInvoiceCard(
+                                      doc: items[i],
+                                      canManage: canManage,
+                                      onTap: () => _openDetailSheet(
+                                        items[i],
+                                        canManage,
+                                      ),
+                                      onDownloadPdf: () =>
                                             _downloadPdf(items[i]),
                                         onSavePdf: () =>
                                             _savePdfToDevice(items[i]),
@@ -844,7 +839,6 @@ class _InvoicesPageState extends State<InvoicesPage> {
                                       ),
                                     ),
                                   ),
-                                ),
                           ],
                         ),
                       ),

@@ -21,6 +21,7 @@ import 'package:simpro/core/storage/token_store.dart';
 import 'package:simpro/core/ui/app_components.dart';
 import 'package:simpro/core/ui/modern_form_widgets.dart';
 import 'package:simpro/core/ui/server_settings_dialog.dart';
+import 'package:simpro/core/ui/spotlight_tutorial_overlay.dart';
 import 'package:simpro/features/authentication/data/models/authentication_model.dart';
 import 'package:simpro/features/authentication/domain/entities/auth_error.dart';
 import 'package:simpro/features/authentication/domain/entities/authentication.dart';
@@ -326,6 +327,8 @@ class _FakeNotificationRepo implements NotificationRepository {
 }
 
 void main() {
+  SpotlightTutorialOverlay.autoShowEnabled = false;
+
   testWidgets(
     'Auth page shows Welcome intro then transitions smoothly to Login form',
     (WidgetTester tester) async {
@@ -1575,10 +1578,15 @@ void main() {
         expect(find.byType(ProfileBody), findsOneWidget);
         expect(find.text('Ubah Kata Sandi'), findsOneWidget);
         expect(find.text('KATA SANDI SAAT INI *'), findsNothing);
-        await tester.ensureVisible(
-          find.byKey(const Key('profile_toggle_password_form')),
+        final passwordRow = find.byKey(
+          const Key('profile_toggle_password_form'),
         );
-        await tester.tap(find.byKey(const Key('profile_toggle_password_form')));
+        await Scrollable.ensureVisible(
+          tester.element(passwordRow),
+          alignment: 0.4,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(passwordRow);
         await tester.pumpAndSettle();
         expect(find.text('KATA SANDI SAAT INI *'), findsOneWidget);
       },
@@ -3410,10 +3418,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Validasi Material'), findsOneWidget);
-        final pendingChip = tester.widget<ChoiceChip>(
-          find.widgetWithText(ChoiceChip, 'Menunggu'),
-        );
-        expect(pendingChip.selected, isTrue);
+        // Pill filter "Menunggu" aktif (teks putih pada latar primary).
+        final pendingTexts = tester
+            .widgetList<Text>(find.text('Menunggu'))
+            .where((t) => t.style?.color == Colors.white);
+        expect(pendingTexts, isNotEmpty);
 
         await _disposeTestServices(tester);
       },
@@ -5262,11 +5271,15 @@ void main() {
         await tester.pumpAndSettle();
         await tester.drag(find.byType(ListView).first, const Offset(0, -220));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const Key('profile_my_permissions_row')),
+        final permissionsRow = find.byKey(
+          const Key('profile_my_permissions_row'),
+        );
+        await Scrollable.ensureVisible(
+          tester.element(permissionsRow),
+          alignment: 0.4,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('profile_my_permissions_row')));
+        await tester.tap(permissionsRow);
         await tester.pumpAndSettle();
         expect(find.text('Hak Akses Saya'), findsNWidgets(2));
         expect(

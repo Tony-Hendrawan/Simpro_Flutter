@@ -1258,11 +1258,12 @@ class ModulesDirectoryBody extends StatelessWidget {
         ),
         itemBuilder: (context, i) {
           final item = items[i];
-          return StaggeredEntrance(
-            index: indexOffset + i,
-            triggerKey: staggerEpoch,
-            child: Container(
-              key: itemTourKeyBuilder?.call(item.route),
+          return KeyedSubtree(
+            key: itemTourKeyBuilder?.call(item.route),
+            child: StaggeredEntrance(
+              key: ValueKey('mod_grid_${item.route}'),
+              index: indexOffset + i,
+              triggerKey: staggerEpoch,
               child: _SimpleModuleGridCard(
                 item: item,
                 onTap: () => Navigator.pushNamed(context, item.route),

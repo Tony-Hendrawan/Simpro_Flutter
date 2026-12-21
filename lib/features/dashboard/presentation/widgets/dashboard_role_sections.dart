@@ -53,6 +53,7 @@ class _SmoothReveal extends StatelessWidget {
   final Object? triggerKey;
 
   const _SmoothReveal({
+    super.key,
     required this.index,
     required this.child,
     this.triggerKey,
@@ -1936,17 +1937,23 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
 
     void addCardBlock(
       Widget child, {
+      Key? blockKey,
+      Key? outerTourKey,
       EdgeInsetsGeometry padding = const EdgeInsets.all(16),
     }) {
       if (blocks.isNotEmpty) {
         blocks.add(const SizedBox(height: 16));
       }
+      final revealed = _SmoothReveal(
+        key: blockKey,
+        index: revealIdx++,
+        triggerKey: staggerEpoch,
+        child: _ComponentCardShell(padding: padding, child: child),
+      );
       blocks.add(
-        _SmoothReveal(
-          index: revealIdx++,
-          triggerKey: staggerEpoch,
-          child: _ComponentCardShell(padding: padding, child: child),
-        ),
+        outerTourKey != null
+            ? KeyedSubtree(key: outerTourKey, child: revealed)
+            : revealed,
       );
     }
 
@@ -2013,10 +2020,9 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
     if (summary.showWidget('activities') &&
         summary.recentActivities.isNotEmpty) {
       addCardBlock(
-        Container(
-          key: activitiesTourKey,
-          child: _SimpleActivitiesBlock(items: summary.recentActivities),
-        ),
+        _SimpleActivitiesBlock(items: summary.recentActivities),
+        blockKey: const ValueKey('insight_block_activities'),
+        outerTourKey: activitiesTourKey,
       );
     }
 

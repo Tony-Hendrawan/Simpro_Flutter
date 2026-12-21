@@ -819,7 +819,7 @@ class _DashboardPageState extends State<DashboardPage>
                                   child: const DashboardSkeletonView(),
                                 )
                               : Column(
-                                  key: ValueKey('dashboard_content_$homeEpoch'),
+                                  key: const ValueKey('dashboard_content'),
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [

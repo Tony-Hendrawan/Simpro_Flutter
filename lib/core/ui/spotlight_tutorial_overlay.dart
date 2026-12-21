@@ -29,6 +29,11 @@ class SpotlightStep {
 class SpotlightTutorialOverlay {
   SpotlightTutorialOverlay._();
 
+  /// Pemutaran otomatis panduan saat halaman dibuka. Dapat dimatikan pada
+  /// pengujian otomatis agar overlay tidak menutupi/menggandakan teks halaman.
+  /// Pemanggilan manual (`force: true`) tetap berfungsi.
+  static bool autoShowEnabled = true;
+
   static String _prefKey(String storageKey, String? userId) {
     final suffix = (userId == null || userId.isEmpty) ? 'anon' : userId;
     return 'spotlight_hidden_${storageKey}_$suffix';
@@ -57,6 +62,7 @@ class SpotlightTutorialOverlay {
     VoidCallback? onDone,
   }) async {
     if (steps.isEmpty) return;
+    if (!force && !autoShowEnabled) return;
     if (!force && await isHidden(storageKey, userId: userId)) return;
     if (!context.mounted) return;
 

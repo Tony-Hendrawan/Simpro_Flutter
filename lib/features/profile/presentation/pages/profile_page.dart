@@ -660,11 +660,11 @@ class _ProfileMenuTile extends StatelessWidget {
     return Opacity(
       opacity: enabled ? 1.0 : 0.5,
       child: SpringPressButton(
+        key: rowKey,
         enabled: enabled,
         borderRadius: BorderRadius.zero,
         onTap: enabled ? onTap : null,
         child: Padding(
-          key: rowKey,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [

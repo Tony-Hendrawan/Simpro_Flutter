@@ -352,57 +352,70 @@ class _ProjectMaterialsPageState extends State<ProjectMaterialsPage> {
                   MediaQuery.paddingOf(context).bottom + 28,
                 ),
                 children: [
-                  // Ringkasan atas: Total Pembelian, Proyek Penerima, Total Nilai Belanja
-                  StaggeredEntrance(
-                    index: 0,
-                    child: Container(
-                      key: _tourSummaryKey,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x26000080),
-                            blurRadius: 16,
-                            offset: Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Total Nilai Belanja Proyek',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFFDCE7FF),
+                  // Ringkasan atas: Total Pembelian, Proyek Penerima, Total Nilai Belanja (hanya finance.view) / Total Unit Barang
+                  Builder(
+                    builder: (_) {
+                      final canViewFinance = AccessControl.canPermission(
+                        AppPermissions.financeView,
+                      );
+                      final totalQty = filtered.fold<num>(
+                        0,
+                        (sum, item) => sum + item.quantity,
+                      );
+                      return StaggeredEntrance(
+                        index: 0,
+                        child: Container(
+                          key: _tourSummaryKey,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
                             ),
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x26000080),
+                                blurRadius: 16,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            AppFormatters.rupiah(totalSpend),
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: _SummaryMiniTile(
-                                  icon: Icons.shopping_bag_outlined,
-                                  label: 'Total Pembelian',
-                                  value: '${filtered.length} transaksi',
+                              Text(
+                                canViewFinance
+                                    ? 'Total Nilai Belanja Proyek'
+                                    : 'Total Unit Barang',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFDCE7FF),
                                 ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                canViewFinance
+                                    ? AppFormatters.rupiah(totalSpend)
+                                    : '${AppFormatters.number(totalQty)} Unit',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _SummaryMiniTile(
+                                      icon: Icons.shopping_bag_outlined,
+                                      label: 'Total Pembelian',
+                                      value: '${filtered.length} transaksi',
+                                    ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -417,6 +430,8 @@ class _ProjectMaterialsPageState extends State<ProjectMaterialsPage> {
                         ],
                       ),
                     ),
+                  );
+                    },
                   ),
                   const SizedBox(height: 10),
                   // Panduan singkat collapsible untuk user non-IT
@@ -779,7 +794,6 @@ class _ProjectMaterialsPageState extends State<ProjectMaterialsPage> {
                       return StaggeredEntrance(
                         index: i < 8 ? i + 4 : 8,
                         child: _ProjectPurchaseCard(
-                          key: i == 0 ? _tourContentKey : null,
                           item: item,
                           qtyText: '${_formatQty(item.quantity)} ${item.unit}',
                           canSaveToWarehouse: canCreate,
@@ -879,7 +893,6 @@ class _ProjectPurchaseCard extends StatelessWidget {
   final VoidCallback? onPreviewPaymentProof;
 
   const _ProjectPurchaseCard({
-    super.key,
     required this.item,
     required this.qtyText,
     required this.canSaveToWarehouse,
@@ -1034,7 +1047,8 @@ class _ProjectPurchaseCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (item.pricePerUnit > 0)
+                if (AccessControl.canPermission(AppPermissions.financeView) &&
+                    item.pricePerUnit > 0)
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1057,25 +1071,29 @@ class _ProjectPurchaseCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text(
-                        'Total Biaya',
-                        style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-                      ),
-                      Text(
-                        AppFormatters.rupiah(item.estimatedCost),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primary,
+                if (AccessControl.canPermission(AppPermissions.financeView))
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        const Text(
+                          'Total Biaya',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.muted,
+                          ),
                         ),
-                      ),
-                    ],
+                        Text(
+                          AppFormatters.rupiah(item.estimatedCost),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),

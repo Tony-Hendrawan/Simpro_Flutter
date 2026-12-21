@@ -119,8 +119,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
       AppPermissions.documentsCreate,
     );
     final canArchiveView =
-        canCreate ||
-        AccessControl.canPermission(AppPermissions.documentsDelete) ||
+        AccessControl.canPermission(AppPermissions.documentsArchive) ||
         AccessControl.isOwner;
 
     await SpotlightTutorialOverlay.show(
@@ -535,7 +534,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
       AppPermissions.documentsDelete,
     );
 
-    final canArchiveView = canCreate || canDelete || AccessControl.isOwner;
+    final canArchiveView =
+        AccessControl.canPermission(AppPermissions.documentsArchive) ||
+        AccessControl.isOwner;
 
     return BlocProvider.value(
       value: _bloc,
@@ -1654,7 +1655,10 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    if (canCreate)
+                    if (AccessControl.canPermission(
+                          AppPermissions.documentsArchive,
+                        ) ||
+                        AccessControl.isOwner)
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () {
@@ -1673,7 +1677,12 @@ class _DocumentsPageState extends State<DocumentsPage> {
                           ),
                         ),
                       ),
-                    if (canCreate && canDelete) const SizedBox(width: 8),
+                    if ((AccessControl.canPermission(
+                              AppPermissions.documentsArchive,
+                            ) ||
+                            AccessControl.isOwner) &&
+                        canDelete)
+                      const SizedBox(width: 8),
                     if (canDelete)
                       Expanded(
                         child: OutlinedButton.icon(
