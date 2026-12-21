@@ -19,6 +19,7 @@ import '../../../progress/presentation/pages/progress_report_page.dart';
 import '../../../projects/presentation/pages/projects_page.dart';
 import '../../../reports/presentation/pages/reports_export_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
+import '../../../surveys/presentation/pages/survey_submission_page.dart';
 import '../../../surveys/presentation/pages/surveys_page.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import 'dashboard_widgets.dart';
@@ -429,7 +430,13 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
         subtitle:
             '${op.warehouseTotal} barang di gudang · ${op.warehouseLowStock} hampir habis',
         progressFraction: null,
-        routeName: MaterialRequestsPage.routeName,
+        routeName: summary.cap('can_view_material_requests')
+            ? MaterialRequestsPage.routeName
+            : (summary.cap('can_view_materials')
+                ? MaterialsPage.routeName
+                : (summary.cap('can_view_equipments')
+                    ? EquipmentsPage.routeName
+                    : ProjectsPage.routeName)),
         metrics: [
           (label: 'Proyek Aktif', value: '${summary.activeProjects}'),
           (label: 'Selesai', value: '${summary.finishedProjects}'),
@@ -1002,24 +1009,36 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
         s.cap('can_view_material_requests');
     if (isLogistics) {
       final op = s.operationalStats;
+      final logRoute = s.cap('can_view_material_requests')
+          ? MaterialRequestsPage.routeName
+          : (s.cap('can_view_materials')
+              ? MaterialsPage.routeName
+              : (s.cap('can_view_equipments')
+                  ? EquipmentsPage.routeName
+                  : ProjectsPage.routeName));
       return (
         icon: Icons.inventory_2_rounded,
         eyebrow: 'Gudang & Barang',
         headline: '${op.mrPending} Permintaan',
         sub: '${op.warehouseTotal} stok · ${op.warehouseLowStock} menipis',
-        routeName: MaterialRequestsPage.routeName,
+        routeName: logRoute,
       );
     }
     final isSurvey =
         s.showWidget('field_surveys') || s.cap('can_approve_surveys');
     if (isSurvey) {
       final pending = s.fieldSurveys?.pending ?? s.pendingSurveysCount;
+      final surveyRoute = s.cap('can_approve_surveys')
+          ? SurveyApprovalsPage.routeName
+          : (AccessControl.canPermission(AppPermissions.siteSurveysView)
+              ? SurveysPage.routeName
+              : SurveySubmissionPage.routeName);
       return (
         icon: Icons.pin_drop_rounded,
         eyebrow: 'Survei Lokasi',
         headline: '$pending Menunggu',
         sub: '${s.activeProjects} proyek aktif',
-        routeName: SurveyApprovalsPage.routeName,
+        routeName: surveyRoute,
       );
     }
     return (
@@ -1155,13 +1174,14 @@ class DashboardDynamicPromoStrip extends StatelessWidget {
     final String route;
     final IconData icon;
 
-    if (pendingSurveys > 0) {
+    if (pendingSurveys > 0 && summary.cap('can_approve_surveys')) {
       message = '$pendingSurveys survei lokasi menunggu persetujuan Anda';
-      route = summary.cap('can_approve_surveys')
-          ? SurveyApprovalsPage.routeName
-          : SurveysPage.routeName;
+      route = SurveyApprovalsPage.routeName;
       icon = Icons.assignment_turned_in_rounded;
-    } else if (pendingMaterial > 0) {
+    } else if (pendingMaterial > 0 &&
+        (summary.cap('is_owner') ||
+            summary.cap('can_approve_material_requests') ||
+            summary.cap('can_view_material_requests'))) {
       message = '$pendingMaterial pengajuan material menunggu dicek';
       route =
           summary.cap('is_owner') ||
@@ -1169,7 +1189,7 @@ class DashboardDynamicPromoStrip extends StatelessWidget {
           ? MaterialRequestsPage.approvalsRouteName
           : MaterialRequestsPage.routeName;
       icon = Icons.inventory_rounded;
-    } else if (lowStock > 0) {
+    } else if (lowStock > 0 && summary.cap('can_view_materials')) {
       message = '$lowStock barang gudang stoknya hampir habis';
       route = MaterialsPage.routeName;
       icon = Icons.warning_amber_rounded;
@@ -3125,9 +3145,26 @@ class _SimpleLogisticsBlock extends StatelessWidget {
       children: [
         _SimpleSectionHeader(
           title: 'Logistik & Gudang',
-          actionText: 'Kelola >',
-          onAction: () =>
-              Navigator.pushNamed(context, MaterialRequestsPage.routeName),
+          actionText: AccessControl.canPermission(
+                AppPermissions.materialRequestsView,
+              )
+              ? 'Kelola >'
+              : (AccessControl.canPermission(AppPermissions.materialsView)
+                    ? 'Gudang >'
+                    : null),
+          onAction: AccessControl.canPermission(
+                AppPermissions.materialRequestsView,
+              )
+              ? () => Navigator.pushNamed(
+                    context,
+                    MaterialRequestsPage.routeName,
+                  )
+              : (AccessControl.canPermission(AppPermissions.materialsView)
+                    ? () => Navigator.pushNamed(
+                          context,
+                          MaterialsPage.routeName,
+                        )
+                    : null),
         ),
         const SizedBox(height: 10),
         if (rows.isEmpty)
