@@ -214,8 +214,7 @@ class SimproApp extends StatelessWidget {
             child: MaterialRequestsPage(),
           ),
       MaterialRequestsPage.approvalsRouteName: (_) => const PermissionGuard(
-            permission: AppPermissions.materialRequestsView,
-            ownerOnly: true,
+            permission: AppPermissions.materialRequestsApprove,
             child: MaterialRequestsPage(approvalsMode: true),
           ),
       EquipmentsPage.routeName: (_) => const PermissionGuard(

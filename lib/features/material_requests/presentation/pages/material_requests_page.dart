@@ -535,7 +535,9 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     final canCreate = AccessControl.canPermission(
       AppPermissions.materialRequestsCreate,
     );
-    final isOwner = AccessControl.isOwner;
+    final canApprove =
+        AccessControl.isOwner ||
+        AccessControl.canPermission(AppPermissions.materialRequestsApprove);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -931,41 +933,44 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                               ),
                             const SizedBox(height: 12),
                             _buildOutboxBanner(),
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 200),
-                              switchInCurve: Curves.easeOutCubic,
-                              switchOutCurve: Curves.easeInCubic,
-                              layoutBuilder: (currentChild, previousChildren) =>
-                                  Stack(
-                                    alignment: Alignment.topCenter,
-                                    children: [
-                                      ...previousChildren,
-                                      ?currentChild,
-                                    ],
-                                  ),
-                              transitionBuilder: (child, animation) {
-                                final isIncoming =
-                                    child.key ==
-                                    ValueKey('mr_tab_$_selectedStatus');
-                                return FadeTransition(
-                                  opacity: animation,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: Offset(
-                                        isIncoming
-                                            ? 0.14 * _tabDirection
-                                            : -0.14 * _tabDirection,
-                                        0,
-                                      ),
-                                      end: Offset.zero,
-                                    ).animate(animation),
-                                    child: child,
-                                  ),
-                                );
-                              },
-                              child: KeyedSubtree(
-                                key: ValueKey('mr_tab_$_selectedStatus'),
-                                child: _buildListState(state, isOwner),
+                            Container(
+                              key: _tourListKey,
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                layoutBuilder: (currentChild, previousChildren) =>
+                                    Stack(
+                                      alignment: Alignment.topCenter,
+                                      children: [
+                                        ...previousChildren,
+                                        ?currentChild,
+                                      ],
+                                    ),
+                                transitionBuilder: (child, animation) {
+                                  final isIncoming =
+                                      child.key ==
+                                      ValueKey('mr_tab_$_selectedStatus');
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: Offset(
+                                          isIncoming
+                                              ? 0.14 * _tabDirection
+                                              : -0.14 * _tabDirection,
+                                          0,
+                                        ),
+                                        end: Offset.zero,
+                                      ).animate(animation),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: KeyedSubtree(
+                                  key: ValueKey('mr_tab_$_selectedStatus'),
+                                  child: _buildListState(state, canApprove),
+                                ),
                               ),
                             ),
                           ],
@@ -1126,7 +1131,6 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     }
     if (state.requests.isEmpty) {
       return Container(
-        key: _tourListKey,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 38),
         decoration: BoxDecoration(
           color: const Color(0xFFF8FAFC),
@@ -1201,7 +1205,6 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       );
     }
     return Column(
-      key: _tourListKey,
       children: state.requests.asMap().entries.map((entry) {
         return StaggeredEntrance(
           index: entry.key < 6 ? entry.key : 5,

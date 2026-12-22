@@ -107,15 +107,20 @@ class AccessControl {
     return false;
   }
 
-  /// Cek apakah akun memiliki peran Admin Sistem.
+  /// Cek apakah akun memiliki peran Admin Sistem atau Admin IT.
   static bool isUserAdminSystem(Object? roleOrUser) {
     final user = _resolveUser(roleOrUser);
     if (user != null) {
-      return user.role.toLowerCase() == 'admin' ||
-          user.roles.any((r) => r.toLowerCase() == 'admin');
+      final role = user.role.toLowerCase();
+      return role == 'admin' ||
+          role == 'admin_it' ||
+          user.roles.any(
+            (r) => r.toLowerCase() == 'admin' || r.toLowerCase() == 'admin_it',
+          );
     }
     if (roleOrUser is String && roleOrUser.trim().isNotEmpty) {
-      return roleOrUser.trim().toLowerCase() == 'admin';
+      final role = roleOrUser.trim().toLowerCase();
+      return role == 'admin' || role == 'admin_it';
     }
     return false;
   }
@@ -131,6 +136,7 @@ class AccessControl {
       return false;
     }
     if (settingsAccess &&
+        (permission == null || permission.trim().isEmpty) &&
         !isUserOwner(roleOrUser) &&
         !isUserAdminSystem(roleOrUser)) {
       return false;
