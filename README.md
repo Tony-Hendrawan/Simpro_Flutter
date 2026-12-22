@@ -339,7 +339,6 @@ Aplikasi membaca alamat dasar API melalui `env.prod.json` (yang diabaikan oleh G
 | Android Emulator dengan backend lokal | `http://10.0.2.2:8080/api/v1` |
 | Perangkat Android fisik pada WiFi yang sama | `http://<IP_LAN_KOMPUTER>:8080/api/v1` |
 | Desktop Linux pada mesin yang sama dengan backend | `http://127.0.0.1:8080/api/v1` |
-| Server Produksi cPanel | `https://simpro.arthamasgraha.com/api/v1` |
 
 ### Langkah Menjalankan di Komputer Lokal
 
@@ -380,20 +379,7 @@ flutter test
 flutter test test/core_offline_test.dart
 ```
 
-## 10. Otomatisasi Build APK Android di GitHub Actions
 
-Kompilasi APK Android dilakukan secara terpusat melalui workflow `.github/workflows/build-apk.yml` (pemicu `workflow_dispatch` dengan pilihan varian `release` atau `debug`).
-
-### Variabel dan Secret yang Diperlukan di GitHub
-
-| Nama Konfigurasi | Lokasi di GitHub | Keterangan |
-| :--- | :--- | :--- |
-| `API_BASE_URL` | Variables (prioritas utama) atau Secrets | Alamat URL produksi backend SIMPRO yang disuntikkan ke `env.prod.json`. |
-| `FIREBASE_GOOGLE_SERVICES_JSON_B64` | Secrets | Isi berkas `google-services.json` Firebase (mendukung format JSON mentah maupun Base64 satu baris). |
-| `ANDROID_KEYSTORE_B64` | Secrets (khusus `release`) | Berkas `upload-keystore.jks` dalam format Base64 satu baris untuk penandatanganan APK rilis. |
-| `ANDROID_KEY_ALIAS` | Secrets (khusus `release`) | Nama alias kunci pada keystore Android. |
-| `ANDROID_KEYSTORE_PASSWORD` | Secrets (khusus `release`) | Kata sandi berkas keystore. |
-| `ANDROID_KEY_PASSWORD` | Secrets (khusus `release`) | Kata sandi kunci penandatanganan rilis. |
 
 ### Tahapan Eksekusi Pipeline
 
