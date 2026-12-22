@@ -1744,7 +1744,7 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
   final _nameCtrl = TextEditingController();
   final _externalUrlCtrl = TextEditingController();
 
-  late int _projectId;
+  int? _projectId;
   String _category = 'laporan';
   String? _pickedPath;
   Uint8List? _pickedBytes;
@@ -1835,7 +1835,9 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
   void initState() {
     super.initState();
     final doc = widget.initialDoc;
-    _projectId = doc?.projectId ?? widget.projects.first.id;
+    _projectId =
+        doc?.projectId ??
+        (widget.projects.isNotEmpty ? widget.projects.first.id : null);
     if (doc != null && widget.categories.any((c) => c.$1 == doc.category)) {
       _category = doc.category;
     } else if (widget.categories.isNotEmpty) {
@@ -1967,6 +1969,15 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
       );
       return;
     }
+    if (_projectId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih proyek tujuan terlebih dahulu.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
     final hasNewFile = _pickedPath != null || _pickedBytes != null;
     final hasExistingFile = _isEdit && (widget.initialDoc?.hasSystemFile ?? false);
     final hasExtUrl = _externalUrlCtrl.text.trim().isNotEmpty;
@@ -2092,13 +2103,17 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
     final safeProject = safeDropdownValue<int>(
       _projectId,
       widget.projects.map((p) => p.id),
-      fallback: widget.projects.first.id,
-    )!;
-    final safeCat = safeDropdownValue<String>(
-      _category,
-      widget.categories.map((c) => c.$1),
-      fallback: widget.categories.first.$1,
-    )!;
+      fallback: widget.projects.isNotEmpty ? widget.projects.first.id : null,
+    );
+    final safeCat =
+        safeDropdownValue<String>(
+          _category,
+          widget.categories.map((c) => c.$1),
+          fallback: widget.categories.isNotEmpty
+              ? widget.categories.first.$1
+              : null,
+        ) ??
+        '';
     final catSuggestions = _suggestions[safeCat] ?? const [];
     final catFields = _categoryFields[safeCat] ?? const [];
 
@@ -2151,6 +2166,7 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
                 initialValue: safeProject,
                 isExpanded: true,
                 decoration: widget.decoBuilder('Pilih Proyek'),
+                validator: (v) => v == null ? 'Proyek wajib dipilih' : null,
                 items: widget.projects
                     .map(
                       (p) => DropdownMenuItem<int>(

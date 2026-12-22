@@ -1249,7 +1249,15 @@ class _SaveToWarehouseSheetState extends State<_SaveToWarehouseSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final qty = int.parse(_qtyCtrl.text.trim());
+    final qty = int.tryParse(_qtyCtrl.text.trim());
+    if (qty == null || qty <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Jumlah harus berupa angka bulat lebih dari 0.'),
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       final msg = await widget.useCase(

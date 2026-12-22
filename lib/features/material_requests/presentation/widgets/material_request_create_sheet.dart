@@ -127,7 +127,9 @@ class _MaterialRequestCreateSheetState
   void initState() {
     super.initState();
     _options = widget.options;
-    _projectId = _safeInt(_options.projects.first['id']) ?? 0;
+    _projectId = _options.projects.isNotEmpty
+        ? (_safeInt(_options.projects.first['id']) ?? 0)
+        : 0;
     _items.add(_newDraftItem());
   }
 
@@ -332,6 +334,10 @@ class _MaterialRequestCreateSheetState
       );
       return;
     }
+    if (_projectId <= 0) {
+      setState(() => _errorText = 'Pilih proyek tujuan terlebih dahulu.');
+      return;
+    }
 
     setState(() => _saving = true);
     final proj = _options.projects
@@ -385,8 +391,8 @@ class _MaterialRequestCreateSheetState
     final safeProject = safeDropdownValue<int>(
       _projectId,
       projectIds,
-      fallback: projectIds.first,
-    )!;
+      fallback: projectIds.isNotEmpty ? projectIds.first : null,
+    );
     final equipmentIds = _options.availableEquipments
         .map((e) => _safeInt(e['id']))
         .whereType<int>()
@@ -472,6 +478,9 @@ class _MaterialRequestCreateSheetState
                         DropdownButtonFormField<int>(
                           initialValue: safeProject,
                           isExpanded: true,
+                          validator: (v) => (v == null || v <= 0)
+                              ? 'Proyek tujuan wajib dipilih'
+                              : null,
                           icon: const Icon(
                             Icons.keyboard_arrow_down_rounded,
                             color: Color(0xFF475569),

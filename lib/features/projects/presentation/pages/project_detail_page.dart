@@ -110,14 +110,17 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     }
   }
 
-  Future<void> _reload() async {
-    final next = _repo.fetchProjectDetail(widget.project.id);
-    setState(() => _detailFuture = next);
-    try {
-      await next;
-    } catch (_) {}
-  }
+Future<void> _reload() async {
+  final next = _repo.fetchProjectDetail(widget.project.id);
 
+  setState(() {
+    _detailFuture = next;
+  });
+
+  try {
+    await next;
+  } catch (_) {}
+}
   void _selectTab(int idx) {
     if (idx == _selectedTabIndex) return;
     setState(() {

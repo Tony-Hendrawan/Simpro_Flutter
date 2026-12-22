@@ -3277,14 +3277,14 @@ class _BatchCreateTransactionSheetState
     extends State<_BatchCreateTransactionSheet> {
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
-  late int _projectId;
+  int? _projectId;
   late final List<_FinanceDraft> _drafts;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _projectId = widget.projects.first.id;
+    _projectId = widget.projects.isNotEmpty ? widget.projects.first.id : null;
     _drafts = [_newDraft()];
   }
 
@@ -3376,10 +3376,20 @@ class _BatchCreateTransactionSheetState
         if (extraData.isNotEmpty) 'extra_data': extraData,
       });
     }
+    final projectId = _projectId;
+    if (projectId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih proyek tujuan terlebih dahulu.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       await widget.storeTransactionsBatchUseCase(
-        projectId: _projectId,
+        projectId: projectId,
         items: items,
       );
       if (mounted) Navigator.pop(context, 'success');

@@ -2051,7 +2051,7 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
     text: DateTime.now().toIso8601String().substring(0, 10),
   );
 
-  late int _selectedMaterialId;
+  int? _selectedMaterialId;
   late String _txType;
   bool _skipFinanceCharge = false;
   int?
@@ -2062,7 +2062,9 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedMaterialId = widget.initialMaterialId ?? widget.materials.first.id;
+    _selectedMaterialId =
+        widget.initialMaterialId ??
+        (widget.materials.isNotEmpty ? widget.materials.first.id : null);
     _txType = widget.initialType;
   }
 
@@ -2153,6 +2155,16 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
       return;
     }
 
+    final materialId = _selectedMaterialId;
+    if (materialId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih material terlebih dahulu.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       MaterialAttachment? photoFile;
@@ -2164,7 +2176,7 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
         );
       }
       await widget.recordTransactionUseCase(
-        materialId: _selectedMaterialId,
+        materialId: materialId,
         type: _txType,
         quantity: qty,
         transactionDate: toIsoDateOnly(_dateCtrl.text),
@@ -2192,8 +2204,8 @@ class _StockMovementSheetState extends State<_StockMovementSheet> {
     final safeMatId = safeDropdownValue<int>(
       _selectedMaterialId,
       widget.materials.map((m) => m.id),
-      fallback: widget.materials.first.id,
-    )!;
+      fallback: widget.materials.isNotEmpty ? widget.materials.first.id : null,
+    );
     final selectedMat = widget.materials
         .where((m) => m.id == safeMatId)
         .firstOrNull;
