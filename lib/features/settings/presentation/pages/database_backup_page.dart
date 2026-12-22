@@ -25,17 +25,18 @@ class DatabaseBackupPage extends StatefulWidget {
 class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
   late final SystemSettingsRepository _repo;
   DatabaseBackupStatusData _status = const DatabaseBackupStatusData();
-  String _selectedSchedule = 'weekly';
+  String _selectedSchedule = 'monthly';
   bool _loading = true;
   bool _savingSchedule = false;
   bool _backingUpNow = false;
   String? _error;
 
   static const _scheduleOptions = <({String id, String label, String hint})>[
-    (id: 'daily', label: 'Harian', hint: 'Setiap hari'),
-    (id: 'weekly', label: 'Mingguan', hint: 'Setiap Minggu'),
-    (id: 'monthly', label: 'Bulanan', hint: 'Setiap tanggal 1'),
-    (id: 'disabled', label: 'Tidak Aktif', hint: 'Manual saja'),
+    (
+      id: 'monthly',
+      label: 'Bulanan (Tanggal 1)',
+      hint: 'Otomatis setiap tanggal 1 pukul 02:00 WIB',
+    ),
   ];
 
   final _tourHeaderKey = GlobalKey();
@@ -84,7 +85,7 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
         _status = data;
         _selectedSchedule = _scheduleOptions.any((o) => o.id == data.schedule)
             ? data.schedule
-            : 'weekly';
+            : 'monthly';
         _loading = false;
       });
     } catch (e) {
@@ -100,7 +101,7 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
     for (final opt in _scheduleOptions) {
       if (opt.id == id) return opt.label;
     }
-    return 'Mingguan';
+    return 'Bulanan (Tanggal 1)';
   }
 
   Future<void> _showSuccessPopup(String title, String message) {
@@ -528,13 +529,7 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
               ],
             ),
             const SizedBox(height: 14),
-            GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.35,
+            Column(
               children: _scheduleOptions.map((opt) {
                 final selected = _selectedSchedule == opt.id;
                 return SpringPressButton(
@@ -547,9 +542,10 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     curve: AppMotion.easeOut,
+                    width: double.infinity,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: 14,
+                      vertical: 12,
                     ),
                     decoration: BoxDecoration(
                       color: selected
@@ -561,31 +557,50 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
                         width: selected ? 1.5 : 1.1,
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Row(
                       children: [
-                        Text(
-                          opt.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: selected ? Colors.white : AppColors.ink,
+                        Icon(
+                          Icons.event_repeat_rounded,
+                          size: 20,
+                          color: selected ? Colors.white : AppColors.primary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                opt.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected ? Colors.white : AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                opt.hint,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: selected
+                                      ? Colors.white.withValues(alpha: 0.88)
+                                      : AppColors.muted,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 1),
-                        Text(
-                          opt.hint,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: selected
-                                ? Colors.white.withValues(alpha: 0.85)
-                                : AppColors.muted,
-                          ),
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 18,
+                          color: selected
+                              ? Colors.white
+                              : AppColors.primary.withValues(alpha: 0.6),
                         ),
                       ],
                     ),
@@ -880,6 +895,50 @@ class _DatabaseBackupPageState extends State<DatabaseBackupPage> {
                   ],
                 ),
               ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Panduan File Cadangan (.sql)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    '• Untuk Pimpinan/Staf: Tidak perlu membuka file .sql. Simpan aman atau serahkan ke Admin IT jika butuh pemulihan data.',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    '• Untuk Admin IT (cPanel): Restore lewat cPanel → phpMyAdmin → pilih database → tab Import → unggah file .sql.',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

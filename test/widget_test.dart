@@ -4508,7 +4508,7 @@ void main() {
         expect(find.text('Cadangan Rutin'), findsOneWidget);
         expect(find.text('Jadwal Simpan Otomatis'), findsOneWidget);
         expect(
-          find.byKey(const Key('backup_schedule_chip_weekly')),
+          find.byKey(const Key('backup_schedule_chip_monthly')),
           findsOneWidget,
         );
 
