@@ -1,24 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 
 class DashboardBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
   final int unreadNotifications;
+  final int offlineQueueCount;
 
   const DashboardBottomNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
     this.unreadNotifications = 0,
+    this.offlineQueueCount = 0,
   });
 
-  /// Tinggi ruang bawah aman agar konten gulir seluruh tab berhenti bersih
-  /// di atas footer navigasi tanpa pernah terpotong atau tertutup.
+  /// Tinggi ruang bawah aman agar konten gulir seluruh tab berhenti rapat
+  /// di atas footer navigasi tanpa ruang kosong berlebih.
   static double reservedScrollBottomPadding(BuildContext context) {
-    return MediaQuery.paddingOf(context).bottom + 78.0;
+    return 16.0;
   }
 
   static const Color _inactiveColor = AppColors.iconDefault;
@@ -50,7 +52,7 @@ class DashboardBottomNavBar extends StatelessWidget {
         title: 'Profil',
         icon: Icons.person_outline_rounded,
         activeIcon: Icons.person_rounded,
-        badge: 0,
+        badge: offlineQueueCount,
       ),
     ];
 
@@ -92,7 +94,7 @@ class DashboardBottomNavBar extends StatelessWidget {
                   Positioned.fill(
                     child: IgnorePointer(
                       child: AnimatedAlign(
-                        duration: const Duration(milliseconds: 280),
+                        duration: const Duration(milliseconds: 160),
                         curve: Curves.easeOutCubic,
                         alignment: Alignment(indicatorAlignX, 0),
                         child: FractionallySizedBox(
@@ -101,7 +103,7 @@ class DashboardBottomNavBar extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 260),
+                              duration: const Duration(milliseconds: 160),
                               curve: Curves.easeOutCubic,
                               decoration: BoxDecoration(
                                 color: AppColors.primarySoft,
@@ -129,12 +131,7 @@ class DashboardBottomNavBar extends StatelessWidget {
                             isSelected: isSelected,
                             activeColor: AppColors.primary,
                             inactiveColor: _inactiveColor,
-                            onTap: () {
-                              if (index != clampedIndex) {
-                                HapticFeedback.selectionClick();
-                              }
-                              onTap(index);
-                            },
+                            onTap: () => onTap(index),
                           ),
                         );
                       }),
@@ -150,7 +147,7 @@ class DashboardBottomNavBar extends StatelessWidget {
   }
 }
 
-class _ModernNavTabItem extends StatefulWidget {
+class _ModernNavTabItem extends StatelessWidget {
   final String title;
   final IconData icon;
   final IconData activeIcon;
@@ -172,100 +169,78 @@ class _ModernNavTabItem extends StatefulWidget {
   });
 
   @override
-  State<_ModernNavTabItem> createState() => _ModernNavTabItemState();
-}
-
-class _ModernNavTabItemState extends State<_ModernNavTabItem> {
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    setState(() => _pressed = value);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final color = widget.isSelected ? widget.activeColor : widget.inactiveColor;
+    final color = isSelected ? activeColor : inactiveColor;
 
     return Semantics(
-      selected: widget.isSelected,
+      selected: isSelected,
       button: true,
-      label: widget.title,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          splashColor: AppColors.primary.withValues(alpha: 0.08),
-          highlightColor: Colors.transparent,
-          onTapDown: (_) => _setPressed(true),
-          onTapCancel: () => _setPressed(false),
-          onTapUp: (_) => _setPressed(false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOutCubic,
-            scale: _pressed ? 0.92 : 1.0,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+      label: title,
+      child: SpringPressButton(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      AnimatedSlide(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        offset: widget.isSelected
-                            ? const Offset(0, -0.06)
-                            : Offset.zero,
-                        child: AnimatedScale(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutBack,
-                          scale: widget.isSelected ? 1.12 : 1.0,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
-                            transitionBuilder: (child, anim) => FadeTransition(
-                              opacity: anim,
-                              child: ScaleTransition(
-                                scale: Tween<double>(
-                                  begin: 0.88,
-                                  end: 1.0,
-                                ).animate(anim),
-                                child: child,
-                              ),
-                            ),
-                            child: Icon(
-                              widget.isSelected
-                                  ? widget.activeIcon
-                                  : widget.icon,
-                              key: ValueKey(
-                                '${widget.title}_${widget.isSelected}',
-                              ),
-                              size: 22,
-                              color: color,
-                            ),
+                  AnimatedSlide(
+                    duration: AppMotion.resolveDuration(
+                      context,
+                      const Duration(milliseconds: 180),
+                    ),
+                    curve: AppMotion.easeOut,
+                    offset: isSelected ? const Offset(0, -0.05) : Offset.zero,
+                    child: AnimatedScale(
+                      duration: AppMotion.resolveDuration(
+                        context,
+                        const Duration(milliseconds: 180),
+                      ),
+                      curve: AppMotion.easeOut,
+                      scale: isSelected ? 1.08 : 1.0,
+                      child: AnimatedSwitcher(
+                        duration: AppMotion.resolveDuration(
+                          context,
+                          const Duration(milliseconds: 140),
+                        ),
+                        transitionBuilder: (child, anim) => FadeTransition(
+                          opacity: anim,
+                          child: ScaleTransition(
+                            scale: Tween<double>(
+                              begin: 0.88,
+                              end: 1.0,
+                            ).animate(anim),
+                            child: child,
                           ),
                         ),
+                        child: Icon(
+                          isSelected ? activeIcon : icon,
+                          key: ValueKey('${title}_$isSelected'),
+                          size: 22,
+                          color: color,
+                        ),
                       ),
-                      if (widget.badge > 0)
-                        Positioned(
-                          right: -9,
-                          top: -5,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
-                            transitionBuilder: (child, anim) => ScaleTransition(
-                              scale: anim,
-                              child: child,
-                            ),
-                            child: Container(
-                              key: ValueKey(widget.badge),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4.5,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.danger,
+                    ),
+                  ),
+                  if (badge > 0)
+                    Positioned(
+                      right: -9,
+                      top: -5,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 140),
+                        transitionBuilder: (child, anim) =>
+                            ScaleTransition(scale: anim, child: child),
+                        child: Container(
+                          key: ValueKey(badge),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: AppColors.surface,
@@ -274,7 +249,7 @@ class _ModernNavTabItemState extends State<_ModernNavTabItem> {
                               ),
                               constraints: const BoxConstraints(minWidth: 16),
                               child: Text(
-                                widget.badge > 99 ? '99+' : '${widget.badge}',
+                                badge > 99 ? '99+' : '$badge',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white,
@@ -289,17 +264,20 @@ class _ModernNavTabItemState extends State<_ModernNavTabItem> {
                   ),
                   const SizedBox(height: 4),
                   AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
+                    duration: AppMotion.resolveDuration(
+                      context,
+                      const Duration(milliseconds: 200),
+                    ),
+                    curve: AppMotion.easeOut,
                     style: DefaultTextStyle.of(context).style.copyWith(
                       fontSize: 11,
                       letterSpacing: 0.1,
                       fontWeight:
-                          widget.isSelected ? FontWeight.w700 : FontWeight.w500,
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: color,
                     ),
                     child: Text(
-                      widget.title,
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -308,8 +286,6 @@ class _ModernNavTabItemState extends State<_ModernNavTabItem> {
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 }

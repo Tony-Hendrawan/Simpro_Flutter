@@ -36,6 +36,7 @@ class _ReportsRepositoryFake implements ReportsRepositoryContract {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
+    List<String> reportSections = const [],
   }) async {
     return ReportPreviewEntity(
       reportType: reportType,
@@ -61,6 +62,7 @@ class _ReportsRepositoryFake implements ReportsRepositoryContract {
     bool includeSummary = true,
     bool includeNotes = true,
     bool includeDetails = true,
+    List<String> reportSections = const [],
     void Function(int percent, String stage)? onProgress,
   }) async {
     requestedType = reportType;

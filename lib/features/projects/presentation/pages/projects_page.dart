@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../clients/data/models/client_model.dart';
 import '../../../clients/data/repositories/clients_repository.dart';
@@ -17,8 +19,10 @@ import '../../domain/use_cases/delete_project_use_case.dart';
 import '../../domain/use_cases/get_next_project_code_use_case.dart';
 import '../../domain/use_cases/get_projects_use_case.dart';
 import '../../domain/use_cases/update_project_use_case.dart';
+import 'project_detail_page.dart';
 import '../blocs/projects_bloc.dart';
 import '../blocs/projects_state.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({super.key});
@@ -41,6 +45,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
   String _selectedStatus = '';
   Timer? _searchDebounce;
 
+  bool _tourChecked = false;
+  final _tourHeaderKey = GlobalKey();
+  final _tourCreateKey = GlobalKey();
+  final _tourSearchKey = GlobalKey();
+  final _tourStatusTabsKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
   static const _statusFilters = [
     ('', 'Semua'),
     ('aktif', 'Aktif'),
@@ -54,10 +65,89 @@ class _ProjectsPageState extends State<ProjectsPage> {
     super.initState();
     _bloc = ProjectsBloc(GetProjectsUseCase(_repo));
     _load();
+    if (AppServices.isInitialized) {
+      AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_tourChecked) {
+        _tourChecked = true;
+        unawaited(_startSpotlightTour(force: false));
+      }
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.projectsCreate,
+    );
+    final hasProjects = _bloc.state.projects.isNotEmpty;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'projects_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.apartment_rounded,
+          title: 'Daftar Proyek',
+          description:
+              'Pantau seluruh proyek perusahaan di sini, mulai dari perencanaan hingga selesai.',
+          borderRadius: 14,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourCreateKey,
+            icon: Icons.add_box_outlined,
+            title: 'Tambah Proyek Baru',
+            description:
+                'Ketuk tombol + Tambah untuk mendaftarkan proyek baru lengkap dengan klien, lokasi, dan anggaran.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourSearchKey,
+          icon: Icons.search_rounded,
+          title: 'Cari Proyek Cepat',
+          description:
+              'Ketik nama proyek, kode, atau lokasi untuk langsung menemukan proyek yang Anda cari.',
+          borderRadius: 24,
+        ),
+        SpotlightStep(
+          targetKey: _tourStatusTabsKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Pindah Kategori Status',
+          description:
+              'Ketuk pilihan Semua, Aktif, Perencanaan, Tertunda, atau Selesai untuk menyaring daftar proyek.',
+          borderRadius: 20,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.insights_rounded,
+          title: hasProjects
+              ? 'Lihat Detail & Progres Proyek'
+              : 'Daftar Proyek Masih Kosong',
+          description: hasProjects
+              ? 'Ketuk kartu proyek untuk membuka rincian anggaran, lokasi, progres lapangan, dan dokumen.'
+              : 'Belum ada proyek pada kategori ini. Nanti seluruh kartu proyek akan tampil rapi di area ini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
+  }
+
+  void _onOutboxSynced() {
+    if (mounted) unawaited(_load());
   }
 
   @override
   void dispose() {
+    if (AppServices.isInitialized) {
+      AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
+    }
     _searchDebounce?.cancel();
     _bloc.close();
     _searchCtrl.dispose();
@@ -97,6 +187,38 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
+  Future<void> _quickSwitchProjectStatus(
+    ProjectEntity project,
+    String nextStatus,
+  ) async {
+    if (nextStatus == project.status.toLowerCase()) return;
+    const labels = {
+      'perencanaan': 'Perencanaan',
+      'aktif': 'Aktif',
+      'tertunda': 'Tertunda',
+      'selesai': 'Selesai',
+    };
+    try {
+      final saved = await _repo.updateProjectStatus(project.id, nextStatus);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Status "${project.name}" diubah menjadi ${labels[saved] ?? saved}.',
+          ),
+        ),
+      );
+      unawaited(_load());
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal mengubah status proyek. Coba lagi nanti.'),
+        ),
+      );
+    }
+  }
+
   static final AnimationStyle _sheetAnimStyle = AnimationStyle(
     duration: const Duration(milliseconds: 300),
     reverseDuration: const Duration(milliseconds: 220),
@@ -105,6 +227,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
   );
 
   Future<void> _openDetailSheet(ProjectEntity project) async {
+    final canViewDetail =
+        AccessControl.canPermission(AppPermissions.projectsDetail);
+    if (!canViewDetail) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Anda belum memiliki izin untuk melihat halaman detail proyek.',
+          ),
+        ),
+      );
+      return;
+    }
+    final canViewFinance =
+        AccessControl.canPermission(AppPermissions.financeView);
     final canEdit = AccessControl.canPermission(AppPermissions.projectsEdit);
     final canDelete =
         AccessControl.canPermission(AppPermissions.projectsDelete);
@@ -220,60 +356,88 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   ),
                 ],
               ),
-              footer: (canEdit || canDelete)
-                  ? Row(
-                      children: [
-                        if (canDelete) ...[
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              unawaited(_delete(project));
-                            },
-                            icon: const Icon(
-                              Icons.archive_outlined,
-                              size: 17,
-                            ),
-                            label: const Text('Arsipkan'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.danger,
-                              side: const BorderSide(color: Color(0xFFFECDD3)),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 13,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
+              footer: Row(
+                children: [
+                  if (canDelete) ...[
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        unawaited(_delete(project));
+                      },
+                      icon: const Icon(Icons.archive_outlined, size: 17),
+                      label: const Text('Arsipkan'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                        side: const BorderSide(color: Color(0xFFFECDD3)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 13,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (canEdit) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('project_detail_edit_button'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          unawaited(_openFormSheet(project));
+                        },
+                        icon: const Icon(Icons.edit_rounded, size: 17),
+                        label: const Text('Edit'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF1D4ED8),
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 13,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      key: const Key('project_open_full_detail_button'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => ProjectDetailPage(
+                              project: project,
+                              repository: _repo,
                             ),
                           ),
-                          if (canEdit) const SizedBox(width: 10),
-                        ],
-                        if (canEdit)
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              key: const Key('project_detail_edit_button'),
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                unawaited(_openFormSheet(project));
-                              },
-                              icon: const Icon(Icons.edit_rounded, size: 18),
-                              label: const Text('Edit Proyek'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF1D4ED8),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 13,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    )
-                  : null,
+                        );
+                      },
+                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                      label: const Text('Detail Proyek'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1D4ED8),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 13,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               body: FutureBuilder<Map<String, dynamic>>(
                 future: _repo.fetchProjectDetail(project.id),
                 builder: (ctx, snap) {
@@ -306,7 +470,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                           ],
                         ),
                       ),
-                      if (project.hasFinanceData) ...[
+                      if (project.hasFinanceData && canViewFinance) ...[
                         const SizedBox(height: 12),
                         _GlassSectionCard(
                           icon: Icons.account_balance_wallet_outlined,
@@ -457,7 +621,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _openFormSheet([ProjectEntity? existing]) async {
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showModalBottomSheet<ProjectEntity?>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -472,8 +636,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
       ),
     );
 
-    if (saved == true && mounted) {
+    if (saved != null && mounted) {
       unawaited(_load());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved.isPendingSync
+                ? 'Proyek ditampilkan dan masuk antrean sinkronisasi.'
+                : 'Proyek berhasil disimpan.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: saved.isPendingSync
+              ? AppColors.warning
+              : AppColors.success,
+        ),
+      );
     }
   }
 
@@ -543,13 +720,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
           bloc: _bloc,
           builder: (context, state) => Column(
             children: [
-              _ProjectsModernHeader(
-                canCreate: canCreate,
-                onBack: () => Navigator.maybePop(context),
-                onCreate: () => _openFormSheet(),
+              Container(
+                key: _tourHeaderKey,
+                child: _ProjectsModernHeader(
+                  canCreate: canCreate,
+                  createButtonKey: _tourCreateKey,
+                  onBack: () => Navigator.maybePop(context),
+                  onCreate: () => _openFormSheet(),
+                  onHelp: () => _startSpotlightTour(force: true),
+                ),
               ),
-              const OfflineSyncBanner(),
               _ProjectsFilterPanel(
+                searchTourKey: _tourSearchKey,
+                statusTabsTourKey: _tourStatusTabsKey,
                 searchCtrl: _searchCtrl,
                 selectedStatus: _selectedStatus,
                 statusFilters: _statusFilters,
@@ -572,7 +755,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   onRefresh: _load,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
+                      parent: ClampingScrollPhysics(),
                     ),
                     padding: EdgeInsets.fromLTRB(
                       0,
@@ -581,7 +764,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
                       MediaQuery.paddingOf(context).bottom + 24,
                     ),
                     children: [
-                      AnimatedSwitcher(
+                      Container(
+                        key: _tourListKey,
+                        child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
@@ -589,7 +774,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             ? const Padding(
                                 key: ValueKey('projects_skeleton'),
                                 padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-                                child: AppLoadingSkeleton(itemCount: 4),
+                                child: AppShimmerSkeleton(itemCount: 4),
                               )
                             : (state.error != null && state.projects.isEmpty)
                                 ? Padding(
@@ -667,6 +852,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                                           ],
                                         ],
                                       ),
+                        ),
                       ),
                     ],
                   ),
@@ -684,22 +870,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
     required int index,
   }) {
     final color = _statusColor(p.status);
-    final delayMs = 180 + (index.clamp(0, 8) * 26);
     final statusLabel =
         p.statusLabel.isNotEmpty ? p.statusLabel : p.status.toUpperCase();
 
-    return TweenAnimationBuilder<double>(
+    return StaggeredEntrance(
       key: ValueKey('proj_card_${p.id}'),
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: delayMs),
-      curve: Curves.easeOutCubic,
-      builder: (context, animVal, child) => Opacity(
-        opacity: animVal,
-        child: Transform.translate(
-          offset: Offset(0, 8 * (1 - animVal)),
-          child: child,
-        ),
-      ),
+      index: index,
       child: _TapScaleWrapper(
         child: Material(
           color: Colors.white,
@@ -751,14 +927,108 @@ class _ProjectsPageState extends State<ProjectsPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              statusLabel,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: color,
+                            if (p.isPendingSync) ...[
+                              Tooltip(
+                                message: p.localCreatedAt == null
+                                    ? 'Menunggu sinkronisasi'
+                                    : 'Disimpan lokal ${AppFormatters.dateTimeShort(p.localCreatedAt)}',
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warningSoft,
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.wifi,
+                                        size: 14,
+                                        color: AppColors.warning,
+                                      ),
+                                      SizedBox(width: 1),
+                                      Icon(
+                                        Icons.priority_high_rounded,
+                                        size: 13,
+                                        color: AppColors.warning,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                            ],
+                            if (AccessControl.canPermission(
+                              AppPermissions.projectsEdit,
+                            ))
+                              PopupMenuButton<String>(
+                                tooltip: 'Ubah status proyek',
+                                padding: EdgeInsets.zero,
+                                onSelected: (next) =>
+                                    _quickSwitchProjectStatus(p, next),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'perencanaan',
+                                    child: Text('Perencanaan'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'aktif',
+                                    child: Text('Aktif'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'tertunda',
+                                    child: Text('Tertunda'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'selesai',
+                                    child: Text('Selesai'),
+                                  ),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: color.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: color.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        statusLabel,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: color,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 14,
+                                        color: color,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              Text(
+                                statusLabel,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: color,
+                                ),
+                              ),
                           ],
                         ),
                         const SizedBox(height: 3),
@@ -771,6 +1041,17 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             color: AppColors.muted,
                           ),
                         ),
+                        if (p.isPendingSync && p.localCreatedAt != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Disimpan lokal ${AppFormatters.dateTimeShort(p.localCreatedAt)}',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: AppColors.warning,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 9),
                         Row(
                           children: [
@@ -1115,13 +1396,11 @@ class _ProjectFormSheetState extends State<_ProjectFormSheet> {
       status: _status,
     );
     try {
-      if (existing == null) {
-        await widget.createProject(submission);
-      } else {
-        await widget.updateProject(existing.id, submission);
-      }
+      final savedProject = existing == null
+          ? await widget.createProject(submission)
+          : await widget.updateProject(existing.id, submission);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, savedProject);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -2531,11 +2810,15 @@ class _ProjectsModernHeader extends StatelessWidget {
   final bool canCreate;
   final VoidCallback onBack;
   final VoidCallback onCreate;
+  final VoidCallback? onHelp;
+  final GlobalKey? createButtonKey;
 
   const _ProjectsModernHeader({
     required this.canCreate,
     required this.onBack,
     required this.onCreate,
+    this.onHelp,
+    this.createButtonKey,
   });
 
   @override
@@ -2583,8 +2866,31 @@ class _ProjectsModernHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onHelp != null) ...[
+                SpringPressButton(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onHelp,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Icon(
+                      Icons.help_outline_rounded,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               if (canCreate)
-                _TapScaleWrapper(
+                Container(
+                  key: createButtonKey,
+                  child: _TapScaleWrapper(
                   child: Tooltip(
                     message: 'Tambah Proyek',
                     child: Material(
@@ -2622,6 +2928,7 @@ class _ProjectsModernHeader extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ),
                 ),
             ],
           ),
@@ -2639,6 +2946,8 @@ class _ProjectsFilterPanel extends StatelessWidget {
   final VoidCallback onSearchSubmit;
   final VoidCallback onClearSearch;
   final ValueChanged<String> onStatusSelected;
+  final GlobalKey? searchTourKey;
+  final GlobalKey? statusTabsTourKey;
 
   const _ProjectsFilterPanel({
     required this.searchCtrl,
@@ -2648,6 +2957,8 @@ class _ProjectsFilterPanel extends StatelessWidget {
     required this.onSearchSubmit,
     required this.onClearSearch,
     required this.onStatusSelected,
+    this.searchTourKey,
+    this.statusTabsTourKey,
   });
 
   @override
@@ -2660,6 +2971,7 @@ class _ProjectsFilterPanel extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: DecoratedBox(
+              key: searchTourKey,
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(999),
@@ -2726,6 +3038,7 @@ class _ProjectsFilterPanel extends StatelessWidget {
             ),
           ),
           SingleChildScrollView(
+            key: statusTabsTourKey,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
@@ -2913,37 +3226,17 @@ class _ModernArchiveProjectDialog extends StatelessWidget {
   }
 }
 
-/// Efek sentuh halus GPU-composited agar interaksi terasa dinamis tanpa lag.
-class _TapScaleWrapper extends StatefulWidget {
+/// Efek sentuh premium (0.96 + spring physics) terhubung ke AppMotion.
+class _TapScaleWrapper extends StatelessWidget {
   final Widget child;
 
   const _TapScaleWrapper({required this.child});
 
   @override
-  State<_TapScaleWrapper> createState() => _TapScaleWrapperState();
-}
-
-class _TapScaleWrapperState extends State<_TapScaleWrapper> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) {
-        if (!_pressed) setState(() => _pressed = true);
-      },
-      onPointerUp: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      onPointerCancel: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
+    return SpringPressButton(
+      borderRadius: BorderRadius.circular(14),
+      child: child,
     );
   }
 }

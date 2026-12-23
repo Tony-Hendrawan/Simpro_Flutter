@@ -4,7 +4,9 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'core/access_control.dart';
 import 'core/di/app_services.dart';
 import 'core/ui/app_components.dart';
+import 'core/ui/app_motion.dart';
 import 'features/authentication/presentation/pages/authentication_page.dart';
+import 'features/authentication/presentation/pages/startup_welcome_page.dart';
 import 'features/clients/presentation/pages/clients_page.dart';
 import 'features/dashboard/presentation/pages/dashboard_page.dart';
 import 'features/documents/presentation/pages/documents_page.dart';
@@ -13,6 +15,7 @@ import 'features/finance/presentation/pages/finance_page.dart';
 import 'features/invoices/presentation/pages/invoices_page.dart';
 import 'features/material_requests/presentation/pages/material_requests_page.dart';
 import 'features/materials/presentation/pages/materials_page.dart';
+import 'features/materials/presentation/pages/project_materials_page.dart';
 import 'features/profile/presentation/pages/profile_page.dart';
 import 'features/progress/presentation/pages/progress_history_page.dart';
 import 'features/progress/presentation/pages/progress_report_page.dart';
@@ -36,7 +39,13 @@ Future<void> main() async {
     debugPrint('Inisialisasi layanan gagal: $e\n$st');
   }
 
-  runApp(SimproApp(initialRoute: hasSession ? DashboardPage.routeName : AuthenticationPage.routeName));
+  runApp(
+    SimproApp(
+      initialRoute: hasSession
+          ? StartupWelcomePage.routeName
+          : AuthenticationPage.routeName,
+    ),
+  );
 }
 
 class SimproApp extends StatelessWidget {
@@ -127,6 +136,15 @@ class SimproApp extends StatelessWidget {
           thickness: 1,
           space: 1,
         ),
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: AppPageTransitionsBuilder(),
+            TargetPlatform.iOS: AppPageTransitionsBuilder(),
+            TargetPlatform.linux: AppPageTransitionsBuilder(),
+            TargetPlatform.macOS: AppPageTransitionsBuilder(),
+            TargetPlatform.windows: AppPageTransitionsBuilder(),
+          },
+        ),
       ),
       initialRoute: initialRoute,
       onGenerateRoute: _onGenerateRoute,
@@ -136,6 +154,7 @@ class SimproApp extends StatelessWidget {
   static Route<dynamic> _onGenerateRoute(RouteSettings settings) {
     final routes = <String, WidgetBuilder>{
       '/': (_) => const AuthenticationPage(),
+      StartupWelcomePage.routeName: (_) => const StartupWelcomePage(),
       AuthenticationPage.routeName: (_) => const AuthenticationPage(),
       '/login': (_) => const AuthenticationPage(),
       DashboardPage.routeName: (_) => const PermissionGuard(
@@ -188,15 +207,14 @@ class SimproApp extends StatelessWidget {
           ),
       MaterialsPage.projectItemsRouteName: (_) => const PermissionGuard(
             permission: AppPermissions.materialsView,
-            child: MaterialsPage(initialTabIndex: 1),
+            child: ProjectMaterialsPage(),
           ),
       MaterialRequestsPage.routeName: (_) => const PermissionGuard(
             permission: AppPermissions.materialRequestsView,
             child: MaterialRequestsPage(),
           ),
       MaterialRequestsPage.approvalsRouteName: (_) => const PermissionGuard(
-            permission: AppPermissions.materialRequestsView,
-            ownerOnly: true,
+            permission: AppPermissions.materialRequestsApprove,
             child: MaterialRequestsPage(approvalsMode: true),
           ),
       EquipmentsPage.routeName: (_) => const PermissionGuard(
@@ -229,6 +247,7 @@ class SimproApp extends StatelessWidget {
         routes[settings.name] ?? routes[AuthenticationPage.routeName]!;
 
     final isAuthRoute = settings.name == '/' ||
+        settings.name == StartupWelcomePage.routeName ||
         settings.name == AuthenticationPage.routeName ||
         settings.name == '/login' ||
         !routes.containsKey(settings.name);

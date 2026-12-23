@@ -76,6 +76,7 @@ class ProgressRepository implements ProgressRepositoryContract {
   }
 
   /// Kirim laporan progres proyek (otomatis masuk antrean Outbox jika offline/jaringan putus).
+  @override
   Future<EnqueueOutcome> submitProgress({
     required int projectId,
     required String projectName,

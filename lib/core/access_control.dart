@@ -14,6 +14,7 @@ class AppPermissions {
   static const clientsDelete = 'clients.delete';
 
   static const projectsView = 'projects.view';
+  static const projectsDetail = 'projects.detail';
   static const projectsCreate = 'projects.create';
   static const projectsEdit = 'projects.edit';
   static const projectsDelete = 'projects.delete';
@@ -24,13 +25,20 @@ class AppPermissions {
   static const materialsView = 'materials.view';
   static const materialsCreate = 'materials.create';
   static const materialsEdit = 'materials.edit';
+  static const materialsDelete = 'materials.delete';
+  static const materialsDeleteRequested = 'materials.delete_requested';
 
   static const materialRequestsView = 'material_requests.view';
   static const materialRequestsCreate = 'material_requests.create';
+  static const materialRequestsViewAll = 'material_requests.view_all';
+  static const materialRequestsApprove = 'material_requests.approve';
+  static const materialRequestsEdit = 'material_requests.edit';
+  static const materialRequestsDelete = 'material_requests.delete';
 
   static const equipmentsView = 'equipments.view';
   static const equipmentsCreate = 'equipments.create';
   static const equipmentsEdit = 'equipments.edit';
+  static const equipmentsDelete = 'equipments.delete';
 
   static const financeView = 'finance.view';
   static const financeCreate = 'finance.create';
@@ -38,22 +46,31 @@ class AppPermissions {
   static const documentsView = 'documents.view';
   static const documentsCreate = 'documents.create';
   static const documentsDelete = 'documents.delete';
+  static const documentsArchive = 'documents.archive';
 
   static const reportsView = 'reports.view';
   static const reportsExport = 'reports.export';
+  static const reportsRecentExports = 'reports.recent_exports';
 
   static const usersView = 'users.view';
   static const usersCreate = 'users.create';
   static const usersEdit = 'users.edit';
   static const usersManagePermissions = 'users.manage_permissions';
+  static const usersDelete = 'users.delete';
 
   static const siteSurveysView = 'site-surveys.view';
   static const siteSurveysCreate = 'site-surveys.create';
   static const siteSurveysEdit = 'site-surveys.edit';
   static const siteSurveysApprove = 'site-surveys.approve';
   static const siteSurveysDelete = 'site-surveys.delete';
+  static const siteSurveysPhotoSetting = 'site-surveys.photo_setting';
+  static const siteSurveysRequestsView = 'site-surveys.requests.view';
+  static const siteSurveysRequestsViewAll = 'site-surveys.requests.view_all';
+  static const siteSurveysRequestsCreate = 'site-surveys.requests.create';
+  static const siteSurveysRequestsEdit = 'site-surveys.requests.edit';
 
   static const settingsView = 'settings.view';
+  static const settingsEdit = 'settings.edit';
   static const settingsBackupDatabase = 'settings.backup_database';
 }
 
@@ -90,15 +107,20 @@ class AccessControl {
     return false;
   }
 
-  /// Cek apakah akun memiliki peran Admin Sistem.
+  /// Cek apakah akun memiliki peran Admin Sistem atau Admin IT.
   static bool isUserAdminSystem(Object? roleOrUser) {
     final user = _resolveUser(roleOrUser);
     if (user != null) {
-      return user.role.toLowerCase() == 'admin' ||
-          user.roles.any((r) => r.toLowerCase() == 'admin');
+      final role = user.role.toLowerCase();
+      return role == 'admin' ||
+          role == 'admin_it' ||
+          user.roles.any(
+            (r) => r.toLowerCase() == 'admin' || r.toLowerCase() == 'admin_it',
+          );
     }
     if (roleOrUser is String && roleOrUser.trim().isNotEmpty) {
-      return roleOrUser.trim().toLowerCase() == 'admin';
+      final role = roleOrUser.trim().toLowerCase();
+      return role == 'admin' || role == 'admin_it';
     }
     return false;
   }
@@ -114,6 +136,7 @@ class AccessControl {
       return false;
     }
     if (settingsAccess &&
+        (permission == null || permission.trim().isEmpty) &&
         !isUserOwner(roleOrUser) &&
         !isUserAdminSystem(roleOrUser)) {
       return false;
@@ -162,47 +185,110 @@ class AccessControl {
       AppPermissions.dashboardView,
       AppPermissions.dashboardActivities,
       AppPermissions.clientsView,
+      AppPermissions.clientsCreate,
+      AppPermissions.clientsEdit,
+      AppPermissions.clientsDelete,
       AppPermissions.projectsView,
+      AppPermissions.projectsDetail,
+      AppPermissions.projectsCreate,
+      AppPermissions.projectsEdit,
+      AppPermissions.projectsDelete,
       AppPermissions.progressView,
       AppPermissions.progressCreate,
       AppPermissions.materialsView,
+      AppPermissions.materialsCreate,
+      AppPermissions.materialsEdit,
+      AppPermissions.materialsDelete,
+      AppPermissions.materialsDeleteRequested,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsViewAll,
+      AppPermissions.materialRequestsCreate,
+      AppPermissions.materialRequestsEdit,
+      AppPermissions.materialRequestsDelete,
+      AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
+      AppPermissions.equipmentsCreate,
+      AppPermissions.equipmentsEdit,
+      AppPermissions.equipmentsDelete,
       AppPermissions.financeView,
+      AppPermissions.financeCreate,
       AppPermissions.documentsView,
+      AppPermissions.documentsCreate,
+      AppPermissions.documentsDelete,
+      AppPermissions.documentsArchive,
       AppPermissions.reportsView,
       AppPermissions.reportsExport,
+      AppPermissions.reportsRecentExports,
       AppPermissions.usersView,
+      AppPermissions.usersCreate,
+      AppPermissions.usersEdit,
+      AppPermissions.usersDelete,
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
       AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
       AppPermissions.siteSurveysDelete,
+      AppPermissions.siteSurveysRequestsView,
+      AppPermissions.siteSurveysRequestsViewAll,
+      AppPermissions.siteSurveysRequestsCreate,
+      AppPermissions.siteSurveysRequestsEdit,
       AppPermissions.settingsView,
+      AppPermissions.settingsEdit,
       AppPermissions.settingsBackupDatabase,
     },
     'admin': {
       AppPermissions.dashboardView,
       AppPermissions.dashboardActivities,
       AppPermissions.clientsView,
+      AppPermissions.clientsCreate,
+      AppPermissions.clientsEdit,
+      AppPermissions.clientsDelete,
       AppPermissions.projectsView,
+      AppPermissions.projectsDetail,
+      AppPermissions.projectsCreate,
+      AppPermissions.projectsEdit,
+      AppPermissions.projectsDelete,
       AppPermissions.progressView,
       AppPermissions.progressCreate,
       AppPermissions.materialsView,
+      AppPermissions.materialsCreate,
+      AppPermissions.materialsEdit,
+      AppPermissions.materialsDelete,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsViewAll,
+      AppPermissions.materialRequestsCreate,
+      AppPermissions.materialRequestsEdit,
+      AppPermissions.materialRequestsDelete,
+      AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
+      AppPermissions.equipmentsCreate,
+      AppPermissions.equipmentsEdit,
+      AppPermissions.equipmentsDelete,
       AppPermissions.financeView,
+      AppPermissions.financeCreate,
       AppPermissions.documentsView,
+      AppPermissions.documentsCreate,
+      AppPermissions.documentsDelete,
+      AppPermissions.documentsArchive,
       AppPermissions.reportsView,
       AppPermissions.reportsExport,
+      AppPermissions.reportsRecentExports,
       AppPermissions.usersView,
+      AppPermissions.usersCreate,
+      AppPermissions.usersEdit,
+      AppPermissions.usersDelete,
       AppPermissions.usersManagePermissions,
       AppPermissions.siteSurveysView,
       AppPermissions.siteSurveysCreate,
       AppPermissions.siteSurveysEdit,
       AppPermissions.siteSurveysApprove,
+      AppPermissions.siteSurveysRequestsView,
+      AppPermissions.siteSurveysRequestsViewAll,
+      AppPermissions.siteSurveysRequestsCreate,
+      AppPermissions.siteSurveysRequestsEdit,
       AppPermissions.settingsView,
+      AppPermissions.settingsEdit,
       AppPermissions.settingsBackupDatabase,
     },
     'pengawas': {
@@ -213,19 +299,31 @@ class AccessControl {
       AppPermissions.materialsView,
       AppPermissions.materialRequestsView,
       AppPermissions.materialRequestsCreate,
+      AppPermissions.materialRequestsEdit,
+      AppPermissions.materialRequestsDelete,
       AppPermissions.equipmentsView,
       AppPermissions.documentsView,
+      AppPermissions.documentsCreate,
       AppPermissions.reportsView,
-      AppPermissions.siteSurveysView,
-      AppPermissions.siteSurveysCreate,
-      AppPermissions.siteSurveysEdit,
+      AppPermissions.siteSurveysRequestsView,
+      AppPermissions.siteSurveysRequestsCreate,
+      AppPermissions.siteSurveysRequestsEdit,
     },
     'logistik': {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
       AppPermissions.materialsView,
+      AppPermissions.materialsCreate,
+      AppPermissions.materialsEdit,
+      AppPermissions.materialsDelete,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsViewAll,
+      AppPermissions.materialRequestsEdit,
+      AppPermissions.materialRequestsApprove,
       AppPermissions.equipmentsView,
+      AppPermissions.equipmentsCreate,
+      AppPermissions.equipmentsEdit,
+      AppPermissions.equipmentsDelete,
       AppPermissions.documentsView,
       AppPermissions.reportsView,
     },
@@ -233,6 +331,7 @@ class AccessControl {
       AppPermissions.dashboardView,
       AppPermissions.projectsView,
       AppPermissions.materialRequestsView,
+      AppPermissions.materialRequestsEdit,
       AppPermissions.financeView,
       AppPermissions.financeCreate,
       AppPermissions.documentsView,
@@ -291,9 +390,7 @@ class PermissionGuard extends StatelessWidget {
   Scaffold _buildDeniedScaffold(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        title: const Text('Akses Ditolak'),
-      ),
+      appBar: AppBar(title: const Text('Akses Ditolak')),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

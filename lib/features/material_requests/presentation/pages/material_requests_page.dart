@@ -15,9 +15,12 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/app_formatters.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
+import '../../../../core/ui/modern_select_field.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/material_requests_repository.dart';
 import '../../domain/entities/material_request_entity.dart';
@@ -27,10 +30,7 @@ import '../blocs/material_requests_state.dart';
 import '../widgets/material_request_create_sheet.dart';
 
 class MaterialRequestsPage extends StatefulWidget {
-  const MaterialRequestsPage({
-    super.key,
-    this.approvalsMode = false,
-  });
+  const MaterialRequestsPage({super.key, this.approvalsMode = false});
 
   static const String routeName = '/material-requests';
   static const String approvalsRouteName = '/material-approvals';
@@ -48,13 +48,20 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   final Set<int> _processingIds = <int>{};
   String _selectedStatus = 'all';
   int _tabDirection = 1;
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+
+  final _tourSummaryKey = GlobalKey();
+  final _tourAddKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
 
   static const _filters = [
-    ('all', 'Semua'),
     ('pending', 'Menunggu'),
+    ('needs_nota', 'Butuh Nota'),
+    ('all', 'Semua'),
     ('approved', 'Disetujui'),
     ('delivered', 'Diterima'),
-    ('needs_nota', 'Butuh Nota'),
     ('rejected', 'Ditolak'),
   ];
 
@@ -85,11 +92,80 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     super.dispose();
   }
 
-  Future<void> _load() => _bloc.load(
-    status: _selectedStatus,
-    search: _searchCtrl.text,
-    approvalsMode: widget.approvalsMode,
-  );
+  Future<void> _load() async {
+    await _bloc.load(
+      status: _selectedStatus,
+      search: _searchCtrl.text,
+      approvalsMode: widget.approvalsMode,
+    );
+    if (mounted && !_tourChecked) {
+      _tourChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startSpotlightTour(force: false));
+      });
+    }
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final hasItems = _bloc.state.requests.isNotEmpty;
+    final isApproval = widget.approvalsMode;
+    final canCreate =
+        !isApproval &&
+        AccessControl.canPermission(AppPermissions.materialRequestsCreate);
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: isApproval ? 'material_approvals' : 'material_requests',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.summarize_outlined,
+          title: isApproval
+              ? 'Ringkasan Persetujuan'
+              : 'Ringkasan Pengajuan Material',
+          description: isApproval
+              ? 'Pantau jumlah pengajuan yang menunggu validasi, butuh nota, dan sudah diterima.'
+              : 'Pantau jumlah pengajuan Anda yang sedang menunggu, butuh nota pembelian, atau sudah diterima.',
+          borderRadius: 18,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourAddKey,
+            icon: Icons.add_box_outlined,
+            title: 'Buat Pengajuan Baru',
+            description:
+                'Ketuk tombol + Ajukan untuk meminta pembelian material atau peminjaman alat proyek.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Saring Status Pengajuan',
+          description:
+              'Status yang paling perlu tindakan (Menunggu & Butuh Nota) ditaruh paling depan agar mudah dicek.',
+          borderRadius: 20,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.receipt_long_outlined,
+          title: hasItems
+              ? (isApproval ? 'Setujui / Tolak Pengajuan' : 'Kartu & Upload Nota')
+              : 'Daftar Masih Kosong',
+          description: hasItems
+              ? (isApproval
+                    ? 'Ketuk Setujui atau Tolak langsung di kartu. Bila ditolak, alasan akan tampil jelas dengan highlight merah.'
+                    : 'Bila uang/barang sudah diterima, segera ketuk Upload Nota untuk melampirkan nota & bukti pembayaran.')
+              : 'Belum ada pengajuan pada filter ini. Nanti seluruh daftar dan tombol aksi akan tampil rapi di sini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
+  }
 
   Future<void> _openCreateSheet() async {
     CatalogOptionsData options;
@@ -108,7 +184,9 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
 
     if (!mounted) return;
     final hasValidProject = options.projects.any(
-      (p) => (p['id'] as num?)?.toInt() != null || int.tryParse('${p['id'] ?? ''}') != null,
+      (p) =>
+          (p['id'] as num?)?.toInt() != null ||
+          int.tryParse('${p['id'] ?? ''}') != null,
     );
     if (!hasValidProject) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -123,6 +201,10 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -165,14 +247,15 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (_) => _UploadNotaSheet(
-        req: req,
-        repo: _repo,
-        decoBuilder: _deco,
-      ),
+      builder: (_) =>
+          _UploadNotaSheet(req: req, repo: _repo, decoBuilder: _deco),
     );
     if (msg != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -287,7 +370,9 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     } else if (targetStatus == 'approved' || targetStatus == 'delivered') {
       final isApprove = targetStatus == 'approved';
       final dialogTitle = isEquipmentBorrow
-          ? (isApprove ? 'Setujui Peminjaman Alat?' : 'Tugaskan Alat ke Proyek?')
+          ? (isApprove
+                ? 'Setujui Peminjaman Alat?'
+                : 'Tugaskan Alat ke Proyek?')
           : (isApprove ? 'Setujui Pengajuan?' : 'Tandai Dikirim / Realisasi?');
       final dialogContent = isEquipmentBorrow
           ? '${req.materialName} (${req.quantity.toInt()} ${req.unit}) untuk ${req.projectName}.\n\nPeminjaman alat internal tidak memerlukan pembayaran pembelian. Status alat akan berubah menjadi Dipinjam untuk proyek ini.'
@@ -374,7 +459,8 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     } on ApiException catch (e) {
       if (!mounted) return;
       final lower = e.message.toLowerCase();
-      final needsOwnerDecision = !isEquipmentBorrow &&
+      final needsOwnerDecision =
+          !isEquipmentBorrow &&
           e.statusCode == 422 &&
           (targetStatus == 'approved' || targetStatus == 'delivered') &&
           (lower.contains('dp') ||
@@ -383,20 +469,22 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
               lower.contains('harga') ||
               lower.contains('price'));
       if (needsOwnerDecision) {
-        final choice = await showDialog<
-            ({
-              double? pricePerUnit,
-              String paymentMethod,
-              String paymentReference,
-              bool allowWithoutDp,
-            })>(
-          context: context,
-          builder: (_) => _OwnerRealizeOptionsDialog(
-            req: req,
-            serverWarning: e.message,
-            decoBuilder: _deco,
-          ),
-        );
+        final choice =
+            await showDialog<
+              ({
+                double? pricePerUnit,
+                String paymentMethod,
+                String paymentReference,
+                bool allowWithoutDp,
+              })
+            >(
+              context: context,
+              builder: (_) => _OwnerRealizeOptionsDialog(
+                req: req,
+                serverWarning: e.message,
+                decoBuilder: _deco,
+              ),
+            );
         if (choice == null || !mounted) return;
         try {
           final retryMsg = await _repo.updateStatus(
@@ -409,7 +497,10 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
           );
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(retryMsg), backgroundColor: AppColors.success),
+            SnackBar(
+              content: Text(retryMsg),
+              backgroundColor: AppColors.success,
+            ),
           );
           unawaited(_load());
         } catch (retryErr) {
@@ -429,7 +520,10 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.danger,
+        ),
       );
     } finally {
       if (mounted) setState(() => _processingIds.remove(req.id));
@@ -438,9 +532,12 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canCreate =
-        AccessControl.canPermission(AppPermissions.materialRequestsCreate);
-    final isOwner = AccessControl.isOwner;
+    final canCreate = AccessControl.canPermission(
+      AppPermissions.materialRequestsCreate,
+    );
+    final canApprove =
+        AccessControl.isOwner ||
+        AccessControl.canPermission(AppPermissions.materialRequestsApprove);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -456,32 +553,57 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
               backButtonKey: const Key('material_requests_back_button'),
               onBack: () => Navigator.maybePop(context),
               solidCard: true,
-              trailing: canCreate && !widget.approvalsMode
-                  ? Material(
-                      color: const Color(0xFF1D4ED8),
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SpringPressButton(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => _startSpotlightTour(force: true),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoft,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: const Icon(
+                        Icons.help_outline_rounded,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                  if (canCreate && !widget.approvalsMode) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      key: _tourAddKey,
+                      child: SpringPressButton(
                         key: const Key('material_requests_create_button'),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(999),
                         onTap: _openCreateSheet,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
                             horizontal: 12,
-                            vertical: 8,
+                            vertical: 7,
                           ),
-                          child: Row(
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
                                 Icons.add_rounded,
                                 color: Colors.white,
-                                size: 17,
+                                size: 16,
                               ),
-                              SizedBox(width: 4),
+                              SizedBox(width: 3),
                               Text(
                                 'Ajukan',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.white,
                                 ),
@@ -490,230 +612,605 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                           ),
                         ),
                       ),
-                    )
-                  : null,
-            ),
-            Expanded(
-              child: BlocBuilder<MaterialRequestsBloc, MaterialRequestsState>(
-        bloc: _bloc,
-        builder: (context, state) => Column(
-          children: [
-          const OfflineSyncBanner(),
-          Expanded(
-            child: RefreshIndicator(
-              color: const Color(0xFF1D4ED8),
-              onRefresh: _load,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  12,
-                  20,
-                  MediaQuery.paddingOf(context).bottom + 28,
-                ),
-                children: [
-                  _buildMonitorStrip(state.requests),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _searchCtrl,
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _load(),
-                    decoration: _deco('Cari nama material atau proyek...').copyWith(
-                      prefixIcon: const Icon(
-                        Icons.search_rounded,
-                        size: 18,
-                        color: AppColors.muted,
-                      ),
-                      suffixIcon: _searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close, size: 16),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() {});
-                                _load();
-                              },
-                            )
-                          : null,
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: _filters.map((f) {
-                        final selected = _selectedStatus == f.$1;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text(
-                              f.$2,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: selected ? Colors.white : AppColors.ink,
-                              ),
-                            ),
-                            selected: selected,
-                            selectedColor: const Color(0xFF1D4ED8),
-                            backgroundColor: Colors.white,
-                            side: BorderSide(
-                              color: selected
-                                  ? const Color(0xFF1D4ED8)
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            showCheckmark: false,
-                            onSelected: (_) {
-                              if (_selectedStatus == f.$1) return;
-                              final oldIdx = _filters.indexWhere(
-                                (e) => e.$1 == _selectedStatus,
-                              );
-                              final newIdx = _filters.indexWhere(
-                                (e) => e.$1 == f.$1,
-                              );
-                              setState(() {
-                                _tabDirection = newIdx >= oldIdx ? 1 : -1;
-                                _selectedStatus = f.$1;
-                              });
-                              _load();
-                            },
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  if (state.fromCache)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text(
-                        'Menampilkan daftar tersimpan (offline)',
-                        style: TextStyle(fontSize: 11, color: AppColors.warning),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  _buildOutboxBanner(),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    layoutBuilder: (currentChild, previousChildren) => Stack(
-                      alignment: Alignment.topCenter,
-                      children: [
-                        ...previousChildren,
-                        ?currentChild,
-                      ],
-                    ),
-                    transitionBuilder: (child, animation) {
-                      final isIncoming =
-                          child.key == ValueKey('mr_tab_$_selectedStatus');
-                      return FadeTransition(
-                        opacity: animation,
-                        child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: Offset(
-                              isIncoming
-                                  ? 0.14 * _tabDirection
-                                  : -0.14 * _tabDirection,
-                              0,
-                            ),
-                            end: Offset.zero,
-                          ).animate(animation),
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: KeyedSubtree(
-                      key: ValueKey('mr_tab_$_selectedStatus'),
-                      child: _buildListState(state, isOwner),
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),
-          ),
-        ],
-      ),
-    ),
-    ),
-    ],
-    ),
-    ),
-    );
-  }
-
-  Widget _buildMonitorStrip(List<MaterialRequestEntity> requests) {
-    int count(String st) => requests.where((r) => r.status == st).length;
-    Widget stat(String label, int value, Color color) => Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        child: Column(
-          children: [
-            Text(
-              '$value',
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.muted,
+            Expanded(
+              child: BlocBuilder<MaterialRequestsBloc, MaterialRequestsState>(
+                bloc: _bloc,
+                builder: (context, state) => Column(
+                  children: [
+                    Expanded(
+                      child: RefreshIndicator(
+                        color: const Color(0xFF1D4ED8),
+                        onRefresh: _load,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: ClampingScrollPhysics(),
+                          ),
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            12,
+                            20,
+                            MediaQuery.paddingOf(context).bottom + 28,
+                          ),
+                          children: [
+                            _buildMonitorStrip(state.requests),
+                            const SizedBox(height: 10),
+                            // Pengingat unggah nota & bukti pembayaran
+                            if (!widget.approvalsMode &&
+                                state.requests.any(
+                                  (r) =>
+                                      (r.status == 'approved' ||
+                                          r.status == 'delivered') &&
+                                      !r.hasPurchaseNota &&
+                                      r.paymentMethod != 'warehouse',
+                                ))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: SpringPressButton(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () {
+                                    setState(
+                                      () => _selectedStatus = 'needs_nota',
+                                    );
+                                    _load();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.warningSoft,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: const Color(0xFFFCD34D),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.notifications_active_outlined,
+                                          size: 18,
+                                          color: Color(0xFFB45309),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            'Pengingat: Ada ${state.requests.where((r) => (r.status == 'approved' || r.status == 'delivered') && !r.hasPurchaseNota && r.paymentMethod != 'warehouse').length} pengajuan yang sudah disetujui/dibayar. Mohon segera unggah nota & bukti pembayaran.',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              height: 1.35,
+                                              color: Color(0xFF92400E),
+                                            ),
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: Color(0xFFB45309),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            // Panduan singkat collapsible untuk user non-IT
+                            SpringPressButton(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setState(
+                                () => _guideExpanded = !_guideExpanded,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.lightbulb_outline_rounded,
+                                      size: 16,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Panduan singkat pemakaian',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    AnimatedRotation(
+                                      turns: _guideExpanded ? 0.5 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      curve: AppMotion.easeOut,
+                                      child: const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 18,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: AppMotion.easeOut,
+                              alignment: Alignment.topCenter,
+                              child: _guideExpanded
+                                  ? Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(top: 6),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primarySoft,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFBFDBFE),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            widget.approvalsMode
+                                                ? 'Periksa pengajuan material yang masuk. Ketuk Setujui untuk meneruskan ke pembelian atau Tolak disertai alasan.'
+                                                : 'Gunakan + Ajukan untuk meminta material/alat proyek. Setelah disetujui & dana diterima, segera unggah nota di filter Butuh Nota.',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              height: 1.4,
+                                              color: AppColors.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          SpringPressButton(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            onTap: () => _startSpotlightTour(
+                                              force: true,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 11,
+                                                    vertical: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.play_arrow_rounded,
+                                                    size: 15,
+                                                    color: Colors.white,
+                                                  ),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Mulai Tur Panduan',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _searchCtrl,
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: (_) => _load(),
+                              decoration:
+                                  _deco(
+                                    'Cari nama material atau proyek...',
+                                  ).copyWith(
+                                    prefixIcon: const Icon(
+                                      Icons.search_rounded,
+                                      size: 18,
+                                      color: AppColors.muted,
+                                    ),
+                                    suffixIcon: _searchCtrl.text.isNotEmpty
+                                        ? IconButton(
+                                            icon: const Icon(
+                                              Icons.close,
+                                              size: 16,
+                                            ),
+                                            onPressed: () {
+                                              _searchCtrl.clear();
+                                              setState(() {});
+                                              _load();
+                                            },
+                                          )
+                                        : null,
+                                  ),
+                            ),
+                            const SizedBox(height: 10),
+                            SingleChildScrollView(
+                              key: _tourFilterKey,
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: _filters.map((f) {
+                                  final selected = _selectedStatus == f.$1;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: SpringPressButton(
+                                      borderRadius: BorderRadius.circular(20),
+                                      onTap: () {
+                                        if (_selectedStatus == f.$1) return;
+                                        final oldIdx = _filters.indexWhere(
+                                          (e) => e.$1 == _selectedStatus,
+                                        );
+                                        final newIdx = _filters.indexWhere(
+                                          (e) => e.$1 == f.$1,
+                                        );
+                                        setState(() {
+                                          _tabDirection = newIdx >= oldIdx
+                                              ? 1
+                                              : -1;
+                                          _selectedStatus = f.$1;
+                                        });
+                                        _load();
+                                      },
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        curve: AppMotion.easeOut,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 13,
+                                          vertical: 7.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: selected
+                                              ? AppColors.primary
+                                              : const Color(0xFFF8FAFC),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                          border: Border.all(
+                                            color: selected
+                                                ? AppColors.primary
+                                                : const Color(0xFFE2E8F0),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          f.$2,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: selected
+                                                ? FontWeight.w700
+                                                : FontWeight.w600,
+                                            color: selected
+                                                ? Colors.white
+                                                : AppColors.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                            if (state.fromCache)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'Menampilkan daftar tersimpan (offline)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.warning,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 12),
+                            _buildOutboxBanner(),
+                            Container(
+                              key: _tourListKey,
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                layoutBuilder: (currentChild, previousChildren) =>
+                                    Stack(
+                                      alignment: Alignment.topCenter,
+                                      children: [
+                                        ...previousChildren,
+                                        ?currentChild,
+                                      ],
+                                    ),
+                                transitionBuilder: (child, animation) {
+                                  final isIncoming =
+                                      child.key ==
+                                      ValueKey('mr_tab_$_selectedStatus');
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: Offset(
+                                          isIncoming
+                                              ? 0.14 * _tabDirection
+                                              : -0.14 * _tabDirection,
+                                          0,
+                                        ),
+                                        end: Offset.zero,
+                                      ).animate(animation),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: KeyedSubtree(
+                                  key: ValueKey('mr_tab_$_selectedStatus'),
+                                  child: _buildListState(state, canApprove),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
         ),
       ),
     );
+  }
 
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        children: [
-          stat('Menunggu', count('pending'), AppColors.warning),
-          stat('Disetujui', count('approved'), const Color(0xFF1D4ED8)),
-          stat('Dikirim', count('delivered'), AppColors.success),
-          stat('Ditolak', count('rejected'), AppColors.danger),
-        ],
+  Widget _buildMonitorStrip(List<MaterialRequestEntity> requests) {
+    int count(String st) => requests.where((r) => r.status == st).length;
+    final pending = count('pending');
+    final needsNota = requests
+        .where(
+          (r) =>
+              (r.status == 'approved' || r.status == 'delivered') &&
+              !r.hasPurchaseNota &&
+              r.paymentMethod != 'warehouse',
+        )
+        .length;
+    final delivered = count('delivered');
+
+    return StaggeredEntrance(
+      index: 0,
+      child: Container(
+        key: _tourSummaryKey,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x26000080),
+              blurRadius: 14,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Total Pengajuan',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFDCE7FF),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${requests.length} Item',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 3,
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Menunggu',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: Color(0xFFDCE7FF),
+                          ),
+                        ),
+                        Text(
+                          '$pending',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFFDE68A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Butuh Nota / Diterima',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: Color(0xFFDCE7FF),
+                          ),
+                        ),
+                        Text(
+                          '$needsNota / $delivered',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildListState(MaterialRequestsState state, bool isOwner) {
     if (state.loading && state.requests.isEmpty) {
-      return const AppLoadingSkeleton(itemCount: 4);
+      return const AppShimmerSkeleton(itemCount: 4);
     }
     if (state.error != null && state.requests.isEmpty) {
       return AppErrorCard(message: state.error!, onRetry: _load);
     }
     if (state.requests.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 36),
-        child: Center(
-          child: Text(
-            'Belum ada pengajuan material.',
-            style: TextStyle(color: AppColors.muted),
-          ),
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 38),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(
+                Icons.inventory_2_outlined,
+                size: 25,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Belum ada pengajuan material',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _selectedStatus == 'all' && _searchCtrl.text.trim().isEmpty
+                  ? 'Pengajuan material dan alat proyek akan tampil di sini.'
+                  : 'Tidak ada data yang cocok dengan filter atau pencarian saat ini.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+            ),
+            if (_selectedStatus != 'all' ||
+                _searchCtrl.text.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SpringPressButton(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  _searchCtrl.clear();
+                  setState(() => _selectedStatus = 'all');
+                  _load();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.primary),
+                  ),
+                  child: const Text(
+                    'Reset Filter',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       );
     }
     return Column(
-      children: state.requests.map((r) => _buildCard(r, isOwner)).toList(),
+      children: state.requests.asMap().entries.map((entry) {
+        return StaggeredEntrance(
+          index: entry.key < 6 ? entry.key : 5,
+          child: _buildCard(entry.value, isOwner),
+        );
+      }).toList(),
     );
   }
 
@@ -723,6 +1220,10 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -756,7 +1257,10 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
               const SizedBox(height: 10),
               _detailRow('Proyek', r.projectName),
               _detailRow('Kuantitas', '${r.quantity.toInt()} ${r.unit}'),
-              _detailRow('Estimasi Biaya', AppFormatters.rupiah(r.estimatedCost)),
+              _detailRow(
+                'Estimasi Biaya',
+                AppFormatters.rupiah(r.estimatedCost),
+              ),
               _detailRow('Pemohon', r.requestedBy),
               _detailRow(
                 'Status',
@@ -790,7 +1294,8 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                   ),
                 ),
               ],
-              if (r.hasPaymentProof && (r.paymentProofUrl ?? '').isNotEmpty) ...[
+              if (r.hasPaymentProof &&
+                  (r.paymentProofUrl ?? '').isNotEmpty) ...[
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
@@ -897,7 +1402,9 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                   ],
                 ),
               ],
-              if (widget.approvalsMode && isOwner && r.status == 'approved') ...[
+              if (widget.approvalsMode &&
+                  isOwner &&
+                  r.status == 'approved') ...[
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -982,11 +1489,15 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.cloud_off_rounded, size: 18, color: AppColors.warning),
+              const Icon(
+                Icons.cloud_off_rounded,
+                size: 18,
+                color: AppColors.warning,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${items.length} pengajuan tersimpan offline menunggu dikirim',
+                  '${items.length} Pengajuan Material tersimpan offline menunggu dikirim',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1182,8 +1693,8 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
                         child: Text(
                           isEquipmentBorrow
                               ? (r.pricePerUnit > 0
-                                  ? '${AppFormatters.rupiah(r.pricePerUnit)}/hr'
-                                  : 'Pinjam Internal')
+                                    ? '${AppFormatters.rupiah(r.pricePerUnit)}/hr'
+                                    : 'Pinjam Internal')
                               : AppFormatters.rupiah(r.estimatedCost),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1360,25 +1871,37 @@ class _MaterialRequestsPageState extends State<MaterialRequestsPage> {
   }
 
   InputDecoration _deco(String label, {Widget? labelWidget}) {
+    if (labelWidget == null) return appCleanInputDecoration(label);
+    OutlineInputBorder border(Color color, [double width = 1.1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: color, width: width),
+        );
     return InputDecoration(
-      labelText: labelWidget == null ? label : null,
       label: labelWidget,
-      labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+      labelStyle: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.muted,
+      ),
+      floatingLabelStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: AppColors.primary,
+      ),
       filled: true,
       fillColor: Colors.white,
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: border(const Color(0xFFE2E8F0)),
+      enabledBorder: border(const Color(0xFFDDE3EC)),
+      focusedBorder: border(AppColors.primary, 1.6),
+      errorBorder: border(AppColors.danger, 1.2),
+      focusedErrorBorder: border(AppColors.danger, 1.6),
+      errorStyle: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: AppColors.danger,
       ),
     );
   }
@@ -1538,7 +2061,8 @@ class _OwnerRealizeOptionsDialog extends StatefulWidget {
       _OwnerRealizeOptionsDialogState();
 }
 
-class _OwnerRealizeOptionsDialogState extends State<_OwnerRealizeOptionsDialog> {
+class _OwnerRealizeOptionsDialogState
+    extends State<_OwnerRealizeOptionsDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _priceCtrl;
   final _refCtrl = TextEditingController();
@@ -1627,7 +2151,9 @@ class _OwnerRealizeOptionsDialogState extends State<_OwnerRealizeOptionsDialog> 
                   FilteringTextInputFormatter.digitsOnly,
                   RupiahInputFormatter(),
                 ],
-                decoration: widget.decoBuilder('Harga Realisasi / Satuan (Rp) *'),
+                decoration: widget.decoBuilder(
+                  'Harga Realisasi / Satuan (Rp) *',
+                ),
                 validator: (v) {
                   final val = parseFlexibleAmount(v ?? '');
                   if (val <= 0 && widget.req.pricePerUnit <= 0) {
@@ -1754,14 +2280,14 @@ class _OwnerRealizeOptionsDialogState extends State<_OwnerRealizeOptionsDialog> 
         ElevatedButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Periksa kembali data yang wajib diisi.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Periksa kembali data yang wajib diisi.'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+              return;
+            }
             Navigator.pop(context, (
               pricePerUnit: parseFlexibleAmount(_priceCtrl.text),
               paymentMethod: _paymentMethod,
@@ -1875,11 +2401,9 @@ class _UploadNotaSheetState extends State<_UploadNotaSheet> {
         }
       }
       if (picked == null || !mounted) return;
-      final accepted = await filterPickedImagesWithinLimit(
-        context,
-        [picked],
-        remainingSlots: 1,
-      );
+      final accepted = await filterPickedImagesWithinLimit(context, [
+        picked,
+      ], remainingSlots: 1);
       if (accepted.isEmpty || !mounted) return;
       setState(() => _pickedFile = accepted.first);
     } catch (e) {
@@ -2123,16 +2647,17 @@ class _UploadNotaSheetState extends State<_UploadNotaSheet> {
                             end: _progressPercent / 100.0,
                           ),
                           duration: const Duration(milliseconds: 180),
-                          builder: (context, value, _) => LinearProgressIndicator(
-                            value: value,
-                            minHeight: 7,
-                            backgroundColor: const Color(0xFFDBEAFE),
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              _progressPercent >= 100
-                                  ? AppColors.success
-                                  : const Color(0xFF1D4ED8),
-                            ),
-                          ),
+                          builder: (context, value, _) =>
+                              LinearProgressIndicator(
+                                value: value,
+                                minHeight: 7,
+                                backgroundColor: const Color(0xFFDBEAFE),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  _progressPercent >= 100
+                                      ? AppColors.success
+                                      : const Color(0xFF1D4ED8),
+                                ),
+                              ),
                         ),
                       ),
                     ],

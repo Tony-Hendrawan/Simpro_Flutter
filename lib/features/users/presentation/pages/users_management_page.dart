@@ -1,9 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
+import '../../../../core/ui/modern_select_field.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/users_repository.dart';
 import '../../domain/entities/user_account_entity.dart';
@@ -31,15 +36,23 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   final _repo = UsersRepository();
   final _searchCtrl = TextEditingController();
   late final UsersBloc _bloc;
+  String _selectedRoleFilter = '';
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
 
-  List<UserAccountEntity> _users = const [];
-  Map<String, String> _roleLabels = const {};
-  List<String> _availableRoles = const [];
-  List<Map<String, dynamic>> _rolesList = const [];
-  List<String> _allPermissions = const [];
-  bool _loading = true;
-  String? _error;
-  String? _rolesError;
+  final _tourSummaryKey = GlobalKey();
+  final _tourAddKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
+  List<UserAccountEntity> get _users => _bloc.state.usersResult.users;
+  Map<String, String> get _roleLabels => _bloc.state.usersResult.roleLabels;
+  List<String> get _availableRoles => _bloc.state.usersResult.availableRoles;
+  List<Map<String, dynamic>> get _rolesList => _bloc.state.roles;
+  List<String> get _allPermissions => _bloc.state.allPermissions;
+  bool get _loading => _bloc.state.loading;
+  String? get _error => _bloc.state.error;
+  String? get _rolesError => _bloc.state.rolesError;
 
   bool get _isOwner => AccessControl.isOwner;
 
@@ -65,22 +78,67 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final result = await _bloc.load(
+    await _bloc.load(
       isOwner: _isOwner,
       search: _searchCtrl.text,
     );
-    if (!mounted) return;
-    setState(() {
-      _users = result.usersResult.users;
-      _roleLabels = result.usersResult.roleLabels;
-      _availableRoles = result.usersResult.availableRoles;
-      _rolesList = result.roles;
-      _allPermissions = result.allPermissions;
-      _error = result.error;
-      _rolesError = result.rolesError;
-      _loading = result.loading;
-    });
+    if (mounted && !_tourChecked) {
+      _tourChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startSpotlightTour(force: false));
+      });
+    }
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final hasUsers = _users.isNotEmpty;
+    final canCreate = AccessControl.canPermission(AppPermissions.usersCreate);
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'users_management',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.summarize_outlined,
+          title: 'Ringkasan Tim & Jabatan',
+          description:
+              'Pantau jumlah seluruh pengguna, berapa akun yang aktif, dan jumlah jabatan yang terdaftar.',
+          borderRadius: 18,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourAddKey,
+            icon: Icons.person_add_alt_1_outlined,
+            title: 'Tambah Pengguna Baru',
+            description:
+                'Ketuk tombol mengambang + Tambah di kanan bawah untuk membuat akun tim baru.',
+            borderRadius: 24,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Cari & Filter Jabatan',
+          description:
+              'Ketik nama atau username, atau pilih jabatan tertentu untuk menemukan akun dengan cepat.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.manage_accounts_outlined,
+          title: hasUsers ? 'Kartu Pengguna & Hak Akses' : 'Daftar Pengguna',
+          description: hasUsers
+              ? 'Gunakan ikon pada kartu untuk mengubah data akun atau mengatur hak akses per pengguna.'
+              : 'Belum ada pengguna yang cocok. Nanti daftar akun tim akan tampil rapi di sini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   Future<void> _openUserForm([UserAccountEntity? existing]) async {
@@ -88,6 +146,10 @@ class _UsersManagementPageState extends State<UsersManagementPage>
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -144,6 +206,10 @@ class _UsersManagementPageState extends State<UsersManagementPage>
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -162,67 +228,132 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     final canCreate = AccessControl.canPermission(AppPermissions.usersCreate);
     final canEdit = AccessControl.canPermission(AppPermissions.usersEdit);
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Kelola Pengguna & Akses',
-              backButtonKey: const Key('users_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<UsersBloc, UsersState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            floatingActionButton: canCreate
+                ? Container(
+                    key: _tourAddKey,
+                    child: SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _openUserForm(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x33000080),
+                              blurRadius: 14,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.person_add_alt_1_rounded,
+                              size: 19,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Tambah',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
                 children: [
-                  if (canCreate)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.person_add_alt_1_outlined,
-                        color: Color(0xFF1D4ED8),
-                      ),
-                      tooltip: 'Tambah Pengguna',
-                      onPressed: () => _openUserForm(),
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Manajemen Pengguna',
+                    backButtonKey: const Key('users_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        if (_isOwner)
+                          IconButton(
+                            icon: const Icon(
+                              Icons.add_moderator_outlined,
+                              color: AppColors.primary,
+                            ),
+                            tooltip: 'Tambah Jabatan',
+                            onPressed: () => _openRoleForm(),
+                          ),
+                      ],
                     ),
-                  if (_isOwner)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.add_moderator_outlined,
-                        color: Color(0xFF1D4ED8),
+                  ),
+                  if (_isOwner && _tabCtrl != null)
+                    ColoredBox(
+                      color: Colors.white,
+                      child: TabBar(
+                        controller: _tabCtrl,
+                        labelColor: AppColors.primary,
+                        unselectedLabelColor: AppColors.muted,
+                        indicatorColor: AppColors.primary,
+                        tabs: const [
+                          Tab(text: 'Daftar Pengguna'),
+                          Tab(text: 'Jabatan'),
+                        ],
                       ),
-                      tooltip: 'Tambah Role',
-                      onPressed: () => _openRoleForm(),
                     ),
+                  Expanded(
+                    child: _isOwner && _tabCtrl != null
+                        ? TabBarView(
+                            controller: _tabCtrl,
+                            children: [
+                              _buildUsersList(canEdit),
+                              _buildRolesList(),
+                            ],
+                          )
+                        : _buildUsersList(canEdit),
+                  ),
                 ],
               ),
             ),
-            const OfflineSyncBanner(),
-            if (_isOwner && _tabCtrl != null)
-              ColoredBox(
-                color: Colors.white,
-                child: TabBar(
-                  controller: _tabCtrl,
-                  labelColor: const Color(0xFF1D4ED8),
-                  unselectedLabelColor: AppColors.muted,
-                  indicatorColor: const Color(0xFF1D4ED8),
-                  tabs: const [
-                    Tab(text: 'Pengguna'),
-                    Tab(text: 'Role Dinamis'),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: _isOwner && _tabCtrl != null
-                  ? TabBarView(
-                      controller: _tabCtrl,
-                      children: [_buildUsersList(canEdit), _buildRolesList()],
-                    )
-                  : _buildUsersList(canEdit),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -305,47 +436,385 @@ class _UsersManagementPageState extends State<UsersManagementPage>
   }
 
   Widget _buildUsersList(bool canEdit) {
+    final visibleUsers = _users.where((u) {
+      if (_selectedRoleFilter.isNotEmpty && u.role != _selectedRoleFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+    final shownCount = visibleUsers.length;
+    final roleCount = _availableRoles.isNotEmpty
+        ? _availableRoles.length
+        : _users.map((u) => u.role).toSet().length;
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 92),
         children: [
-          TextField(
-            controller: _searchCtrl,
-            textInputAction: TextInputAction.search,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _load(),
-            decoration: _deco('Cari nama atau username...').copyWith(
-              prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              suffixIcon: _searchCtrl.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        setState(() {});
-                        _load();
-                      },
+          StaggeredEntrance(
+            index: 0,
+            child: Container(
+              key: _tourSummaryKey,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x26000080),
+                    blurRadius: 14,
+                    offset: Offset(0, 5),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Total Pengguna',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFDCE7FF),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_users.length} Akun',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Ditampilkan',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFFDCE7FF),
+                                ),
+                              ),
+                              Text(
+                                '$shownCount',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF86EFAC),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Jumlah Jabatan',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFFDCE7FF),
+                                ),
+                              ),
+                              Text(
+                                '$roleCount',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
+          ),
+          const SizedBox(height: 10),
+          // Panduan singkat collapsible
+          SpringPressButton(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _guideExpanded = !_guideExpanded),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.lightbulb_outline_rounded,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Panduan singkat pemakaian',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _guideExpanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    curve: AppMotion.easeOut,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: AppMotion.easeOut,
+            alignment: Alignment.topCenter,
+            child: _guideExpanded
+                ? Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Tambahkan anggota tim lewat tombol + Tambah di kanan bawah. Gunakan ikon pada kartu untuk mengubah data atau mengatur hak akses per pengguna.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 15,
+                                  color: Colors.white,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Mulai Tur Panduan',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const SizedBox(height: 10),
+          Column(
+            key: _tourFilterKey,
+            children: [
+              TextField(
+                controller: _searchCtrl,
+                textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _load(),
+                decoration:
+                    appCleanInputDecoration(
+                      'Cari nama atau username...',
+                      icon: Icons.search_rounded,
+                    ).copyWith(
+                      suffixIcon: _searchCtrl.text.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {});
+                                _load();
+                              },
+                            ),
+                    ),
+              ),
+              if (_availableRoles.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                ModernSelectField<String>(
+                  label: 'Filter Jabatan',
+                  hint: 'Semua Jabatan',
+                  icon: Icons.badge_outlined,
+                  value: _selectedRoleFilter,
+                  options: [
+                    const ModernSelectOption<String>(
+                      value: '',
+                      label: 'Semua Jabatan',
+                      subtitle: 'Tampilkan seluruh tim',
+                      icon: Icons.apps_rounded,
+                    ),
+                    ..._availableRoles.map(
+                      (r) => ModernSelectOption<String>(
+                        value: r,
+                        label: _roleLabels[r] ?? r,
+                        icon: Icons.person_outline_rounded,
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _selectedRoleFilter = v ?? ''),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 12),
           if (_loading && _users.isEmpty)
-            const AppLoadingSkeleton(itemCount: 4)
+            const AppShimmerSkeleton(itemCount: 4)
           else if (_error != null && _users.isEmpty)
             AppErrorCard(message: _error!, onRetry: _load)
-          else if (_users.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Tidak ada pengguna ditemukan.',
-                  style: TextStyle(color: AppColors.muted),
-                ),
+          else if (visibleUsers.isEmpty)
+            Container(
+              key: _tourListKey,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 38),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Icon(
+                      Icons.group_outlined,
+                      size: 26,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Tidak ada pengguna ditemukan',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Coba ubah kata kunci pencarian atau filter jabatan.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                  ),
+                  if (_searchCtrl.text.trim().isNotEmpty ||
+                      _selectedRoleFilter.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        _searchCtrl.clear();
+                        setState(() => _selectedRoleFilter = '');
+                        _load();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.primary),
+                        ),
+                        child: const Text(
+                          'Reset Pencarian',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             )
           else
-            ..._users.map((u) {
+            ...visibleUsers.asMap().entries.map((entry) {
+              final u = entry.value;
               final roleInfo = _roleVisual(u.role, u.roleLabel);
               final roleColor = roleInfo.$1;
               final roleIcon = roleInfo.$2;
@@ -594,7 +1063,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
               ),
             ),
           if (_loading && _rolesList.isEmpty)
-            const AppLoadingSkeleton(itemCount: 3)
+            const AppShimmerSkeleton(itemCount: 3)
           else if (_rolesError != null && _rolesList.isEmpty)
             AppErrorCard(message: _rolesError!, onRetry: _load)
           else if (_rolesList.isEmpty)
@@ -692,23 +1161,7 @@ class _UsersManagementPageState extends State<UsersManagementPage>
     );
   }
 
-  InputDecoration _deco(String label) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(fontSize: 12.5),
-      filled: true,
-      fillColor: AppColors.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
-      ),
-    );
-  }
+  InputDecoration _deco(String label) => appCleanInputDecoration(label);
 }
 
 class _UserFormSheet extends StatefulWidget {
@@ -851,18 +1304,17 @@ class _UserFormSheetState extends State<_UserFormSheet> {
                     (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: selectedRole,
-                isExpanded: true,
-                decoration: widget.decorationBuilder('Role'),
-                items: _roles
+              ModernSelectField<String>(
+                label: 'Jabatan *',
+                hint: 'Pilih jabatan pengguna',
+                icon: Icons.badge_outlined,
+                value: selectedRole,
+                options: _roles
                     .map(
-                      (r) => DropdownMenuItem(
+                      (r) => ModernSelectOption<String>(
                         value: r,
-                        child: Text(
-                          widget.roleLabels[r] ?? r,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: widget.roleLabels[r] ?? r,
+                        icon: Icons.person_outline_rounded,
                       ),
                     )
                     .toList(),

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/sync/outbox_service.dart';
@@ -389,10 +387,8 @@ class FinanceRepository implements FinanceRepositoryContract {
             row.path != '/finance/transactions') {
           continue;
         }
-        final decoded = jsonDecode(row.payloadJson);
-        final m = decoded is Map
-            ? Map<String, dynamic>.from(decoded)
-            : const <String, dynamic>{};
+        final decoded = await AppServices.instance.outbox.decodePayload(row.payloadJson);
+        final m = decoded;
         final rawExtra = m['extra_data'];
         final extraMap = rawExtra is Map
             ? Map<String, dynamic>.from(rawExtra)
@@ -497,6 +493,33 @@ class FinanceRepository implements FinanceRepositoryContract {
   }
 
   @override
+  Future<String> storeTransactionsBatch({
+    required int projectId,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final payload = <String, dynamic>{'project_id': projectId, 'items': items};
+    final outcome = await AppServices.instance.outbox.submitOrQueue(
+      kind: 'finance.transaction.batch.create',
+      entityType: 'finance_transaction_batch',
+      operation: 'create',
+      label: 'Catat ${items.length} transaksi kas',
+      method: 'POST',
+      path: '/finance/transactions',
+      payload: payload,
+    );
+    if (outcome.status == EnqueueStatus.rejectedByServer) {
+      throw ApiException(outcome.message);
+    }
+    if (outcome.status == EnqueueStatus.queuedOffline) {
+      throw FinanceOfflineQueuedException(outcome.message);
+    }
+    return outcome.message;
+  }
+
+  @override
   Future<String> updateExtraData(
     int id, {
     required String fieldKey,
@@ -540,6 +563,70 @@ class FinanceRepository implements FinanceRepositoryContract {
       throw ApiException(outcome.message);
     }
     return outcome.message;
+  }
+
+  @override
+  Future<String> updateTransaction(
+    int id, {
+    required int projectId,
+    required String type,
+    required String category,
+    required double amount,
+    required String date,
+    required String description,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final res = await AppServices.instance.apiClient.put(
+      '/finance/transactions/$id',
+      body: {
+        'project_id': projectId,
+        'type': type,
+        'category': category.trim(),
+        'amount': amount,
+        'date': date,
+        'description': description.trim(),
+      },
+    );
+    return res.message.isNotEmpty
+        ? res.message
+        : 'Transaksi berhasil diperbarui.';
+  }
+
+  @override
+  Future<String> deleteTransaction(int id) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final res = await AppServices.instance.apiClient.delete(
+      '/finance/transactions/$id',
+    );
+    return res.message.isNotEmpty ? res.message : 'Transaksi berhasil dihapus.';
+  }
+
+  @override
+  Future<({int id, String documentNumber, String documentType, String pdfPath})>
+  generateDocumentFromTransaction(
+    int id, {
+    required String documentType,
+  }) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan belum siap. Silakan coba lagi.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/finance/transactions/$id/generate-document',
+      body: {'document_type': documentType},
+    );
+    final data = res.data is Map
+        ? Map<String, dynamic>.from(res.data as Map)
+        : <String, dynamic>{};
+    return (
+      id: (data['id'] as num?)?.toInt() ?? 0,
+      documentNumber: data['document_number']?.toString() ?? '-',
+      documentType: data['document_type']?.toString() ?? documentType,
+      pdfPath: data['pdf_path']?.toString() ?? '',
+    );
   }
 
   @override

@@ -21,9 +21,11 @@ import 'package:simpro/core/storage/token_store.dart';
 import 'package:simpro/core/ui/app_components.dart';
 import 'package:simpro/core/ui/modern_form_widgets.dart';
 import 'package:simpro/core/ui/server_settings_dialog.dart';
+import 'package:simpro/core/ui/spotlight_tutorial_overlay.dart';
 import 'package:simpro/features/authentication/data/models/authentication_model.dart';
 import 'package:simpro/features/authentication/domain/entities/auth_error.dart';
 import 'package:simpro/features/authentication/domain/entities/authentication.dart';
+import 'package:simpro/features/authentication/presentation/pages/startup_welcome_page.dart';
 import 'package:simpro/features/authentication/presentation/widgets/auth_feedback_dialogs.dart';
 import 'package:simpro/features/clients/presentation/pages/clients_page.dart';
 import 'package:simpro/features/dashboard/domain/entities/dashboard_summary.dart';
@@ -325,6 +327,8 @@ class _FakeNotificationRepo implements NotificationRepository {
 }
 
 void main() {
+  SpotlightTutorialOverlay.autoShowEnabled = false;
+
   testWidgets(
     'Auth page shows Welcome intro then transitions smoothly to Login form',
     (WidgetTester tester) async {
@@ -358,6 +362,48 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
       expect(find.text('Data Login Belum Valid'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'StartupWelcomePage shows Welcome screen for logged-in user and routes to DashboardPage',
+    (WidgetTester tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final services = AppServices.initForTesting(
+        db: db,
+        tokenStore: MemoryTokenStore('tok-welcome-session'),
+        connectivity: _WidgetTestConnectivity(),
+        httpClient: MockClient((req) async {
+          return http.Response(jsonEncode({'data': {}}), 200);
+        }),
+      );
+      services.currentUserNotifier.value = const AuthenticationModel(
+        id: 1,
+        name: 'Pemilik Perusahaan',
+        username: 'owner',
+        role: 'owner',
+        roleLabel: 'Pemilik Perusahaan',
+        isOwner: true,
+        token: 'tok-welcome-session',
+        permissions: [AppPermissions.dashboardView],
+      );
+
+      await tester.pumpWidget(
+        const SimproApp(initialRoute: StartupWelcomePage.routeName),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('SIMPRO'), findsOneWidget);
+      expect(find.text('Sistem Informasi Manajemen Proyek'), findsOneWidget);
+      expect(find.text('CV. Arthamas Graha'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DashboardPage), findsOneWidget);
+      expect(find.text('CV. Arthamas Graha Login'), findsNothing);
+
+      await _disposeTestServices(tester);
     },
   );
 
@@ -621,14 +667,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Header ala Gojek: search bar mengambang, pill status, tombol notifikasi + badge, serta nama & peran + tanggal
-        final usernameFinder = find.text('owner');
+        // Header: search bar mengambang, pill status, tombol notifikasi + badge, serta nama lengkap & peran + tanggal
+        final usernameFinder = find.text('Pemilik Perusahaan');
         expect(usernameFinder, findsOneWidget);
         final usernameText = tester.widget<Text>(usernameFinder);
         expect(usernameText.style?.fontWeight, FontWeight.w700);
         expect(
           find.textContaining(
-            'Pemilik Sistem (Owner) · Sabtu, 28 November 2026',
+            'Pemilik Perusahaan · Sabtu, 28 November 2026',
           ),
           findsOneWidget,
         );
@@ -1095,7 +1141,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Header + cache fallback banner (auto-refresh berjalan diam-diam tanpa tombol Muat Ulang manual)
-        expect(find.text('logistik'), findsOneWidget);
+        expect(find.text('Budi Logistik'), findsOneWidget);
         expect(
           find.text('Menampilkan data terakhir tersimpan'),
           findsOneWidget,
@@ -1138,7 +1184,10 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.descendant(of: scaffoldFinder, matching: find.text('Pengajuan')),
+          find.descendant(
+            of: scaffoldFinder,
+            matching: find.text('Pengajuan Material'),
+          ),
           findsOneWidget,
         );
         expect(
@@ -1447,15 +1496,23 @@ void main() {
           find.byKey(const Key('dashboard_tab_back_button')),
           findsOneWidget,
         );
+        final unreadDotFinder = find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.constraints?.maxWidth == 8 &&
+              w.constraints?.maxHeight == 8 &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+        );
         expect(find.text('Belum Dibaca (2)'), findsOneWidget);
-        expect(find.text('*'), findsNWidgets(2));
+        expect(unreadDotFinder, findsNWidgets(2));
 
         // Ketuk 1 item belum dibaca -> otomatis ditandai terbaca & jumlah tab Belum Dibaca berkurang
         await tester.tap(find.text('Notif 2'));
         await tester.pumpAndSettle();
         expect(fakeNotifRepo.markAsReadCalls, ['n2']);
         expect(find.text('Belum Dibaca (1)'), findsOneWidget);
-        expect(find.text('*'), findsOneWidget);
+        expect(unreadDotFinder, findsOneWidget);
 
         // Tandai semua dibaca -> seluruh notifikasi ditandai terbaca
         await tester.tap(
@@ -1464,7 +1521,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(fakeNotifRepo.markAllReadCalls, 1);
         expect(find.text('Belum Dibaca'), findsOneWidget);
-        expect(find.text('*'), findsNothing);
+        expect(unreadDotFinder, findsNothing);
 
         // Gulir sampai paling bawah -> item terakhir berhenti di atas footer (tidak terpotong footer)
         final notifScroll = find.descendant(
@@ -1488,7 +1545,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Pindah ke tab Modul -> tombol back tampil di kiri atas & pencarian memfilter daftar modul
+        // Pindah ke tab Modul -> tombol back tampil di kiri atas & grid Layanan Utama + Sistem tampil rapi
         await tester.tap(
           find.descendant(of: footerFinder, matching: find.text('Modul')),
         );
@@ -1498,13 +1555,13 @@ void main() {
           find.byKey(const Key('dashboard_tab_back_button')),
           findsOneWidget,
         );
-        await tester.enterText(
-          find.byKey(const Key('modules_search_input')),
-          'Keuangan',
+        expect(
+          find.descendant(
+            of: find.byType(ModulesDirectoryBody),
+            matching: find.text('Proyek'),
+          ),
+          findsOneWidget,
         );
-        await tester.pumpAndSettle();
-        expect(find.text('Keuangan Proyek'), findsOneWidget);
-        expect(find.text('Material & Stok'), findsNothing);
 
         await tester.tap(find.byKey(const Key('dashboard_tab_back_button')));
         await tester.pumpAndSettle();
@@ -1520,13 +1577,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ProfileBody), findsOneWidget);
         expect(find.text('Ubah Kata Sandi'), findsOneWidget);
-        expect(find.text('Kata Sandi Saat Ini *'), findsNothing);
-        await tester.ensureVisible(
-          find.byKey(const Key('profile_toggle_password_form')),
+        expect(find.text('KATA SANDI SAAT INI *'), findsNothing);
+        final passwordRow = find.byKey(
+          const Key('profile_toggle_password_form'),
         );
-        await tester.tap(find.byKey(const Key('profile_toggle_password_form')));
+        await Scrollable.ensureVisible(
+          tester.element(passwordRow),
+          alignment: 0.4,
+        );
         await tester.pumpAndSettle();
-        expect(find.text('Kata Sandi Saat Ini *'), findsOneWidget);
+        await tester.tap(passwordRow);
+        await tester.pumpAndSettle();
+        expect(find.text('KATA SANDI SAAT INI *'), findsOneWidget);
       },
     );
 
@@ -1578,18 +1640,40 @@ void main() {
 
         expect(find.text('Invoice & Kwitansi'), findsOneWidget);
         expect(find.textContaining('INV/001/XI/2026'), findsOneWidget);
+        expect(find.text('1 Dokumen'), findsAtLeastNWidgets(1));
+
+        await tester.scrollUntilVisible(
+          find.textContaining('KWT/002/XI/2026'),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.textContaining('KWT/002/XI/2026'), findsOneWidget);
-        expect(find.text('1 Dokumen'), findsOneWidget);
-        expect(find.text('LUNAS'), findsOneWidget);
+        expect(find.text('LUNAS'), findsWidgets);
 
         // Toggle Lunas
+        await tester.ensureVisible(
+          find.byKey(const Key('invoice_toggle_paid_101')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('invoice_toggle_paid_101')));
         await tester.pumpAndSettle();
+        expect(find.text('Tandai Dokumen Lunas?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('invoice_confirm_toggle_paid')));
+        await tester.pumpAndSettle();
         expect(fakeRepo.togglePaidCalls, [101]);
+        await tester.scrollUntilVisible(
+          find.text('0 Dokumen'),
+          -160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('0 Dokumen'), findsOneWidget);
-        expect(find.text('2 dokumen lunas'), findsOneWidget);
+        expect(find.text('2 Dokumen'), findsAtLeastNWidgets(1));
 
         // Filter berdasar jenis Kwitansi melalui menu pil jenis yang ringkas
+        await tester.ensureVisible(
+          find.byKey(const Key('invoice_type_filter_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('invoice_type_filter_button')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Kwitansi').last);
@@ -1753,28 +1837,26 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: SystemSettingsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        expect(find.byType(SwitchListTile), findsOneWidget);
+        expect(find.text('Pengaturan'), findsOneWidget);
+        expect(find.byType(SwitchListTile), findsNothing);
         expect(tester.takeException(), isNull);
-
-        await tester.ensureVisible(find.byType(SwitchListTile));
-        await tester.tap(find.byType(SwitchListTile));
-        await tester.pumpAndSettle();
 
         final fields = find.byType(TextFormField);
         await tester.enterText(fields.at(3), '   ');
         await tester.enterText(fields.at(4), 'bukan-email');
 
-        await tester.drag(find.byType(ListView), const Offset(0, -350));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.text('Simpan Info Perusahaan & Website'),
-        );
-        await tester.tap(find.text('Simpan Info Perusahaan & Website'));
+        await tester.tap(find.byKey(const Key('settings_save_button')));
         await tester.pumpAndSettle();
 
         expect(find.text('Telepon wajib diisi'), findsOneWidget);
         expect(find.text('Format email tidak valid'), findsOneWidget);
+        await tester.drag(find.byType(ListView), const Offset(0, -450));
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('settings_letterhead_preview_card')),
           findsOneWidget,
@@ -1864,8 +1946,14 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: EquipmentsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        await tester.tap(find.text('Ubah Status / Lokasi'));
+        await tester.ensureVisible(find.text('Kembalikan'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kembalikan'));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
@@ -2559,7 +2647,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('surveys_back_button')), findsOneWidget);
-        expect(find.byKey(const Key('surveys_create_button')), findsOneWidget);
+        expect(find.byKey(const Key('surveys_create_button')), findsNothing);
         expect(find.text('Survei Lokasi'), findsOneWidget);
         expect(find.text('LAPANGAN'), findsNothing);
         expect(find.text('Draft'), findsNothing);
@@ -2605,6 +2693,23 @@ void main() {
           find.byKey(const Key('photo_preview_interactive_viewer')),
           findsNothing,
         );
+
+        // Form input survei hanya tersedia untuk Owner/Admin sistem -> ganti ke Owner
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Pemilik Perusahaan',
+          username: 'owner',
+          role: 'owner',
+          roleLabel: 'Pemilik Perusahaan',
+          isOwner: true,
+          token: 'tok-owner',
+          permissions: ['site-surveys.view', 'site-surveys.create'],
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(const MaterialApp(home: SurveysPage()));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('surveys_create_button')), findsOneWidget);
 
         // Form input survei: tanpa teks "(Bisa Offline)", jenis tanah & kontur berupa dropdown
         await tester.tap(find.byKey(const Key('surveys_create_button')));
@@ -2713,10 +2818,7 @@ void main() {
         expect(find.text('PERSETUJUAN'), findsNothing);
         expect(requestedStatuses.first, 'all');
         expect(
-          find.descendant(
-            of: find.byKey(const Key('approvals_monitor_strip')),
-            matching: find.byType(InkWell),
-          ),
+          find.byKey(const Key('approvals_monitor_strip')),
           findsNothing,
         );
         expect(find.text('Semua'), findsOneWidget);
@@ -2881,18 +2983,10 @@ void main() {
 
         // Latar klien bersih (#F8FAFC) tanpa backdrop dekoratif, kartu solid putih
         expect(find.byType(BackdropFilter), findsNothing);
-        final filterContainer = tester.widget<Container>(
-          find
-              .descendant(
-                of: find.byType(AppModernFilterPanel),
-                matching: find.byType(Container),
-              )
-              .first,
+        final filterWidget = tester.widget<SurveyFilterPanel>(
+          find.byType(SurveyFilterPanel),
         );
-        expect(
-          (filterContainer.decoration! as BoxDecoration).color,
-          AppColors.surface,
-        );
+        expect(filterWidget.pillStyle, isTrue);
 
         // Ketuk kartu untuk melihat Detail Mitra
         await tester.scrollUntilVisible(
@@ -2937,14 +3031,15 @@ void main() {
         expect(createdPayload?['category'], 'Vendor');
         expect(find.text('Sari Dewi'), findsOneWidget);
 
-        // Verifikasi pop-up Hapus Mitra modern
-        final deleteBtn = find.byKey(const Key('client_delete_1'));
+        // Verifikasi pop-up Hapus Mitra modern (dibuka lewat Detail Mitra)
         await tester.scrollUntilVisible(
-          deleteBtn,
+          find.byKey(const Key('client_card_1')),
           180,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(deleteBtn);
+        await tester.tap(find.byKey(const Key('client_card_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hapus'));
         await tester.pumpAndSettle();
         expect(find.text('Hapus Mitra?'), findsOneWidget);
         expect(find.text('Hendra Wijaya · Klien'), findsOneWidget);
@@ -2993,8 +3088,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final logoutBtn = find.text('Keluar dari Akun');
-        await tester.ensureVisible(logoutBtn);
+        final logoutBtn = find.byKey(
+          const Key('profile_logout_button'),
+          skipOffstage: false,
+        );
+        await tester.scrollUntilVisible(
+          logoutBtn,
+          260,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(logoutBtn);
         await tester.pumpAndSettle();
 
@@ -3263,12 +3366,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final tabView = tester.widget<TabBarView>(find.byType(TabBarView));
-        expect(tabView.controller?.index, 1);
         expect(
-          find.byKey(const Key('materials_segmented_tabs')),
+          find.byKey(const Key('project_materials_list')),
           findsOneWidget,
         );
+        expect(find.text('Total Nilai Belanja Proyek'), findsOneWidget);
+        expect(find.text('Total Pembelian'), findsOneWidget);
+        expect(find.text('Proyek Penerima'), findsOneWidget);
+        expect(find.byType(TabBarView), findsNothing);
 
         // Non-owner ditolak di /material-approvals
         await tester.pumpWidget(const SizedBox.shrink());
@@ -3313,10 +3418,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Validasi Material'), findsOneWidget);
-        final pendingChip = tester.widget<ChoiceChip>(
-          find.widgetWithText(ChoiceChip, 'Menunggu'),
-        );
-        expect(pendingChip.selected, isTrue);
+        // Pill filter "Menunggu" aktif (teks putih pada latar primary).
+        final pendingTexts = tester
+            .widgetList<Text>(find.text('Menunggu'))
+            .where((t) => t.style?.color == Colors.white);
+        expect(pendingTexts, isNotEmpty);
 
         await _disposeTestServices(tester);
       },
@@ -3329,7 +3435,6 @@ void main() {
         Map<String, dynamic>? createdBody;
         Map<String, dynamic>? updatedBody;
         bool detailFetched = false;
-        bool draftSubmitted = false;
         int? deletedSurveyId;
 
         final mockHttp = MockClient((req) async {
@@ -3386,7 +3491,6 @@ void main() {
           }
           if (req.url.path.endsWith('/site-surveys/15/submit') &&
               req.method == 'POST') {
-            draftSubmitted = true;
             return http.Response(
               jsonEncode({'success': true, 'message': 'Survei diajukan ulang'}),
               200,
@@ -3507,15 +3611,27 @@ void main() {
           find.byKey(const ValueKey('survey_new_project')),
           'Cluster Kalibata Baru',
         );
-        await tester.ensureVisible(find.byKey(const Key('area_suggest_1000')));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const Key('area_suggest_1000'))),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('area_suggest_1000')));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byKey(const Key('elev_suggest_0')));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const Key('elev_suggest_0'))),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('elev_suggest_0')));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byKey(const Key('access_suggest_0')));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const Key('access_suggest_0'))),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('access_suggest_0')));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -3538,7 +3654,7 @@ void main() {
           createdBody?['accessibility'],
           'Akses jalan utama lebar dan siap dilalui truk pengangkut material proyek lapangan',
         );
-        expect(createdBody?['submit_type'], 'pending');
+        expect(createdBody?['submit_type'], 'draft');
         expect(find.text('Pengajuan Survei Terkirim'), findsOneWidget);
         await tester.tap(find.text('Selesai'));
         await tester.pumpAndSettle();
@@ -3579,12 +3695,8 @@ void main() {
           'Revisi keterangan survei lengkap kondisi jalan akses dan area bangunan proyek siap',
         );
 
-        // Ajukan Review ulang lewat Detail Sheet (POST /site-surveys/15/submit)
-        await tester.tap(find.text('Ruko Deltamas'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('survey_submit_15')));
-        await tester.pumpAndSettle();
-        expect(draftSubmitted, isTrue);
+        // Tombol Ajukan Review di mobile sudah dihilangkan sesuai feedback klien
+        expect(find.byKey(const Key('survey_submit_15')), findsNothing);
 
         // Hapus survei oleh Owner lewat Detail Sheet (DELETE /site-surveys/15)
         await tester.tap(find.text('Ruko Deltamas'));
@@ -3870,6 +3982,10 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: FinancePage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.byKey(const Key('finance_back_button')), findsOneWidget);
         expect(find.byKey(const Key('finance_create_button')), findsOneWidget);
@@ -3878,13 +3994,11 @@ void main() {
         expect(find.text('Keuangan Proyek'), findsOneWidget);
         expect(find.text('Invoice & Dokumen'), findsNothing);
         expect(find.byType(TabBar), findsNothing);
-        expect(find.text('Total Pengeluaran'), findsOneWidget);
-        expect(find.text('Statistik'), findsOneWidget);
-        expect(find.text('Rincian per Kategori'), findsOneWidget);
+        expect(find.text('Total Pengeluaran'), findsAtLeastNWidgets(1));
         expect(find.byKey(const Key('finance_tab_0')), findsOneWidget);
         expect(find.byKey(const Key('finance_tab_1')), findsOneWidget);
         expect(find.byKey(const Key('finance_tab_2')), findsOneWidget);
-        expect(find.byKey(const Key('finance_tab_3')), findsOneWidget);
+        expect(find.byKey(const Key('finance_tab_3')), findsNothing);
 
         // Toggle privasi menyamarkan nominal
         await tester.tap(find.byKey(const Key('finance_privacy_toggle')));
@@ -3894,11 +4008,17 @@ void main() {
         // Pindah ke tab Pemasukan
         await tester.tap(find.byKey(const Key('finance_tab_1')));
         await tester.pumpAndSettle();
-        expect(find.text('Total Pemasukan'), findsOneWidget);
+        expect(find.text('Total Pemasukan'), findsAtLeastNWidgets(1));
 
-        // Pindah ke tab Riwayat untuk filter & detail transaksi
-        await tester.tap(find.byKey(const Key('finance_tab_3')));
+        // Pindah ke tab Ringkasan untuk statistik, filter & detail transaksi
+        await tester.tap(find.byKey(const Key('finance_tab_0')));
         await tester.pumpAndSettle();
+        expect(find.text('Statistik'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('finance_project_filter_button')),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(
           find.byKey(const Key('finance_project_filter_button')),
           findsOneWidget,
@@ -3922,8 +4042,8 @@ void main() {
         await tester.tap(find.byKey(const Key('finance_detail_void_42')));
         await tester.pumpAndSettle();
 
-        // Dialog Void dengan chip alasan cepat
-        expect(find.text('Batalkan (Void) Transaksi?'), findsOneWidget);
+        // Dialog batalkan transaksi dengan chip alasan cepat
+        expect(find.text('Batalkan Transaksi?'), findsOneWidget);
         await tester.tap(find.byKey(const Key('finance_void_reason_0')));
         await tester.pumpAndSettle();
         final reasonField = tester.widget<TextFormField>(
@@ -4028,10 +4148,14 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: EquipmentsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.byKey(const Key('equipments_back_button')), findsOneWidget);
         expect(find.text('Alat Berat & Aset'), findsOneWidget);
-        expect(find.text('Inventaris Alat'), findsOneWidget);
+        expect(find.text('Daftar Alat'), findsOneWidget);
         expect(find.text('Riwayat Sewa'), findsOneWidget);
         expect(find.text('Excavator Mini'), findsOneWidget);
         expect(find.text('Aset Internal'), findsOneWidget);
@@ -4049,8 +4173,10 @@ void main() {
         ).pop();
         await tester.pumpAndSettle();
 
-        // Open Ubah Status / Lokasi and select Dipinjam Proyek -> reveals rate toggle
-        await tester.tap(find.text('Ubah Status / Lokasi'));
+        // Open Kirim ke Proyek and select Dipinjam Proyek -> reveals rate toggle
+        await tester.ensureVisible(find.text('Kirim ke Proyek'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kirim ke Proyek'));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('equipment_status_rate_toggle')),
@@ -4084,7 +4210,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Open Create Equipment sheet and verify disabled EQ-0010 code & no daily_cost
-        await tester.tap(find.text('Tambah'));
+        await tester.tap(find.text('Alat'));
         await tester.pumpAndSettle();
         expect(find.text('Daftarkan Alat Berat Baru'), findsOneWidget);
         final codeField = tester.widget<TextFormField>(
@@ -4240,7 +4366,7 @@ void main() {
         expect(find.text('Masuk Stok Gudang'), findsOneWidget);
         expect(find.text('Langsung di Proyek'), findsOneWidget);
         expect(find.text('Total Estimasi'), findsOneWidget);
-        expect(find.text('Kirim Pengajuan'), findsOneWidget);
+        expect(find.text('Kirim Pengajuan Material'), findsOneWidget);
         expect(find.text('Kirim & Buat Baru'), findsOneWidget);
 
         // Select "Lainnya (Ketik)" in Satuan dropdown -> reveals custom unit field
@@ -4259,7 +4385,9 @@ void main() {
         expect(find.text('Rincian Material (2 item)'), findsOneWidget);
         expect(find.byKey(const Key('mr_collapsed_item_0')), findsOneWidget);
 
-        Navigator.of(tester.element(find.text('Kirim Pengajuan'))).pop();
+        Navigator.of(
+          tester.element(find.text('Kirim Pengajuan Material')),
+        ).pop();
         await tester.pumpAndSettle();
 
         // 2. Validasi Material (approvalsMode = true): passes mode=approvals & shows Tolak / Setujui
@@ -4377,9 +4505,10 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: DatabaseBackupPage()));
         await tester.pumpAndSettle();
 
-        expect(find.text('Backup MariaDB ke Google Drive'), findsOneWidget);
+        expect(find.text('Cadangan Rutin'), findsOneWidget);
+        expect(find.text('Jadwal Simpan Otomatis'), findsOneWidget);
         expect(
-          find.byKey(const Key('backup_schedule_dropdown')),
+          find.byKey(const Key('backup_schedule_chip_monthly')),
           findsOneWidget,
         );
 
@@ -4389,13 +4518,16 @@ void main() {
         await tester.tap(find.byKey(const Key('backup_drive_now_button')));
         await tester.pumpAndSettle();
 
-        expect(find.text('Backup Database Sekarang?'), findsOneWidget);
-        await tester.tap(find.text('Ya, Backup Sekarang'));
+        expect(find.text('Simpan Cadangan Sekarang?'), findsOneWidget);
+        await tester.tap(find.text('Ya, Simpan'));
         await tester.pumpAndSettle();
 
         expect(backupTriggered, isTrue);
-        expect(find.text('Berkas: simpro-db-2026-12-09.zip'), findsOneWidget);
-        expect(find.text('Salin Tautan Google Drive'), findsOneWidget);
+        expect(find.text('Cadangan Tersimpan'), findsOneWidget);
+        await tester.tap(find.text('Selesai'));
+        await tester.pumpAndSettle();
+        expect(find.text('Data Aman Tersimpan'), findsOneWidget);
+        expect(find.text('Salin Tautan'), findsOneWidget);
 
         await _disposeTestServices(tester);
       },
@@ -4441,24 +4573,47 @@ void main() {
           );
         });
 
-        AppServices.initForTesting(
+        final services = AppServices.initForTesting(
           db: db,
           tokenStore: MemoryTokenStore('tok-docs'),
           httpClient: mockHttp,
         );
+        services.currentUserNotifier.value = const AuthenticationModel(
+          id: 1,
+          name: 'Owner Test',
+          username: 'owner',
+          role: 'owner',
+          isOwner: true,
+          token: 'tok-docs',
+          permissions: [
+            AppPermissions.documentsView,
+            AppPermissions.documentsCreate,
+            AppPermissions.documentsDelete,
+          ],
+        );
 
         await tester.pumpWidget(const MaterialApp(home: DocumentsPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        expect(find.text('Dokumen Proyek'), findsOneWidget);
+        expect(find.text('Manajemen Dokumen'), findsOneWidget);
         expect(
           find.byKey(const Key('documents_monitor_strip')),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('documents_tab_0')), findsOneWidget);
-        expect(find.byKey(const Key('documents_tab_1')), findsOneWidget);
+        expect(find.byKey(const Key('documents_tab_0')), findsNothing);
+        expect(find.byKey(const Key('documents_tab_1')), findsNothing);
+        expect(
+          find.byKey(const Key('documents_archive_icon_button')),
+          findsOneWidget,
+        );
         expect(find.text('Kontrak SPK Utama'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('Kontrak SPK Utama'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Kontrak SPK Utama'));
         await tester.pumpAndSettle();
         expect(find.text('Buka / Pratinjau Berkas'), findsOneWidget);
@@ -4468,9 +4623,12 @@ void main() {
         ).pop();
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('documents_tab_1')));
+        await tester.tap(
+          find.byKey(const Key('documents_archive_icon_button')),
+        );
         await tester.pumpAndSettle();
         expect(lastTab, 'archived');
+        expect(find.text('Arsip Dokumen'), findsOneWidget);
         expect(find.text('Arsip SPK Lama'), findsOneWidget);
 
         await _disposeTestServices(tester);
@@ -4505,7 +4663,7 @@ void main() {
           find.byKey(const Key('invoice_type_reset_button')),
           findsOneWidget,
         );
-        expect(find.text('Belum Lunas'), findsOneWidget);
+        expect(find.text('Belum Lunas'), findsAtLeastNWidgets(1));
 
         await tester.tap(find.byKey(const Key('invoice_type_reset_button')));
         await tester.pumpAndSettle();
@@ -4832,6 +4990,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Open detail sheet -> shows Unduh, Edit Dokumen, metadata, custom fields, URL Hasil Pekerjaan
+        await tester.ensureVisible(find.text('Kontrak SPK Utama'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Kontrak SPK Utama'));
         await tester.pumpAndSettle();
         expect(find.text('Unduh'), findsOneWidget);
@@ -4972,16 +5132,24 @@ void main() {
 
         await tester.pumpWidget(const MaterialApp(home: ReportsExportPage()));
         await tester.pumpAndSettle();
+        if (find.text('Lewati').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Lewati'));
+          await tester.pumpAndSettle();
+        }
 
-        expect(find.text('Pusat Laporan & Ekspor'), findsOneWidget);
+        expect(find.text('Laporan Proyek'), findsOneWidget);
         expect(find.byKey(const Key('reports_monitor_strip')), findsOneWidget);
-        expect(find.text('Jenis Laporan'), findsOneWidget);
+        expect(find.text('Jenis Laporan Aktif'), findsOneWidget);
         expect(find.text('Total Data'), findsOneWidget);
-        expect(find.text('Riwayat Ekspor'), findsWidgets);
+        expect(find.text('Riwayat Unduh'), findsOneWidget);
         expect(find.text('Hari Ini'), findsOneWidget);
         expect(find.text('Bulan Ini'), findsOneWidget);
 
         // Searchable project bottom sheet
+        await tester.ensureVisible(
+          find.byKey(const Key('reports_project_filter_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const Key('reports_project_filter_button')),
         );
@@ -5084,11 +5252,16 @@ void main() {
         await tester.tap(find.byKey(const Key('profile_edit_button')));
         await tester.pumpAndSettle();
         expect(find.text('Edit Profil Akun'), findsOneWidget);
+        expect(find.byKey(const Key('edit_profile_cancel_button')), findsOneWidget);
+        expect(find.byKey(const Key('edit_profile_close_button')), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('edit_profile_name_field')),
           'Budi Baru',
         );
         await tester.tap(find.byKey(const Key('edit_profile_submit_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Profil Diperbarui'), findsOneWidget);
+        await tester.tap(find.text('Selesai'));
         await tester.pumpAndSettle();
 
         // Open Hak Akses Saya modal
@@ -5098,11 +5271,15 @@ void main() {
         await tester.pumpAndSettle();
         await tester.drag(find.byType(ListView).first, const Offset(0, -220));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const Key('profile_my_permissions_row')),
+        final permissionsRow = find.byKey(
+          const Key('profile_my_permissions_row'),
+        );
+        await Scrollable.ensureVisible(
+          tester.element(permissionsRow),
+          alignment: 0.4,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('profile_my_permissions_row')));
+        await tester.tap(permissionsRow);
         await tester.pumpAndSettle();
         expect(find.text('Hak Akses Saya'), findsNWidgets(2));
         expect(

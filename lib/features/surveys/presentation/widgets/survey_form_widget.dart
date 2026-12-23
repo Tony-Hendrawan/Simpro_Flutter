@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
@@ -110,6 +112,9 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
   final _accessSectionKey = GlobalKey();
   final _attachmentSectionKey = GlobalKey();
   final _newProjectCtrl = TextEditingController();
+  final _instantClientNameCtrl = TextEditingController();
+  final _instantClientPhoneCtrl = TextEditingController();
+  final _instantLocationCtrl = TextEditingController();
   final _areaCtrl = TextEditingController();
   final _elevCtrl = TextEditingController();
   final _accessCtrl = TextEditingController();
@@ -122,6 +127,7 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
   late List<String> _contourOptions;
   int? _selectedProjectId;
   bool _createNewProject = false;
+  bool _clientSectionExpanded = false;
   bool _saving = false;
 
   bool get _isEditing => widget.existing != null;
@@ -173,9 +179,20 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     }
   }
 
+  bool get _canCreateInstantClient {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUser;
+    if (user == null) return false;
+    final r = user.role.trim().toLowerCase();
+    return user.isOwner || r == 'owner' || r == 'admin';
+  }
+
   @override
   void dispose() {
     _newProjectCtrl.dispose();
+    _instantClientNameCtrl.dispose();
+    _instantClientPhoneCtrl.dispose();
+    _instantLocationCtrl.dispose();
     _areaCtrl.dispose();
     _elevCtrl.dispose();
     _accessCtrl.dispose();
@@ -216,13 +233,6 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     );
     if (!mounted || accepted.isEmpty) return;
     setState(() => _photos.addAll(accepted));
-  }
-
-  String _formatFileSize(int bytes) {
-    if (bytes >= 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / 1024).ceil()} KB';
   }
 
   Future<void> _showLocalPhotoPreview(XFile file, int index) async {
@@ -412,6 +422,8 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     }
   }
 
+  Future<void> submitDraft() => _submit(submitType: 'draft');
+
   Future<void> _submit({
     required String submitType,
     bool submitAfterUpdate = false,
@@ -510,6 +522,15 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
           contour: _contour,
           accessibility: _accessCtrl.text,
           submitType: submitType,
+          instantClientName: _canCreateInstantClient
+              ? _instantClientNameCtrl.text
+              : null,
+          instantClientPhone: _canCreateInstantClient
+              ? _instantClientPhoneCtrl.text
+              : null,
+          instantLocation: _canCreateInstantClient
+              ? _instantLocationCtrl.text
+              : null,
           attachments: attachments,
         ),
       );
@@ -543,7 +564,56 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
   }
 
   Widget _section(int index, Widget child) =>
-      ProgressRevealItem(index: index, child: child);
+      StaggeredEntrance(index: index, child: child);
+
+  Widget _buildFormCard({
+    required IconData icon,
+    required String title,
+    Widget? trailing,
+    required Widget child,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 16, color: AppColors.primary),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 12),
+          child,
+        ],
+      ),
+    );
+  }
 
   Widget _buildHeader() {
     return Row(
@@ -633,6 +703,109 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
                   return null;
                 },
               ),
+              if (_canCreateInstantClient) ...[
+                const SizedBox(height: 10),
+                SpringPressButton(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(
+                    () => _clientSectionExpanded = !_clientSectionExpanded,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.person_outline_rounded,
+                          size: 16,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Data Klien & Lokasi (Opsional)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        AnimatedRotation(
+                          turns: _clientSectionExpanded ? 0.5 : 0.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: AppMotion.easeOut,
+                          child: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: AppMotion.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: _clientSectionExpanded
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const ValueKey(
+                                        'survey_instant_client_name',
+                                      ),
+                                      controller: _instantClientNameCtrl,
+                                      decoration: surveyInputDecoration(
+                                        'Nama Klien',
+                                        icon: Icons.person_outline_rounded,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      key: const ValueKey(
+                                        'survey_instant_client_phone',
+                                      ),
+                                      controller: _instantClientPhoneCtrl,
+                                      keyboardType: TextInputType.phone,
+                                      decoration: surveyInputDecoration(
+                                        'No. Telepon',
+                                        icon: Icons.phone_outlined,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                key: const ValueKey('survey_instant_location'),
+                                controller: _instantLocationCtrl,
+                                decoration: surveyInputDecoration(
+                                  'Alamat / Lokasi Proyek',
+                                  icon: Icons.location_on_outlined,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+              ],
               const SizedBox(height: 6),
               _SurveySuggestionStrip(
                 items: [
@@ -704,37 +877,29 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (!_isEditing && projects.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _ProjectModeTab(
-                    label: 'Pilih Proyek Aktif',
-                    selected: !useNewProject,
-                    onTap: _saving
-                        ? null
-                        : () => setState(() => _createNewProject = false),
-                  ),
+          Row(
+            children: [
+              Expanded(
+                child: _ProjectModeTab(
+                  label: 'Pilih Proyek Aktif',
+                  selected: !useNewProject,
+                  onTap: _saving
+                      ? null
+                      : () => setState(() => _createNewProject = false),
                 ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _ProjectModeTab(
-                    key: const Key('survey_new_project_switch'),
-                    label: 'Proyek Baru',
-                    selected: useNewProject,
-                    onTap: _saving
-                        ? null
-                        : () => setState(() => _createNewProject = true),
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ProjectModeTab(
+                  key: const Key('survey_new_project_switch'),
+                  label: 'Proyek Baru',
+                  selected: useNewProject,
+                  onTap: _saving
+                      ? null
+                      : () => setState(() => _createNewProject = true),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
         ],
@@ -754,197 +919,194 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
   }
 
   Widget _buildAttachmentArea() {
-    ButtonStyle outlined() => OutlinedButton.styleFrom(
-      foregroundColor: AppColors.primary,
-      side: const BorderSide(color: Color(0xFFBFD3EE)),
-      padding: const EdgeInsets.symmetric(vertical: 13),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    );
     final totalSelected = _existingDocsCount + _photos.length;
+    final canPickMore = _remainingSlots > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: ProgressTapScale(
-                child: OutlinedButton.icon(
-                  style: outlined(),
-                  onPressed: _remainingSlots <= 0
-                      ? null
-                      : () => _pickImages(camera: true),
-                  icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                  label: const Text(
-                    'Foto',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: ProgressTapScale(
-                child: OutlinedButton.icon(
-                  style: outlined(),
-                  onPressed: _remainingSlots <= 0
-                      ? null
-                      : () => _pickImages(camera: false),
-                  icon: const Icon(Icons.attach_file_rounded, size: 17),
-                  label: Text(
-                    'Lampiran ($totalSelected/$_maxAttachments)',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Maks. 5 berkas (maks. 20 MB/file) · Format: JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF, BMP, PDF.',
-          style: TextStyle(fontSize: 11, color: AppColors.muted),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: _photos.isEmpty
-              ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.only(top: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: SpringPressButton(
+                  enabled: canPickMore,
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: canPickMore ? () => _pickImages(camera: true) : null,
                   child: Container(
-                    padding: const EdgeInsets.all(10),
+                    height: 44,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFE2E8F0)),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
+                        Icon(
+                          Icons.camera_alt_outlined,
+                          size: 17,
+                          color: AppColors.primary,
+                        ),
+                        SizedBox(width: 6),
                         Text(
-                          'Overview Foto (${_photos.length}/$_maxAttachments)',
+                          'Kamera',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SpringPressButton(
+                  enabled: canPickMore,
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: canPickMore ? () => _pickImages(camera: false) : null,
+                  child: Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.attach_file_rounded,
+                          size: 17,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Galeri/File ($totalSelected/$_maxAttachments)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
+                            color: AppColors.primary,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        for (var i = 0; i < _photos.length; i++) ...[
-                          Row(
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Maks. 5 berkas (20 MB/file) · JPG, PNG, WEBP, HEIC, PDF.',
+          style: TextStyle(fontSize: 11, color: AppColors.muted),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: AppMotion.easeOut,
+          alignment: Alignment.topCenter,
+          child: _photos.isEmpty
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < _photos.length; i++)
+                        SizedBox(
+                          width: 78,
+                          height: 78,
+                          child: Stack(
+                            clipBehavior: Clip.none,
                             children: [
-                              if (_photos[i].name.toLowerCase().endsWith('.pdf'))
-                                Container(
-                                  width: 52,
-                                  height: 52,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.dangerSoft,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: const Icon(
-                                    Icons.picture_as_pdf_rounded,
-                                    size: 24,
-                                    color: AppColors.danger,
-                                  ),
-                                )
-                              else
-                                GestureDetector(
-                                  onTap: () =>
-                                      _showLocalPhotoPreview(_photos[i], i),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: FutureBuilder<Uint8List>(
-                                      future: _photos[i].readAsBytes(),
-                                      builder: (context, snap) {
-                                        if (!snap.hasData) {
-                                          return Container(
-                                            width: 52,
-                                            height: 52,
-                                            color: const Color(0xFFF1F5F9),
-                                          );
-                                        }
-                                        return Image.memory(
-                                          snap.data!,
-                                          width: 52,
-                                          height: 52,
-                                          fit: BoxFit.cover,
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: _photos[i].name
-                                          .toLowerCase()
-                                          .endsWith('.pdf')
-                                      ? null
-                                      : () =>
-                                          _showLocalPhotoPreview(_photos[i], i),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _photos[i].name.isNotEmpty
-                                            ? _photos[i].name
-                                            : 'Foto ${i + 1}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.ink,
+                              Positioned.fill(
+                                child: _photos[i].name
+                                        .toLowerCase()
+                                        .endsWith('.pdf')
+                                    ? Container(
+                                        decoration: BoxDecoration(
+                                          color: AppColors.dangerSoft,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: const Color(0xFFFECDD3),
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      FutureBuilder<int>(
-                                        future: _photos[i].length(),
-                                        builder: (_, sizeSnap) => Text(
-                                          sizeSnap.hasData
-                                              ? '${_formatFileSize(sizeSnap.data!)} · Ketuk untuk zoom'
-                                              : 'Ketuk untuk zoom',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: AppColors.muted,
+                                        alignment: Alignment.center,
+                                        child: const Icon(
+                                          Icons.picture_as_pdf_rounded,
+                                          size: 28,
+                                          color: AppColors.danger,
+                                        ),
+                                      )
+                                    : GestureDetector(
+                                        onTap: () => _showLocalPhotoPreview(
+                                          _photos[i],
+                                          i,
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          child: FutureBuilder<Uint8List>(
+                                            future: _photos[i].readAsBytes(),
+                                            builder: (context, snap) {
+                                              if (!snap.hasData) {
+                                                return Container(
+                                                  color: const Color(
+                                                    0xFFF1F5F9,
+                                                  ),
+                                                );
+                                              }
+                                              return Image.memory(
+                                                snap.data!,
+                                                fit: BoxFit.cover,
+                                              );
+                                            },
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
                               ),
-                              IconButton(
-                                tooltip: 'Hapus foto',
-                                onPressed: () =>
-                                    setState(() => _photos.removeAt(i)),
-                                icon: const Icon(
-                                  Icons.close_rounded,
-                                  size: 18,
-                                  color: AppColors.muted,
+                              Positioned(
+                                top: -5,
+                                right: -5,
+                                child: SpringPressButton(
+                                  borderRadius: BorderRadius.circular(99),
+                                  onTap: () =>
+                                      setState(() => _photos.removeAt(i)),
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    decoration: const BoxDecoration(
+                                      color: AppColors.danger,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.close_rounded,
+                                      size: 13,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          if (i < _photos.length - 1)
-                            const Divider(
-                              height: 12,
-                              thickness: 1,
-                              color: Color(0xFFE2E8F0),
-                            ),
-                        ],
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
                 ),
         ),
@@ -989,37 +1151,13 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
     if (!widget.showInlineActions) {
       return const SizedBox.shrink();
     }
-    final showDraft = widget.showDraftButton;
     return Row(
       children: [
-        if (showDraft) ...[
-          Expanded(
-            child: ProgressTapScale(
-              child: OutlinedButton(
-                key: const Key('survey_save_draft_button'),
-                onPressed: _saving ? null : () => _submit(submitType: 'draft'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: Color(0xFFBFD3EE)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  _isEditing ? 'Simpan Revisi' : 'Simpan Draf',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
         Expanded(
           child: ProgressTapScale(
             child: ElevatedButton.icon(
-              key: const Key('survey_submit_button'),
-              onPressed: _saving ? null : submitPending,
+              key: const Key('survey_save_draft_button'),
+              onPressed: _saving ? null : () => _submit(submitType: 'draft'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
@@ -1038,9 +1176,9 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.send_rounded, size: 16),
+                  : const Icon(Icons.save_rounded, size: 16),
               label: Text(
-                _isEditing ? 'Simpan & Ajukan' : 'Ajukan Peninjauan',
+                _isEditing ? 'Simpan Perubahan' : 'Simpan Survei',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
@@ -1077,21 +1215,51 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
             const SizedBox(height: 16),
           ],
           if (_isEditing && (widget.existing?.notes.isNotEmpty ?? false)) ...[
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.dangerSoft,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFECDD3)),
-              ),
-              child: Text(
-                'Catatan Peninjau: ${widget.existing!.notes}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.danger,
+            _section(
+              0,
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF1F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFECDD3)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Catatan Revisi',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.existing!.notes,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF9F1239),
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1100,219 +1268,250 @@ class SurveySubmissionFormState extends State<SurveySubmissionForm> {
             1,
             KeyedSubtree(
               key: _projectSectionKey,
-              child: _buildProjectField(useNewProject),
+              child: _buildFormCard(
+                icon: Icons.apartment_rounded,
+                title: 'Proyek & Lokasi',
+                child: _buildProjectField(useNewProject),
+              ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1, color: Color(0xFFE2E8F0)),
-          ),
+          const SizedBox(height: 12),
           _section(
             2,
             KeyedSubtree(
               key: _areaSectionKey,
-              child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+              child: _buildFormCard(
+                icon: Icons.square_foot_rounded,
+                title: 'Spesifikasi Lahan',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('survey_area_field'),
-                        controller: _areaCtrl,
-                        onChanged: (_) => setState(() {}),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            key: const Key('survey_area_field'),
+                            controller: _areaCtrl,
+                            onChanged: (_) => setState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: surveyInputDecoration(
+                              'Luas Lahan (m²)',
+                              icon: Icons.square_foot_rounded,
+                            ),
+                            validator: (v) {
+                              final raw = (v ?? '').trim();
+                              if (raw.isEmpty) return null;
+                              final parsed = parseSurveyMetric(raw);
+                              if (parsed == null ||
+                                  parsed <= 0 ||
+                                  parsed > 10000000) {
+                                return 'Harus > 0 m²';
+                              }
+                              return null;
+                            },
+                          ),
                         ),
-                        decoration: surveyInputDecoration(
-                          'Luas Lahan (m²)',
-                          icon: Icons.square_foot_rounded,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            key: const Key('survey_elevation_field'),
+                            controller: _elevCtrl,
+                            onChanged: (_) => setState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: surveyInputDecoration(
+                              'Elevasi (mdpl)',
+                              icon: Icons.terrain_rounded,
+                            ),
+                            validator: (v) {
+                              final raw = (v ?? '').trim();
+                              if (raw.isEmpty) return null;
+                              final parsed = parseSurveyMetric(raw);
+                              if (parsed == null ||
+                                  parsed < 0 ||
+                                  parsed > 9000) {
+                                return '0 - 9.000 mdpl';
+                              }
+                              return null;
+                            },
+                          ),
                         ),
-                        validator: (v) {
-                          final raw = (v ?? '').trim();
-                          if (raw.isEmpty) return null;
-                          final parsed = parseSurveyMetric(raw);
-                          if (parsed == null ||
-                              parsed <= 0 ||
-                              parsed > 10000000) {
-                            return 'Harus > 0 m²';
-                          }
-                          return null;
-                        },
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('survey_elevation_field'),
-                        controller: _elevCtrl,
-                        onChanged: (_) => setState(() {}),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: surveyInputDecoration(
-                          'Elevasi (mdpl)',
-                          icon: Icons.terrain_rounded,
-                        ),
-                        validator: (v) {
-                          final raw = (v ?? '').trim();
-                          if (raw.isEmpty) return null;
-                          final parsed = parseSurveyMetric(raw);
-                          if (parsed == null || parsed < 0 || parsed > 9000) {
-                            return '0 - 9.000 mdpl';
-                          }
-                          return null;
-                        },
-                      ),
+                    const SizedBox(height: 10),
+                    _SurveySuggestionStrip(
+                      prefixLabel: 'Luas:',
+                      items: [
+                        for (final preset in _areaSuggestions)
+                          (
+                            label: preset.$1,
+                            keyName: 'area_suggest_${preset.$2}',
+                            selected:
+                                parseSurveyMetric(_areaCtrl.text) ==
+                                double.tryParse(preset.$2),
+                            onTap: () =>
+                                setState(() => _areaCtrl.text = preset.$2),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _SurveySuggestionStrip(
+                      prefixLabel: 'Elevasi:',
+                      items: [
+                        for (final preset in _elevationSuggestions)
+                          (
+                            label: preset.$1,
+                            keyName: 'elev_suggest_${preset.$2}',
+                            selected:
+                                parseSurveyMetric(_elevCtrl.text) ==
+                                double.tryParse(preset.$2),
+                            onTap: () =>
+                                setState(() => _elevCtrl.text = preset.$2),
+                          ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                _SurveySuggestionStrip(
-                  prefixLabel: 'Luas:',
-                  items: [
-                    for (final preset in _areaSuggestions)
-                      (
-                        label: preset.$1,
-                        keyName: 'area_suggest_${preset.$2}',
-                        selected:
-                            parseSurveyMetric(_areaCtrl.text) ==
-                            double.tryParse(preset.$2),
-                        onTap: () => setState(() => _areaCtrl.text = preset.$2),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _SurveySuggestionStrip(
-                  prefixLabel: 'Elevasi:',
-                  items: [
-                    for (final preset in _elevationSuggestions)
-                      (
-                        label: preset.$1,
-                        keyName: 'elev_suggest_${preset.$2}',
-                        selected:
-                            parseSurveyMetric(_elevCtrl.text) ==
-                            double.tryParse(preset.$2),
-                        onTap: () => setState(() => _elevCtrl.text = preset.$2),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+              ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           _section(
             3,
-            SurveyDropdownField<String>(
-              key: const Key('survey_soil_dropdown'),
-              label: 'Jenis Tanah',
-              icon: Icons.layers_rounded,
-              value: _soil,
-              options: _soilOptions,
-              labelOf: (v) => v,
-              onChanged: (v) => setState(() => _soil = v ?? _soil),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _section(
-            4,
-            SurveyDropdownField<String>(
-              key: const Key('survey_contour_dropdown'),
-              label: 'Kontur Lahan',
-              icon: Icons.landscape_rounded,
-              value: _contour,
-              options: _contourOptions,
-              labelOf: (v) => v,
-              onChanged: (v) => setState(() => _contour = v ?? _contour),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _section(
-            5,
             KeyedSubtree(
               key: _accessSectionKey,
-              child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  key: const Key('survey_accessibility_field'),
-                  controller: _accessCtrl,
-                  onChanged: (_) => setState(() {}),
-                  maxLines: 3,
-                  decoration: surveyInputDecoration(
-                    'Keterangan Hasil Survei',
-                    icon: Icons.notes_rounded,
-                    required: true,
-                  ),
-                  validator: (v) {
-                    final trimmed = (v ?? '').trim();
-                    final wordCount = trimmed
-                        .split(RegExp(r'\s+'))
-                        .where((w) => w.isNotEmpty)
-                        .length;
-                    if (wordCount < 10) {
-                      return 'Keterangan hasil survei wajib diisi minimal 10 kata';
-                    }
-                    return null;
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 5, left: 4),
-                  child: Builder(
-                    builder: (_) {
-                      final wordCount = _accessCtrl.text
-                          .trim()
-                          .split(RegExp(r'\s+'))
-                          .where((w) => w.isNotEmpty)
-                          .length;
-                      final ok = wordCount >= 10;
-                      return Text(
-                        '$wordCount / 10 kata minimal',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: ok ? AppColors.success : AppColors.muted,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _SurveySuggestionStrip(
-                  prefixLabel: 'Saran:',
-                  items: [
-                    for (var i = 0; i < _accessibilitySuggestions.length; i++)
-                      (
-                        label: _accessibilitySuggestions[i],
-                        keyName: 'access_suggest_$i',
-                        selected: _accessCtrl.text.toLowerCase().contains(
-                          _accessibilitySuggestions[i].toLowerCase(),
-                        ),
-                        onTap: () => _appendAccessibilitySuggestion(
-                          _accessibilitySuggestions[i],
-                        ),
+              child: _buildFormCard(
+                icon: Icons.terrain_rounded,
+                title: 'Kondisi & Keterangan',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SurveyDropdownField<String>(
+                      key: const Key('survey_soil_dropdown'),
+                      label: 'Jenis Tanah',
+                      icon: Icons.layers_rounded,
+                      value: _soil,
+                      options: _soilOptions,
+                      labelOf: (v) => v,
+                      onChanged: (v) => setState(() => _soil = v ?? _soil),
+                    ),
+                    const SizedBox(height: 10),
+                    SurveyDropdownField<String>(
+                      key: const Key('survey_contour_dropdown'),
+                      label: 'Kontur Lahan',
+                      icon: Icons.landscape_rounded,
+                      value: _contour,
+                      options: _contourOptions,
+                      labelOf: (v) => v,
+                      onChanged: (v) =>
+                          setState(() => _contour = v ?? _contour),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      key: const Key('survey_accessibility_field'),
+                      controller: _accessCtrl,
+                      onChanged: (_) => setState(() {}),
+                      maxLines: 3,
+                      decoration: surveyInputDecoration(
+                        'Keterangan Hasil Survei',
+                        icon: Icons.notes_rounded,
+                        required: true,
                       ),
+                      validator: (v) {
+                        final trimmed = (v ?? '').trim();
+                        final wordCount = trimmed
+                            .split(RegExp(r'\s+'))
+                            .where((w) => w.isNotEmpty)
+                            .length;
+                        if (wordCount < 10) {
+                          return 'Keterangan hasil survei wajib diisi minimal 10 kata';
+                        }
+                        return null;
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5, left: 4),
+                      child: Builder(
+                        builder: (_) {
+                          final wordCount = _accessCtrl.text
+                              .trim()
+                              .split(RegExp(r'\s+'))
+                              .where((w) => w.isNotEmpty)
+                              .length;
+                          final ok = wordCount >= 10;
+                          return Text(
+                            '$wordCount / 10 kata minimal',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: ok ? AppColors.success : AppColors.muted,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _SurveySuggestionStrip(
+                      prefixLabel: 'Saran:',
+                      items: [
+                        for (var i = 0; i < _accessibilitySuggestions.length; i++)
+                          (
+                            label: _accessibilitySuggestions[i],
+                            keyName: 'access_suggest_$i',
+                            selected: _accessCtrl.text.toLowerCase().contains(
+                              _accessibilitySuggestions[i].toLowerCase(),
+                            ),
+                            onTap: () => _appendAccessibilitySuggestion(
+                              _accessibilitySuggestions[i],
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1, color: Color(0xFFE2E8F0)),
-          ),
+          const SizedBox(height: 12),
           _section(
-            6,
+            4,
             KeyedSubtree(
               key: _attachmentSectionKey,
-              child: _buildAttachmentArea(),
+              child: _buildFormCard(
+                icon: Icons.photo_camera_outlined,
+                title: 'Lampiran Foto',
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: widget.photoRequired
+                        ? AppColors.dangerSoft
+                        : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    widget.photoRequired ? 'Wajib' : 'Opsional',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: widget.photoRequired
+                          ? AppColors.danger
+                          : AppColors.muted,
+                    ),
+                  ),
+                ),
+                child: _buildAttachmentArea(),
+              ),
             ),
           ),
           if (widget.showInlineActions) ...[
             const SizedBox(height: 16),
-            _section(6, _buildActions()),
+            _section(5, _buildActions()),
           ],
         ],
       ),
@@ -1362,33 +1561,35 @@ class _SurveySuggestionStrip extends StatelessWidget {
             );
           }
           final item = items[prefixLabel != null ? index - 1 : index];
-          return Material(
-            color: item.selected ? AppColors.primary : Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(
+          return SpringPressButton(
+            key: Key(item.keyName),
+            borderRadius: BorderRadius.circular(20),
+            onTap: item.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: AppMotion.easeOut,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 11,
+                vertical: 5,
+              ),
+              decoration: BoxDecoration(
                 color: item.selected
                     ? AppColors.primary
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
-            child: InkWell(
-              key: Key(item.keyName),
-              borderRadius: BorderRadius.circular(10),
-              onTap: item.onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: item.selected
+                      ? AppColors.primary
+                      : const Color(0xFFE2E8F0),
                 ),
-                child: Center(
-                  child: Text(
-                    item.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: item.selected ? Colors.white : AppColors.ink,
-                    ),
+              ),
+              child: Center(
+                child: Text(
+                  item.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: item.selected ? Colors.white : AppColors.ink,
                   ),
                 ),
               ),
@@ -1414,24 +1615,31 @@ class _ProjectModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.primary : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-          child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : AppColors.muted,
-              ),
+    return SpringPressButton(
+      enabled: onTap != null,
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: AppMotion.easeOut,
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppColors.primary : const Color(0xFFE2E8F0),
+            width: 1.1,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.ink,
             ),
           ),
         ),
@@ -1561,7 +1769,7 @@ class _SurveyProjectPickerSheetState extends State<_SurveyProjectPickerSheet> {
                       )
                     : ListView.separated(
                         shrinkWrap: true,
-                        physics: const BouncingScrollPhysics(),
+                        physics: const ClampingScrollPhysics(),
                         itemCount: filtered.length,
                         separatorBuilder: (_, _) =>
                             const Divider(height: 1, color: Color(0xFFE2E8F0)),

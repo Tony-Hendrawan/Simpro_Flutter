@@ -66,7 +66,9 @@ class UserPermissionConfigData {
       case 'clients.delete':
         return 'Menghapus data Klien atau Vendor dari sistem';
       case 'projects.view':
-        return 'Melihat daftar proyek, jadwal, dan rincian anggaran proyek';
+        return 'Melihat daftar proyek dan jadwal pelaksanaan proyek';
+      case 'projects.detail':
+        return 'Melihat halaman detail lengkap proyek (nominal keuangan tetap tersembunyi tanpa izin Lihat Keuangan)';
       case 'projects.create':
         return 'Membuat dan mendaftarkan proyek baru beserta target anggarannya';
       case 'projects.edit':
@@ -89,10 +91,14 @@ class UserPermissionConfigData {
         return 'Menghapus riwayat pengajuan material yang sudah disetujui';
       case 'material_requests.view':
         return 'Melihat daftar pengajuan material dan peminjaman alat';
+      case 'material_requests.view_all':
+        return 'Melihat seluruh pengajuan material dari semua pemohon';
+      case 'material_requests.approve':
+        return 'Halaman Validasi Material: menyetujui, menolak, dan memvalidasi pengajuan material';
       case 'material_requests.create':
         return 'Membuat pengajuan pembelian material atau peminjaman alat baru';
       case 'material_requests.edit':
-        return 'Menyetujui, menolak, mengunggah nota, dan memproses pengajuan material';
+        return 'Mengunggah nota pembelian, bukti bayar, dan memperbarui pengajuan material';
       case 'material_requests.delete':
         return 'Membatalkan atau menghapus pengajuan material yang masih menunggu';
       case 'equipments.view':
@@ -139,14 +145,24 @@ class UserPermissionConfigData {
         return 'Mengatur hak akses modul dan tampilan beranda per pengguna maupun role';
       case 'site-surveys.view':
         return 'Melihat daftar hasil survei lokasi beserta foto dan dokumentasinya';
+      case 'site-surveys.requests.view':
+        return 'Halaman Pengajuan Survei: melihat pengajuan survei milik sendiri';
+      case 'site-surveys.requests.view_all':
+        return 'Halaman Pengajuan Survei: melihat seluruh pengajuan survei dari semua pemohon';
+      case 'site-surveys.requests.create':
+        return 'Halaman Pengajuan Survei: membuat pengajuan survei lokasi baru';
+      case 'site-surveys.requests.edit':
+        return 'Halaman Pengajuan Survei: mengubah draf atau revisi pengajuan survei';
       case 'site-surveys.create':
         return 'Membuat dan mengirimkan laporan survei lokasi baru';
       case 'site-surveys.edit':
         return 'Mengubah atau merevisi laporan survei lokasi yang belum disetujui';
       case 'site-surveys.approve':
-        return 'Meninjau, menyetujui, atau menolak laporan survei lokasi';
+        return 'Halaman Validasi Survei: meninjau, menyetujui, atau menolak laporan survei lokasi';
       case 'site-surveys.delete':
         return 'Menghapus laporan survei lokasi dari sistem';
+      case 'site-surveys.photo_setting':
+        return 'Mengatur kewajiban unggah foto saat survei lokasi';
       case 'settings.view':
         return 'Membuka halaman Info Perusahaan dan pengaturan identitas aplikasi';
       case 'settings.edit':

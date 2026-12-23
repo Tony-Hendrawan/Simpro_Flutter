@@ -4,13 +4,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/app_formatters.dart';
-import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -46,29 +45,28 @@ class _InvoicesPageState extends State<InvoicesPage> {
   late final InvoicesRepository _repo;
   late final ProjectsRepository _projectsRepo;
   late final InvoicesBloc _bloc;
-  late final ToggleInvoicePaidUseCase _togglePaidUseCase;
-  late final ManageInvoiceUseCase _manageInvoiceUseCase;
   final _searchCtrl = TextEditingController();
-
-  List<CompanyDocumentEntity> _items = const [];
-  CompanyDocumentStats _stats = const CompanyDocumentStats();
-  Map<String, String> _catalog = InvoicesRepository.defaultTypeLabels;
-  Map<String, String> _nextNumbers = const {};
 
   String _selectedType = '';
   String _selectedStatus = '';
-  bool _loading = true;
-  bool _fromCache = false;
-  String? _error;
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+
+  final _tourSummaryKey = GlobalKey();
+  final _tourAddKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? InvoicesRepository();
     _projectsRepo = widget.projectsRepository ?? ProjectsRepository();
-    _bloc = InvoicesBloc(getInvoicesUseCase: GetInvoicesUseCase(_repo));
-    _togglePaidUseCase = ToggleInvoicePaidUseCase(_repo);
-    _manageInvoiceUseCase = ManageInvoiceUseCase(_repo);
+    _bloc = InvoicesBloc(
+      getInvoicesUseCase: GetInvoicesUseCase(_repo),
+      togglePaidUseCase: ToggleInvoicePaidUseCase(_repo),
+      manageInvoiceUseCase: ManageInvoiceUseCase(_repo),
+    );
     _load();
   }
 
@@ -80,28 +78,72 @@ class _InvoicesPageState extends State<InvoicesPage> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _bloc.load(
+    await _bloc.load(
       documentType: _selectedType,
       status: _selectedStatus,
       search: _searchCtrl.text,
     );
-    if (!mounted) return;
-    setState(() {
-      final res = result.result;
-      if (res != null) {
-        _items = res.items;
-        _stats = res.stats;
-        if (res.catalogLabels.isNotEmpty) _catalog = res.catalogLabels;
-        if (res.nextNumbers.isNotEmpty) _nextNumbers = res.nextNumbers;
-        _fromCache = res.fromCache;
-      }
-      _error = result.error;
-      _loading = result.loading;
-    });
+    if (mounted && !_tourChecked) {
+      _tourChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_startSpotlightTour(force: false));
+      });
+    }
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final hasItems = _bloc.state.items.isNotEmpty;
+    final canCreate =
+        widget.canCreateOverride ??
+        AccessControl.canPermission(AppPermissions.financeCreate);
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'invoices_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.summarize_outlined,
+          title: 'Ringkasan Invoice & Kwitansi',
+          description:
+              'Pantau jumlah total dokumen, berapa yang belum lunas, dan yang sudah lunas beserta total nominalnya.',
+          borderRadius: 18,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourAddKey,
+            icon: Icons.add_box_outlined,
+            title: 'Buat Dokumen Baru',
+            description:
+                'Ketuk tombol + Buat untuk menerbitkan Invoice tagihan atau Kwitansi pembayaran baru.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Cari & Saring Dokumen',
+          description:
+              'Ketik nomor/nama proyek, pilih jenis dokumen (Invoice/Kwitansi), atau saring status Belum Lunas & Lunas.',
+          borderRadius: 18,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.receipt_long_outlined,
+          title: hasItems
+              ? 'Kartu Dokumen & Aksi Cepat'
+              : 'Belum Ada Dokumen',
+          description: hasItems
+              ? 'Ketuk kartu untuk melihat detail, simpan PDF, ubah, atau tandai Lunas / Belum Lunas.'
+              : 'Belum ada Invoice atau Kwitansi. Nanti seluruh dokumen tagihan dan pembayaran akan tampil rapi di sini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   void _showSnack(String message, {required bool isSuccess}) {
@@ -196,10 +238,164 @@ class _InvoicesPageState extends State<InvoicesPage> {
   }
 
   Future<void> _togglePaid(CompanyDocumentEntity doc) async {
+    final markingPaid = !doc.isPaid;
+    final confirmed = await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Konfirmasi Status Pembayaran',
+      barrierColor: Colors.black54,
+      transitionDuration: AppMotion.popupDuration,
+      pageBuilder: (dialogCtx, _, _) => SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              elevation: 16,
+              shadowColor: const Color(0x330F172A),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: markingPaid
+                              ? AppColors.successSoft
+                              : AppColors.warningSoft,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          markingPaid
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.undo_rounded,
+                          size: 28,
+                          color: markingPaid
+                              ? AppColors.success
+                              : AppColors.warning,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        markingPaid
+                            ? 'Tandai Dokumen Lunas?'
+                            : 'Ubah ke Belum Lunas?',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        markingPaid
+                            ? 'Dokumen ${doc.documentNumber} senilai ${AppFormatters.rupiah(doc.totalAmount)} akan ditandai sebagai sudah dibayar.'
+                            : 'Status dokumen ${doc.documentNumber} akan dikembalikan menjadi Belum Lunas.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SpringPressButton(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => Navigator.pop(dialogCtx, false),
+                              child: Container(
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.border,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Batal',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SpringPressButton(
+                              key: const Key('invoice_confirm_toggle_paid'),
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => Navigator.pop(dialogCtx, true),
+                              child: Container(
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: markingPaid
+                                      ? AppColors.success
+                                      : AppColors.warning,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: const Text(
+                                  'Setuju',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: AppMotion.easeOut,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.05),
+              end: Offset.zero,
+            ).animate(curved),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.90, end: 1.0).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
     try {
-      final res = await _togglePaidUseCase(doc.id);
+      final message = await _bloc.togglePaid(doc.id);
       if (!mounted) return;
-      _showSnack(res.message, isSuccess: true);
+      _showSnack(message, isSuccess: true);
       await _load();
     } on InvoiceOfflineQueuedException catch (e) {
       if (!mounted) return;
@@ -213,7 +409,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   Future<void> _archiveToProject(CompanyDocumentEntity doc) async {
     try {
-      final msg = await _manageInvoiceUseCase.archive(doc.id);
+      final msg = await _bloc.archive(doc.id);
       if (!mounted) return;
       _showSnack(msg, isSuccess: true);
     } catch (e) {
@@ -230,12 +426,12 @@ class _InvoicesPageState extends State<InvoicesPage> {
     if (confirmedReason == null || !mounted) return;
 
     try {
-      final res = await _manageInvoiceUseCase.revoke(
+      final message = await _bloc.revoke(
         doc.id,
         reason: confirmedReason.isEmpty ? null : confirmedReason,
       );
       if (!mounted) return;
-      _showSnack(res.message, isSuccess: true);
+      _showSnack(message, isSuccess: true);
       await _load();
     } on InvoiceOfflineQueuedException catch (e) {
       if (!mounted) return;
@@ -282,7 +478,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
     if (confirm != true || !mounted) return;
 
     try {
-      final msg = await _manageInvoiceUseCase.delete(doc.id);
+      final msg = await _bloc.deleteDocument(doc.id);
       if (!mounted) return;
       _showSnack(msg, isSuccess: true);
       await _load();
@@ -295,7 +491,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
   Future<void> _openCreateSheet({CompanyDocumentEntity? editDoc}) async {
     List<ProjectModel> projects = const [];
     Map<int, ProjectAutofillEntry> autofillMap = const {};
-    var suggestedNumbers = Map<String, String>.from(_nextNumbers);
+    var suggestedNumbers = Map<String, String>.from(_bloc.state.nextNumbers);
     List<UnpaidInvoiceRef> unpaidInvoices = const [];
     List<RecipientClientOption> clients = const [];
 
@@ -322,14 +518,14 @@ class _InvoicesPageState extends State<InvoicesPage> {
     final saved = await _showPartialBottomSheet<bool>(
       child: _CreateInvoiceSheetBody(
         createInvoiceUseCase: CreateInvoiceUseCase(_repo),
-        manageInvoiceUseCase: _manageInvoiceUseCase,
-        catalog: _catalog,
+        manageInvoiceUseCase: ManageInvoiceUseCase(_repo),
+        catalog: _bloc.state.catalog,
         projects: projects,
         autofillMap: autofillMap,
         suggestedNumbers: suggestedNumbers,
         unpaidInvoices: unpaidInvoices,
         clients: clients,
-        existingCount: _items.length,
+        existingCount: _bloc.state.items.length,
         initialDoc: editDoc,
       ),
     );
@@ -351,7 +547,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
   ) async {
     CompanyDocumentEntity detail = summaryDoc;
     try {
-      detail = await _manageInvoiceUseCase.detail(summaryDoc.id);
+      detail = await _bloc.detail(summaryDoc.id);
     } catch (_) {}
     if (!mounted) return;
 
@@ -376,100 +572,291 @@ class _InvoicesPageState extends State<InvoicesPage> {
         widget.canCreateOverride ??
         AccessControl.canPermission(AppPermissions.financeCreate);
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Invoice & Kwitansi',
-              subtitle: 'Pembuatan Invoice Tagihan & Kwitansi Pembayaran',
-              backButtonKey: const Key('invoices_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canManage
-                  ? _ModernCreateButton(
-                      key: const Key('invoices_create_button'),
-                      onTap: () => _openCreateSheet(),
-                    )
-                  : null,
-            ),
-            const OfflineSyncBanner(),
-            Expanded(
-              child: ColoredBox(
-              color: Colors.white,
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                  children: [
-                    _InvoicesSummaryCard(stats: _stats),
-                    const SizedBox(height: 12),
-                    _buildCompactFilterBar(),
-                    if (_fromCache)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8, left: 4),
-                        child: Text(
-                          'Menampilkan daftar tersimpan (offline)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.warning,
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<InvoicesBloc, InvoicesState>(
+        builder: (context, state) {
+          final items = state.items;
+          final stats = state.stats;
+          final catalog = state.catalog;
+          final loading = state.loading;
+          final fromCache = state.fromCache;
+          final error = state.error;
+
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Invoice & Kwitansi',
+                    subtitle: 'Pembuatan Invoice Tagihan & Kwitansi Pembayaran',
+                    backButtonKey: const Key('invoices_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
                           ),
                         ),
-                      ),
-                    const SizedBox(height: 14),
-                    if (_loading && _items.isEmpty)
-                      const AppLoadingSkeleton(itemCount: 4)
-                    else if (_error != null && _items.isEmpty)
-                      AppErrorCard(message: _error!, onRetry: _load)
-                    else if (_items.isEmpty)
-                      _EmptyInvoicesCard(
-                        filtered:
-                            _selectedType.isNotEmpty ||
-                            _selectedStatus.isNotEmpty ||
-                            _searchCtrl.text.trim().isNotEmpty,
-                        canManage: canManage,
-                        onReset: () {
-                          setState(() {
-                            _selectedType = '';
-                            _selectedStatus = '';
-                            _searchCtrl.clear();
-                          });
-                          _load();
-                        },
-                        onCreate: _openCreateSheet,
-                      )
-                    else
-                      for (final doc in _items)
-                        _MinimalInvoiceCard(
-                          doc: doc,
-                          canManage: canManage,
-                          onTap: () => _openDetailSheet(doc, canManage),
-                          onDownloadPdf: () => _downloadPdf(doc),
-                          onSavePdf: () => _savePdfToDevice(doc),
-                          onTogglePaid: () => _togglePaid(doc),
+                        if (canManage) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            key: _tourAddKey,
+                            child: _ModernCreateButton(
+                              key: const Key('invoices_create_button'),
+                              onTap: () => _openCreateSheet(),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ColoredBox(
+                      color: Colors.white,
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: ClampingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                          children: [
+                            StaggeredEntrance(
+                              index: 0,
+                              child: Container(
+                                key: _tourSummaryKey,
+                                child: _InvoicesSummaryCard(stats: stats),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            // Panduan singkat collapsible untuk user non-IT
+                            SpringPressButton(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setState(
+                                () => _guideExpanded = !_guideExpanded,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.lightbulb_outline_rounded,
+                                      size: 16,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Panduan singkat pemakaian',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    AnimatedRotation(
+                                      turns: _guideExpanded ? 0.5 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      curve: AppMotion.easeOut,
+                                      child: const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 18,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: AppMotion.easeOut,
+                              alignment: Alignment.topCenter,
+                              child: _guideExpanded
+                                  ? Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(top: 6),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primarySoft,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFBFDBFE),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Buat Invoice tagihan atau Kwitansi pembayaran dari tombol + Buat. Ketuk dokumen untuk melihat detail, mengunduh PDF, atau menandai Lunas.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.4,
+                                              color: AppColors.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          SpringPressButton(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            onTap: () => _startSpotlightTour(
+                                              force: true,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 11,
+                                                    vertical: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.play_arrow_rounded,
+                                                    size: 15,
+                                                    color: Colors.white,
+                                                  ),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Mulai Tur Panduan',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              key: _tourFilterKey,
+                              child: _buildCompactFilterBar(catalog),
+                            ),
+                            if (fromCache)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8, left: 4),
+                                child: Text(
+                                  'Menampilkan daftar tersimpan (offline)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.warning,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 14),
+                            if (loading && items.isEmpty)
+                              const AppShimmerSkeleton(itemCount: 4)
+                            else if (error != null && items.isEmpty)
+                              AppErrorCard(message: error, onRetry: _load)
+                            else if (items.isEmpty)
+                              _EmptyInvoicesCard(
+                                filtered:
+                                    _selectedType.isNotEmpty ||
+                                    _selectedStatus.isNotEmpty ||
+                                    _searchCtrl.text.trim().isNotEmpty,
+                                canManage: canManage,
+                                onReset: () {
+                                  setState(() {
+                                    _selectedType = '';
+                                    _selectedStatus = '';
+                                    _searchCtrl.clear();
+                                  });
+                                  _load();
+                                },
+                                onCreate: _openCreateSheet,
+                              )
+                            else
+                              for (var i = 0; i < items.length; i++)
+                                StaggeredEntrance(
+                                  key: ValueKey('inv_stagger_${items[i].id}'),
+                                  index: i,
+                                  child: SpringPressButton(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: _MinimalInvoiceCard(
+                                      doc: items[i],
+                                      canManage: canManage,
+                                      onTap: () => _openDetailSheet(
+                                        items[i],
+                                        canManage,
+                                      ),
+                                      onDownloadPdf: () =>
+                                            _downloadPdf(items[i]),
+                                        onSavePdf: () =>
+                                            _savePdfToDevice(items[i]),
+                                        onTogglePaid: () =>
+                                            _togglePaid(items[i]),
+                                      ),
+                                    ),
+                                  ),
+                          ],
                         ),
-                  ],
-                ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
-      ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildCompactFilterBar() {
+  Widget _buildCompactFilterBar(Map<String, String> catalog) {
     final activeTypeLabel = _selectedType.isEmpty
         ? 'Semua Jenis'
-        : (_catalog[_selectedType] ?? _selectedType);
+        : (catalog[_selectedType] ?? _selectedType);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -702,7 +1089,7 @@ class _InvoicesPageState extends State<InvoicesPage> {
                     selected: _selectedType.isEmpty,
                     onTap: () => Navigator.pop(ctx, ''),
                   ),
-                  for (final entry in _catalog.entries)
+                  for (final entry in _bloc.state.catalog.entries)
                     _TypeFilterOptionTile(
                       label: entry.value,
                       selected: _selectedType == entry.key,
@@ -889,104 +1276,147 @@ class _InvoicesSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
+            color: Color(0x26000080),
+            blurRadius: 14,
+            offset: Offset(0, 5),
           ),
         ],
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'BELUM LUNAS',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${stats.unpaidCount} Dokumen',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: stats.unpaidCount > 0
-                          ? AppColors.warning
-                          : AppColors.success,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Total ${stats.totalCount} dokumen',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const VerticalDivider(
-              width: 24,
-              thickness: 1,
-              color: AppColors.tileNeutral,
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'TOTAL NOMINAL',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      AppFormatters.rupiah(stats.totalAmount),
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total Nilai Dokumen',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDCE7FF),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${stats.paidCount} dokumen lunas',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.success,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        AppFormatters.rupiah(stats.totalAmount),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${stats.totalCount} Dokumen',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Belum Lunas',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFFDCE7FF),
+                        ),
+                      ),
+                      Text(
+                        '${stats.unpaidCount} Dokumen',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFFDE68A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Sudah Lunas',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFFDCE7FF),
+                        ),
+                      ),
+                      Text(
+                        '${stats.paidCount} Dokumen',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF86EFAC),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1206,31 +1636,33 @@ class _MinimalInvoiceCard extends StatelessWidget {
                       ),
                       if (canManage && !doc.isRevoked && doc.isBillingType) ...[
                         const SizedBox(width: 8),
-                        TextButton(
-                          key: Key('invoice_toggle_paid_${doc.id}'),
-                          onPressed: onTogglePaid,
-                          style: TextButton.styleFrom(
-                            foregroundColor: doc.isPaid
-                                ? AppColors.warning
-                                : AppColors.success,
-                            backgroundColor: doc.isPaid
-                                ? AppColors.warningSoft
-                                : AppColors.successSoft,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          child: Text(
-                            doc.isPaid ? 'Belum Lunas' : 'Tandai Lunas',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                        Tooltip(
+                          message: doc.isPaid
+                              ? 'Ubah ke Belum Lunas'
+                              : 'Tandai Lunas',
+                          child: SpringPressButton(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: onTogglePaid,
+                            child: AnimatedContainer(
+                              key: Key('invoice_toggle_paid_${doc.id}'),
+                              duration: const Duration(milliseconds: 200),
+                              curve: AppMotion.easeOut,
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: doc.isPaid
+                                    ? AppColors.warningSoft
+                                    : AppColors.successSoft,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Icon(
+                                doc.isPaid
+                                    ? Icons.undo_rounded
+                                    : Icons.check_circle_outline_rounded,
+                                size: 18,
+                                color: doc.isPaid
+                                    ? AppColors.warning
+                                    : AppColors.success,
+                              ),
                             ),
                           ),
                         ),
@@ -2244,10 +2676,10 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
     if (_numberCtrl.text.trim().isEmpty ||
         _issuedCtrl.text.trim().isEmpty ||
         _recipientCtrl.text.trim().isEmpty ||
-        _subjectCtrl.text.trim().isEmpty) {
+        _recipientCtrl.text.trim().isEmpty) {
       setState(
         () => _formError =
-            'Nomor dokumen, tanggal, nama penerima, dan perihal wajib diisi.',
+            'Nomor dokumen, tanggal, dan nama penerima wajib diisi.',
       );
       return;
     }
@@ -2261,28 +2693,25 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
 
     final parsedItems = (_isReceipt && _receiptCompactMode)
         ? <CompanyDocumentItemEntity>[]
-        : _itemRows
-              .where((r) => r.desc.text.trim().isNotEmpty)
-              .map((r) {
-                final isService = r.itemType == 'service';
-                final resolvedUnit = r.unit.text == 'Lainnya'
-                    ? r.customUnit.text.trim()
-                    : r.unit.text.trim();
-                return CompanyDocumentItemEntity(
-                  itemType: r.itemType,
-                  description: r.desc.text.trim(),
-                  qty: isService
-                      ? 1
-                      : (_parseFlexibleAmount(r.qty.text) > 0
-                            ? _parseFlexibleAmount(r.qty.text)
-                            : 1),
-                  unit: isService
-                      ? ''
-                      : (resolvedUnit.isEmpty ? 'Unit' : resolvedUnit),
-                  unitPrice: _parseFlexibleAmount(r.price.text),
-                );
-              })
-              .toList();
+        : _itemRows.where((r) => r.desc.text.trim().isNotEmpty).map((r) {
+            final isService = r.itemType == 'service';
+            final resolvedUnit = r.unit.text == 'Lainnya'
+                ? r.customUnit.text.trim()
+                : r.unit.text.trim();
+            return CompanyDocumentItemEntity(
+              itemType: r.itemType,
+              description: r.desc.text.trim(),
+              qty: isService
+                  ? 1
+                  : (_parseFlexibleAmount(r.qty.text) > 0
+                        ? _parseFlexibleAmount(r.qty.text)
+                        : 1),
+              unit: isService
+                  ? ''
+                  : (resolvedUnit.isEmpty ? 'Unit' : resolvedUnit),
+              unitPrice: _parseFlexibleAmount(r.price.text),
+            );
+          }).toList();
 
     final receiptAmt = _isReceipt && _receiptCompactMode
         ? _parseFlexibleAmount(_receiptAmountCtrl.text)
@@ -2375,7 +2804,9 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    final categoryOptions = _isReceipt ? _receiptCategories : _invoiceCategories;
+    final categoryOptions = _isReceipt
+        ? _receiptCategories
+        : _invoiceCategories;
     final terbilangText = AppFormatters.rupiahTerbilang(_computedTotal);
 
     return Column(
@@ -2828,59 +3259,60 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final preset in (_isReceipt
-                            ? const [
-                                (
-                                  'receipt_suggest_dp30',
-                                  'DP 30%',
-                                  'DP Proyek',
-                                  0.30,
-                                ),
-                                (
-                                  'receipt_suggest_dp50',
-                                  'DP 50%',
-                                  'DP Proyek',
-                                  0.50,
-                                ),
-                                (
-                                  'receipt_suggest_termin',
-                                  'Cicilan / Termin',
-                                  'Cicilan / Termin',
-                                  0.40,
-                                ),
-                                (
-                                  'receipt_suggest_full',
-                                  'Pelunasan 100%',
-                                  'Pelunasan',
-                                  1.00,
-                                ),
-                              ]
-                            : const [
-                                (
-                                  'invoice_suggest_dp30',
-                                  'DP 30%',
-                                  'DP / Uang Muka',
-                                  0.30,
-                                ),
-                                (
-                                  'invoice_suggest_dp50',
-                                  'DP 50%',
-                                  'DP / Uang Muka',
-                                  0.50,
-                                ),
-                                (
-                                  'invoice_suggest_termin1',
-                                  'Termin 1 (40%)',
-                                  'Termin 1',
-                                  0.40,
-                                ),
-                                (
-                                  'invoice_suggest_full',
-                                  'Pelunasan 100%',
-                                  'Pelunasan',
-                                  1.00,
-                                ),
-                              ]))
+                        for (final preset
+                            in (_isReceipt
+                                ? const [
+                                    (
+                                      'receipt_suggest_dp30',
+                                      'DP 30%',
+                                      'DP Proyek',
+                                      0.30,
+                                    ),
+                                    (
+                                      'receipt_suggest_dp50',
+                                      'DP 50%',
+                                      'DP Proyek',
+                                      0.50,
+                                    ),
+                                    (
+                                      'receipt_suggest_termin',
+                                      'Cicilan / Termin',
+                                      'Cicilan / Termin',
+                                      0.40,
+                                    ),
+                                    (
+                                      'receipt_suggest_full',
+                                      'Pelunasan 100%',
+                                      'Pelunasan',
+                                      1.00,
+                                    ),
+                                  ]
+                                : const [
+                                    (
+                                      'invoice_suggest_dp30',
+                                      'DP 30%',
+                                      'DP / Uang Muka',
+                                      0.30,
+                                    ),
+                                    (
+                                      'invoice_suggest_dp50',
+                                      'DP 50%',
+                                      'DP / Uang Muka',
+                                      0.50,
+                                    ),
+                                    (
+                                      'invoice_suggest_termin1',
+                                      'Termin 1 (40%)',
+                                      'Termin 1',
+                                      0.40,
+                                    ),
+                                    (
+                                      'invoice_suggest_full',
+                                      'Pelunasan 100%',
+                                      'Pelunasan',
+                                      1.00,
+                                    ),
+                                  ]))
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ActionChip(
@@ -2899,9 +3331,7 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                                 ),
                               ),
                               backgroundColor: AppColors.primarySoft,
-                              side: const BorderSide(
-                                color: Color(0xFFBFDBFE),
-                              ),
+                              side: const BorderSide(color: Color(0xFFBFDBFE)),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -2922,11 +3352,10 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
               DropdownButtonFormField<String>(
                 key: const Key('create_invoice_recipient_dropdown'),
                 isExpanded: true,
-                initialValue: safeDropdownValue<String>(
-                  _recipientSelect,
-                  [...widget.clients.map((c) => '${c.id}'), '__manual__'],
-                  fallback: '__manual__',
-                ),
+                initialValue: safeDropdownValue<String>(_recipientSelect, [
+                  ...widget.clients.map((c) => '${c.id}'),
+                  '__manual__',
+                ], fallback: '__manual__'),
                 decoration: _invoiceFieldDeco(
                   _isReceipt ? 'Sudah Terima Dari' : 'Ditagih Kepada',
                   isRequired: true,
@@ -2971,7 +3400,8 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                   });
                 },
               ),
-              if (_recipientSelect == '__manual__' || widget.clients.isEmpty) ...[
+              if (_recipientSelect == '__manual__' ||
+                  widget.clients.isEmpty) ...[
                 const SizedBox(height: 8),
                 TextField(
                   key: const Key('create_invoice_recipient_input'),
@@ -3147,9 +3577,8 @@ class _CreateInvoiceSheetBodyState extends State<_CreateInvoiceSheetBody> {
                                       child: GestureDetector(
                                         key: Key('item_type_material_$i'),
                                         onTap: () => setState(
-                                          () =>
-                                              _itemRows[i].itemType =
-                                                  'material',
+                                          () => _itemRows[i].itemType =
+                                              'material',
                                         ),
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(

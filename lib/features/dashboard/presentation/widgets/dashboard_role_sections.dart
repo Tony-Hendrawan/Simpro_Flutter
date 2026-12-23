@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
 import '../../../../core/ui/app_formatters.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../authentication/domain/entities/authentication.dart';
 import '../../../clients/presentation/pages/clients_page.dart';
 import '../../../documents/presentation/pages/documents_page.dart';
@@ -18,12 +19,13 @@ import '../../../progress/presentation/pages/progress_report_page.dart';
 import '../../../projects/presentation/pages/projects_page.dart';
 import '../../../reports/presentation/pages/reports_export_page.dart';
 import '../../../surveys/presentation/pages/survey_approvals_page.dart';
+import '../../../surveys/presentation/pages/survey_submission_page.dart';
 import '../../../surveys/presentation/pages/surveys_page.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import 'dashboard_widgets.dart';
 
-/// Pembungkus animasi sentuh halus (scale feedback) kompatibel Android 9+ & Web.
-class _SmoothPressTile extends StatefulWidget {
+/// Pembungkus animasi sentuh premium (scale 0.96 + spring release).
+class _SmoothPressTile extends StatelessWidget {
   final Widget child;
   final VoidCallback onTap;
   final BorderRadius borderRadius;
@@ -35,56 +37,33 @@ class _SmoothPressTile extends StatefulWidget {
   });
 
   @override
-  State<_SmoothPressTile> createState() => _SmoothPressTileState();
-}
-
-class _SmoothPressTileState extends State<_SmoothPressTile> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.94 : 1.0,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: widget.borderRadius,
-            onTap: widget.onTap,
-            child: widget.child,
-          ),
-        ),
-      ),
+    return SpringPressButton(
+      borderRadius: borderRadius,
+      onTap: onTap,
+      child: child,
     );
   }
 }
 
-/// Efek animasi masuk bertahap (fade + slide naik halus) untuk komponen dashboard.
+/// Efek animasi masuk bertahap (fade + slide naik 10px, jeda 50ms per item).
 class _SmoothReveal extends StatelessWidget {
   final int index;
   final Widget child;
+  final Object? triggerKey;
 
-  const _SmoothReveal({required this.index, required this.child});
+  const _SmoothReveal({
+    super.key,
+    required this.index,
+    required this.child,
+    this.triggerKey,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final ms = 260 + (index.clamp(0, 10) * 40);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: ms),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(0, 12 * (1 - value)),
-          child: child,
-        ),
-      ),
+    return StaggeredEntrance(
+      index: index,
+      triggerKey: triggerKey,
       child: child,
     );
   }
@@ -146,7 +125,9 @@ class DashboardApiCacheBanner extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              color: const Color(0xFF92400E).withValues(alpha: 0.9),
+                              color: const Color(
+                                0xFF92400E,
+                              ).withValues(alpha: 0.9),
                             ),
                           ),
                         ],
@@ -165,10 +146,7 @@ class DashboardApiCacheBanner extends StatelessWidget {
 class DashboardHeroCard16x9 extends StatefulWidget {
   final DashboardSummary summary;
 
-  const DashboardHeroCard16x9({
-    super.key,
-    required this.summary,
-  });
+  const DashboardHeroCard16x9({super.key, required this.summary});
 
   @override
   State<DashboardHeroCard16x9> createState() => _DashboardHeroCard16x9State();
@@ -303,8 +281,9 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
         0,
         (sum, e) => sum + e.amount,
       );
-      final topShare =
-          totalExpense > 0 ? ((topExpense.amount / totalExpense) * 100) : 0.0;
+      final topShare = totalExpense > 0
+          ? ((topExpense.amount / totalExpense) * 100)
+          : 0.0;
       cards.add(
         _HeroCardConfig(
           backgroundColor: const Color(0xFF1D4ED8),
@@ -325,9 +304,11 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
     }
 
     // Kartu dinamis 4: Tugas Menunggu (hanya menghitung item sesuai izin user)
-    final canSurveyQueue = summary.cap('can_approve_surveys') ||
+    final canSurveyQueue =
+        summary.cap('can_approve_surveys') ||
         summary.cap('can_view_site_surveys');
-    final canMaterialQueue = summary.cap('can_approve_material_requests') ||
+    final canMaterialQueue =
+        summary.cap('can_approve_material_requests') ||
         summary.cap('can_view_material_requests');
     if (canSurveyQueue || canMaterialQueue) {
       final pendingSurveys = canSurveyQueue
@@ -362,7 +343,8 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
     }
 
     // Kartu dinamis 5: Stok & Peralatan (tidak duplikat bila Slide 1 sudah Ringkasan Logistik)
-    final primaryIsLogistics = !(summary.cap('can_view_finance') &&
+    final primaryIsLogistics =
+        !(summary.cap('can_view_finance') &&
             summary.totalBudgetValue != null) &&
         (summary.showWidget('logistics_overview') ||
             summary.cap('can_view_materials') ||
@@ -408,7 +390,8 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
       final spentFormatted = summary.totalSpentValue != null
           ? AppFormatters.rupiah(summary.totalSpentValue)
           : summary.realisasiBiaya;
-      final remainingVal = summary.totalRemainingBudgetValue ??
+      final remainingVal =
+          summary.totalRemainingBudgetValue ??
           ((summary.totalBudgetValue != null && summary.totalSpentValue != null)
               ? (summary.totalBudgetValue! - summary.totalSpentValue!)
               : null);
@@ -434,7 +417,8 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
       );
     }
 
-    final isLogistics = summary.showWidget('logistics_overview') ||
+    final isLogistics =
+        summary.showWidget('logistics_overview') ||
         summary.cap('can_view_materials') ||
         summary.cap('can_view_material_requests');
     if (isLogistics) {
@@ -447,7 +431,13 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
         subtitle:
             '${op.warehouseTotal} barang di gudang · ${op.warehouseLowStock} hampir habis',
         progressFraction: null,
-        routeName: MaterialRequestsPage.routeName,
+        routeName: summary.cap('can_view_material_requests')
+            ? MaterialRequestsPage.routeName
+            : (summary.cap('can_view_materials')
+                ? MaterialsPage.routeName
+                : (summary.cap('can_view_equipments')
+                    ? EquipmentsPage.routeName
+                    : ProjectsPage.routeName)),
         metrics: [
           (label: 'Proyek Aktif', value: '${summary.activeProjects}'),
           (label: 'Selesai', value: '${summary.finishedProjects}'),
@@ -461,7 +451,8 @@ class _DashboardHeroCard16x9State extends State<DashboardHeroCard16x9> {
     }
 
     final isSurvey =
-        summary.showWidget('field_surveys') || summary.cap('can_approve_surveys');
+        summary.showWidget('field_surveys') ||
+        summary.cap('can_approve_surveys');
     if (isSurvey) {
       final fs = summary.fieldSurveys;
       final pending = fs?.pending ?? summary.pendingSurveysCount;
@@ -507,10 +498,7 @@ class _HeroSlideCard extends StatelessWidget {
   final _HeroCardConfig config;
   final bool hasIndicators;
 
-  const _HeroSlideCard({
-    required this.config,
-    required this.hasIndicators,
-  });
+  const _HeroSlideCard({required this.config, required this.hasIndicators});
 
   @override
   Widget build(BuildContext context) {
@@ -548,36 +536,36 @@ class _HeroSlideCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              config.badgeIcon,
+                              size: 12,
+                              color: Colors.white,
                             ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
+                            const SizedBox(width: 5),
+                            Text(
+                              config.badgeLabel,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                letterSpacing: 0.4,
+                              ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  config.badgeIcon,
-                                  size: 12,
-                                  color: Colors.white,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  config.badgeLabel,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                    letterSpacing: 0.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          ],
+                        ),
+                      ),
                       const Spacer(),
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -617,9 +605,7 @@ class _HeroSlideCard extends StatelessWidget {
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                             color: Colors.white.withValues(alpha: 0.9),
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
@@ -637,8 +623,9 @@ class _HeroSlideCard extends StatelessWidget {
                             child: LinearProgressIndicator(
                               minHeight: 5,
                               value: animatedPct,
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.2),
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.2,
+                              ),
                               color: const Color(0xFF38BDF8),
                             ),
                           ),
@@ -669,8 +656,9 @@ class _HeroSlideCard extends StatelessWidget {
                                       style: TextStyle(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w500,
-                                        color:
-                                            Colors.white.withValues(alpha: 0.8),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.8,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -818,10 +806,7 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                TextButton(
-                  onPressed: onRetry,
-                  child: const Text('Coba Lagi'),
-                ),
+                TextButton(onPressed: onRetry, child: const Text('Coba Lagi')),
               ],
             )
           : Row(
@@ -940,7 +925,8 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
                         Expanded(
                           child: _SmoothPressTile(
                             borderRadius: BorderRadius.circular(12),
-                            onTap: () => Navigator.pushNamed(context, act.route),
+                            onTap: () =>
+                                Navigator.pushNamed(context, act.route),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Column(
@@ -984,8 +970,14 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
     );
   }
 
-  ({IconData icon, String eyebrow, String headline, String? sub, String? routeName})
-      _resolveLeftSummary(DashboardSummary? s) {
+  ({
+    IconData icon,
+    String eyebrow,
+    String headline,
+    String? sub,
+    String? routeName,
+  })
+  _resolveLeftSummary(DashboardSummary? s) {
     if (s == null) {
       return (
         icon: Icons.analytics_outlined,
@@ -997,7 +989,8 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
     }
     final canFinance = s.cap('can_view_finance') && s.totalBudgetValue != null;
     if (canFinance) {
-      final remaining = s.totalRemainingBudgetValue ??
+      final remaining =
+          s.totalRemainingBudgetValue ??
           ((s.totalBudgetValue != null && s.totalSpentValue != null)
               ? (s.totalBudgetValue! - s.totalSpentValue!)
               : null);
@@ -1011,29 +1004,42 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
         routeName: FinancePage.routeName,
       );
     }
-    final isLogistics = s.showWidget('logistics_overview') ||
+    final isLogistics =
+        s.showWidget('logistics_overview') ||
         s.cap('can_view_materials') ||
         s.cap('can_view_material_requests');
     if (isLogistics) {
       final op = s.operationalStats;
+      final logRoute = s.cap('can_view_material_requests')
+          ? MaterialRequestsPage.routeName
+          : (s.cap('can_view_materials')
+              ? MaterialsPage.routeName
+              : (s.cap('can_view_equipments')
+                  ? EquipmentsPage.routeName
+                  : ProjectsPage.routeName));
       return (
         icon: Icons.inventory_2_rounded,
         eyebrow: 'Gudang & Barang',
         headline: '${op.mrPending} Permintaan',
         sub: '${op.warehouseTotal} stok · ${op.warehouseLowStock} menipis',
-        routeName: MaterialRequestsPage.routeName,
+        routeName: logRoute,
       );
     }
     final isSurvey =
         s.showWidget('field_surveys') || s.cap('can_approve_surveys');
     if (isSurvey) {
       final pending = s.fieldSurveys?.pending ?? s.pendingSurveysCount;
+      final surveyRoute = s.cap('can_approve_surveys')
+          ? SurveyApprovalsPage.routeName
+          : (AccessControl.canPermission(AppPermissions.siteSurveysView)
+              ? SurveysPage.routeName
+              : SurveySubmissionPage.routeName);
       return (
         icon: Icons.pin_drop_rounded,
         eyebrow: 'Survei Lokasi',
         headline: '$pending Menunggu',
         sub: '${s.activeProjects} proyek aktif',
-        routeName: SurveyApprovalsPage.routeName,
+        routeName: surveyRoute,
       );
     }
     return (
@@ -1072,7 +1078,9 @@ class DashboardFloatingSummaryBar extends StatelessWidget {
         (
           icon: Icons.pie_chart_outline_rounded,
           label: 'Laporan',
-          route: canReports ? ReportsExportPage.routeName : ProjectsPage.routeName,
+          route: canReports
+              ? ReportsExportPage.routeName
+              : ProjectsPage.routeName,
         ),
       ];
     }
@@ -1150,32 +1158,39 @@ class DashboardDynamicPromoStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final op = summary.operationalStats;
     final pendingSurveys =
-        summary.cap('can_approve_surveys') || summary.cap('can_view_site_surveys')
-            ? (summary.fieldSurveys?.pending ?? summary.pendingSurveysCount)
-            : 0;
-    final pendingMaterial = summary.cap('can_approve_material_requests') ||
+        summary.cap('can_approve_surveys') ||
+            summary.cap('can_view_site_surveys')
+        ? (summary.fieldSurveys?.pending ?? summary.pendingSurveysCount)
+        : 0;
+    final pendingMaterial =
+        summary.cap('can_approve_material_requests') ||
             summary.cap('can_view_material_requests')
         ? op.mrPending
         : 0;
-    final lowStock = summary.cap('can_view_materials') ? op.warehouseLowStock : 0;
+    final lowStock = summary.cap('can_view_materials')
+        ? op.warehouseLowStock
+        : 0;
 
     final String message;
     final String route;
     final IconData icon;
 
-    if (pendingSurveys > 0) {
+    if (pendingSurveys > 0 && summary.cap('can_approve_surveys')) {
       message = '$pendingSurveys survei lokasi menunggu persetujuan Anda';
-      route = summary.cap('can_approve_surveys')
-          ? SurveyApprovalsPage.routeName
-          : SurveysPage.routeName;
+      route = SurveyApprovalsPage.routeName;
       icon = Icons.assignment_turned_in_rounded;
-    } else if (pendingMaterial > 0) {
-      message = '$pendingMaterial pengajuan barang menunggu dicek';
-      route = summary.cap('is_owner') || summary.cap('can_approve_material_requests')
+    } else if (pendingMaterial > 0 &&
+        (summary.cap('is_owner') ||
+            summary.cap('can_approve_material_requests') ||
+            summary.cap('can_view_material_requests'))) {
+      message = '$pendingMaterial pengajuan material menunggu dicek';
+      route =
+          summary.cap('is_owner') ||
+              summary.cap('can_approve_material_requests')
           ? MaterialRequestsPage.approvalsRouteName
           : MaterialRequestsPage.routeName;
       icon = Icons.inventory_rounded;
-    } else if (lowStock > 0) {
+    } else if (lowStock > 0 && summary.cap('can_view_materials')) {
       message = '$lowStock barang gudang stoknya hampir habis';
       route = MaterialsPage.routeName;
       icon = Icons.warning_amber_rounded;
@@ -1275,7 +1290,8 @@ class DashboardHorizontalProjectsStrip extends StatelessWidget {
               final pct = p.progressFisik.clamp(0.0, 100.0);
               return _SmoothPressTile(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => Navigator.pushNamed(context, ProjectsPage.routeName),
+                onTap: () =>
+                    Navigator.pushNamed(context, ProjectsPage.routeName),
                 child: Container(
                   width: 220,
                   padding: const EdgeInsets.all(13),
@@ -1383,7 +1399,9 @@ class DashboardAccessiblePagesScaffold extends StatelessWidget {
     final allItems = collectAccessiblePages(user);
     final showLainnya = allItems.length > 7;
     final homeItems = showLainnya ? allItems.take(7).toList() : allItems;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.35);
 
     if (allItems.isEmpty) {
       return const Padding(
@@ -1506,11 +1524,7 @@ class _CenteredPageGridItem extends StatelessWidget {
                     borderRadius: BorderRadius.circular(15),
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
-                    item.icon,
-                    color: item.accentColor,
-                    size: 24,
-                  ),
+                  child: Icon(item.icon, color: item.accentColor, size: 24),
                 ),
                 if (badgeCount > 0)
                   Positioned(
@@ -1568,11 +1582,7 @@ class AllAccessiblePagesScreen extends StatefulWidget {
   final Authentication? user;
   final DashboardSummary? summary;
 
-  const AllAccessiblePagesScreen({
-    super.key,
-    required this.user,
-    this.summary,
-  });
+  const AllAccessiblePagesScreen({super.key, required this.user, this.summary});
 
   /// Membuka daftar lengkap layanan dengan transisi swap naik smooth ~3/4 layar (Android 9+ & Web)
   /// tanpa menggeser halaman Dashboard di belakangnya (menggunakan [PopupRoute]).
@@ -1631,8 +1641,9 @@ class _AllAccessiblePagesScreenState extends State<AllAccessiblePagesScreen> {
                 item.label.toLowerCase().contains(needle) ||
                 item.subtitle.toLowerCase().contains(needle);
           }).toList();
-    final textScale =
-        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.35);
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -1686,9 +1697,7 @@ class _AllAccessiblePagesScreenState extends State<AllAccessiblePagesScreen> {
                           decoration: BoxDecoration(
                             color: const Color(0xFFEFF6FF),
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: const Color(0xFFBFDBFE),
-                            ),
+                            border: Border.all(color: const Color(0xFFBFDBFE)),
                           ),
                           child: Text(
                             '${filtered.length} Layanan',
@@ -1775,7 +1784,10 @@ class _AllAccessiblePagesScreenState extends State<AllAccessiblePagesScreen> {
                     ? const Center(
                         child: Text(
                           'Tidak ada halaman yang tersedia untuk akun ini.',
-                          style: TextStyle(fontSize: 13, color: AppColors.muted),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                          ),
                         ),
                       )
                     : filtered.isEmpty
@@ -1801,9 +1813,7 @@ class _AllAccessiblePagesScreenState extends State<AllAccessiblePagesScreen> {
                               ),
                               const SizedBox(height: 10),
                               OutlinedButton(
-                                key: const Key(
-                                  'all_pages_reset_search_button',
-                                ),
+                                key: const Key('all_pages_reset_search_button'),
                                 onPressed: () {
                                   _searchCtrl.clear();
                                   setState(() => _query = '');
@@ -1829,8 +1839,8 @@ class _AllAccessiblePagesScreenState extends State<AllAccessiblePagesScreen> {
                                   crossAxisCount: cols,
                                   crossAxisSpacing: 8,
                                   mainAxisSpacing: 10,
-                                  mainAxisExtent:
-                                      (88 * textScale).ceilToDouble(),
+                                  mainAxisExtent: (88 * textScale)
+                                      .ceilToDouble(),
                                 ),
                             itemBuilder: (context, i) {
                               final item = filtered[i];
@@ -1863,12 +1873,12 @@ class _SwipeDragScrollBehavior extends MaterialScrollBehavior {
 
   @override
   Set<PointerDeviceKind> get dragDevices => const {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-        PointerDeviceKind.invertedStylus,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+  };
 }
 
 /// Pembungkus kartu putih mandiri untuk tiap komponen Dashboard
@@ -1910,8 +1920,15 @@ class _ComponentCardShell extends StatelessWidget {
 /// dipisah menjadi kartu-kartu komponen mandiri dengan jarak agar background terlihat.
 class DashboardSimpleInsightsSection extends StatelessWidget {
   final DashboardSummary summary;
+  final int staggerEpoch;
+  final GlobalKey? activitiesTourKey;
 
-  const DashboardSimpleInsightsSection({super.key, required this.summary});
+  const DashboardSimpleInsightsSection({
+    super.key,
+    required this.summary,
+    this.staggerEpoch = 0,
+    this.activitiesTourKey,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1920,22 +1937,34 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
 
     void addCardBlock(
       Widget child, {
+      Key? blockKey,
+      Key? outerTourKey,
       EdgeInsetsGeometry padding = const EdgeInsets.all(16),
     }) {
       if (blocks.isNotEmpty) {
         blocks.add(const SizedBox(height: 16));
       }
+      final revealed = _SmoothReveal(
+        key: blockKey,
+        index: revealIdx++,
+        triggerKey: staggerEpoch,
+        child: _ComponentCardShell(padding: padding, child: child),
+      );
       blocks.add(
-        _SmoothReveal(
-          index: revealIdx++,
-          child: _ComponentCardShell(padding: padding, child: child),
-        ),
+        outerTourKey != null
+            ? KeyedSubtree(key: outerTourKey, child: revealed)
+            : revealed,
       );
     }
 
     if (summary.showWidget('kpi_cards') &&
         _SimpleKpiMonitoringBlock.itemsFor(summary).isNotEmpty) {
-      addCardBlock(_SimpleKpiMonitoringBlock(summary: summary));
+      addCardBlock(
+        _SimpleKpiMonitoringBlock(
+          summary: summary,
+          staggerEpoch: staggerEpoch,
+        ),
+      );
     }
 
     if (summary.showWidget('budget_status') &&
@@ -1990,7 +2019,11 @@ class DashboardSimpleInsightsSection extends StatelessWidget {
 
     if (summary.showWidget('activities') &&
         summary.recentActivities.isNotEmpty) {
-      addCardBlock(_SimpleActivitiesBlock(items: summary.recentActivities));
+      addCardBlock(
+        _SimpleActivitiesBlock(items: summary.recentActivities),
+        blockKey: const ValueKey('insight_block_activities'),
+        outerTourKey: activitiesTourKey,
+      );
     }
 
     if (blocks.isEmpty) return const SizedBox.shrink();
@@ -2017,8 +2050,7 @@ class _SimpleSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cleanLabel =
-        (actionText ?? '').replaceAll('>', '').trim();
+    final cleanLabel = (actionText ?? '').replaceAll('>', '').trim();
     return Row(
       children: [
         Expanded(
@@ -2099,25 +2131,22 @@ class _SimpleSectionHeader extends StatelessWidget {
 /// Grid ringkas 2 kolom KPI monitoring (mirroring `_kpi_cards.blade.php` sesuai peran).
 class _SimpleKpiMonitoringBlock extends StatelessWidget {
   final DashboardSummary summary;
+  final int staggerEpoch;
 
-  const _SimpleKpiMonitoringBlock({required this.summary});
+  const _SimpleKpiMonitoringBlock({
+    required this.summary,
+    this.staggerEpoch = 0,
+  });
 
   static List<
-      ({
-        String label,
-        String value,
-        String sub,
-        Color accent,
-        String route,
-      })> itemsFor(DashboardSummary summary) {
+    ({String label, String value, String sub, Color accent, String route})
+  >
+  itemsFor(DashboardSummary summary) {
     final op = summary.operationalStats;
-    final items = <({
-      String label,
-      String value,
-      String sub,
-      Color accent,
-      String route,
-    })>[];
+    final items =
+        <
+          ({String label, String value, String sub, Color accent, String route})
+        >[];
 
     if (summary.cap('can_view_projects')) {
       items.add((
@@ -2142,8 +2171,8 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
       final spentAccent = summary.realisasiPercent > 90
           ? AppColors.danger
           : (summary.realisasiPercent > 70
-              ? AppColors.warning
-              : AppColors.success);
+                ? AppColors.warning
+                : AppColors.success);
       items.add((
         label: 'Total Anggaran Proyek',
         value: AppFormatters.rupiah(summary.totalBudgetValue),
@@ -2154,14 +2183,15 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
       items.add((
         label: 'Dana Sudah Terpakai',
         value: AppFormatters.rupiah(summary.totalSpentValue),
-        sub: '${summary.realisasiPercent.toStringAsFixed(1)}% dari total anggaran',
+        sub:
+            '${summary.realisasiPercent.toStringAsFixed(1)}% dari total anggaran',
         accent: spentAccent,
         route: FinancePage.routeName,
       ));
     }
 
-    final isOwnerOrApprover = summary.cap('is_owner') ||
-        summary.cap('can_approve_material_requests');
+    final isOwnerOrApprover =
+        summary.cap('is_owner') || summary.cap('can_approve_material_requests');
     if (isOwnerOrApprover && summary.cap('can_view_material_requests')) {
       items.add((
         label: 'Persetujuan Material',
@@ -2223,7 +2253,8 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
         summary.cap('can_view_site_surveys')) {
       items.add((
         label: 'Survei Perlu Dicek',
-        value: '${summary.fieldSurveys?.pending ?? summary.pendingSurveysCount}',
+        value:
+            '${summary.fieldSurveys?.pending ?? summary.pendingSurveysCount}',
         sub: 'Menunggu hasil tinjauan',
         accent: AppColors.warning,
         route: summary.cap('can_approve_surveys')
@@ -2239,7 +2270,9 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = itemsFor(summary);
     if (shown.isEmpty) return const SizedBox.shrink();
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.35);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2258,57 +2291,61 @@ class _SimpleKpiMonitoringBlock extends StatelessWidget {
           ),
           itemBuilder: (context, index) {
             final item = shown[index];
-            return _SmoothPressTile(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => Navigator.pushNamed(context, item.route),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        item.value,
+            return _SmoothReveal(
+              index: index,
+              triggerKey: staggerEpoch,
+              child: _SmoothPressTile(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => Navigator.pushNamed(context, item.route),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.tileNeutral,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        item.label,
                         maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: item.accent,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.muted,
+                      const SizedBox(height: 3),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          item.value,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: item.accent,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        item.sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -2410,7 +2447,9 @@ class _SimpleBudgetBlock extends StatelessWidget {
                 Expanded(
                   child: _MiniFinanceLabel(
                     label: 'RAB',
-                    value: AppFormatters.rupiahCompact(summary.totalBudgetValue),
+                    value: AppFormatters.rupiahCompact(
+                      summary.totalBudgetValue,
+                    ),
                     valueColor: AppColors.ink,
                   ),
                 ),
@@ -2425,7 +2464,9 @@ class _SimpleBudgetBlock extends StatelessWidget {
                   child: _MiniFinanceLabel(
                     label: 'Sisa',
                     value: AppFormatters.rupiahCompact(remaining),
-                    valueColor: remaining >= 0 ? AppColors.success : AppColors.danger,
+                    valueColor: remaining >= 0
+                        ? AppColors.success
+                        : AppColors.danger,
                   ),
                 ),
               ],
@@ -2479,10 +2520,7 @@ class _SimpleProjectsBlock extends StatefulWidget {
   final List<ProjectProgressItem> items;
   final bool showFinance;
 
-  const _SimpleProjectsBlock({
-    required this.items,
-    required this.showFinance,
-  });
+  const _SimpleProjectsBlock({required this.items, required this.showFinance});
 
   @override
   State<_SimpleProjectsBlock> createState() => _SimpleProjectsBlockState();
@@ -2545,10 +2583,12 @@ class _SimpleProjectsBlockState extends State<_SimpleProjectsBlock> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: _SimpleSectionHeader(
             title: 'Progres Proyek',
-            badgeText:
-                items.isEmpty ? null : '${_currentPage + 1}/${items.length}',
+            badgeText: items.isEmpty
+                ? null
+                : '${_currentPage + 1}/${items.length}',
             actionText: 'Semua >',
-            onAction: () => Navigator.pushNamed(context, ProjectsPage.routeName),
+            onAction: () =>
+                Navigator.pushNamed(context, ProjectsPage.routeName),
           ),
         ),
         const SizedBox(height: 12),
@@ -2562,7 +2602,8 @@ class _SimpleProjectsBlockState extends State<_SimpleProjectsBlock> {
           )
         else ...[
           SizedBox(
-            height: (widget.showFinance ? 168.0 : 134.0) *
+            height:
+                (widget.showFinance ? 168.0 : 134.0) *
                 MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35),
             child: ScrollConfiguration(
               behavior: const _SwipeDragScrollBehavior(),
@@ -2775,10 +2816,7 @@ class _ProjectCarouselCard extends StatelessWidget {
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppColors.muted,
-              ),
+              style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
             ),
             const SizedBox(height: 10),
             TweenAnimationBuilder<double>(
@@ -3084,13 +3122,16 @@ class _SimpleLogisticsBlock extends StatelessWidget {
           subtitle:
               '${AppFormatters.number(req.quantity)} ${req.materialUnit} · ${req.projectName}',
           badge: req.status.toUpperCase(),
-          color: req.status == 'pending' ? AppColors.warning : AppColors.primary,
+          color: req.status == 'pending'
+              ? AppColors.warning
+              : AppColors.primary,
           route: MaterialRequestsPage.routeName,
         ),
       for (final item in data.lowStockItems.take(2))
         _CleanRowData(
           title: item.name,
-          subtitle: 'Min. ${AppFormatters.number(item.minimumStock)} ${item.unit}',
+          subtitle:
+              'Min. ${AppFormatters.number(item.minimumStock)} ${item.unit}',
           badge: '${AppFormatters.number(item.stock)} ${item.unit}',
           color: AppColors.danger,
           route: MaterialsPage.routeName,
@@ -3110,9 +3151,26 @@ class _SimpleLogisticsBlock extends StatelessWidget {
       children: [
         _SimpleSectionHeader(
           title: 'Logistik & Gudang',
-          actionText: 'Kelola >',
-          onAction: () =>
-              Navigator.pushNamed(context, MaterialRequestsPage.routeName),
+          actionText: AccessControl.canPermission(
+                AppPermissions.materialRequestsView,
+              )
+              ? 'Kelola >'
+              : (AccessControl.canPermission(AppPermissions.materialsView)
+                    ? 'Gudang >'
+                    : null),
+          onAction: AccessControl.canPermission(
+                AppPermissions.materialRequestsView,
+              )
+              ? () => Navigator.pushNamed(
+                    context,
+                    MaterialRequestsPage.routeName,
+                  )
+              : (AccessControl.canPermission(AppPermissions.materialsView)
+                    ? () => Navigator.pushNamed(
+                          context,
+                          MaterialsPage.routeName,
+                        )
+                    : null),
         ),
         const SizedBox(height: 10),
         if (rows.isEmpty)
@@ -3269,9 +3327,7 @@ class _SimpleActivitiesBlock extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   onTap: () =>
                       showDashboardActivitiesFilterSheet(context, items),
-                  child: _ModernActivityTile(
-                    item: preview[i],
-                  ),
+                  child: _ModernActivityTile(item: preview[i]),
                 ),
                 if (i < preview.length - 1)
                   const Divider(
@@ -3297,15 +3353,22 @@ class _ModernActivityTile extends StatelessWidget {
   ({IconData icon, Color color}) _styleForActivity() {
     final hay = '${item.target} ${item.action}'.toLowerCase();
     if (hay.contains('login') || hay.contains('autentikasi')) {
-      return (icon: Icons.verified_user_rounded, color: const Color(0xFF4F46E5));
+      return (
+        icon: Icons.verified_user_rounded,
+        color: const Color(0xFF4F46E5),
+      );
     }
-    if (hay.contains('material') || hay.contains('stok') || hay.contains('gudang')) {
+    if (hay.contains('material') ||
+        hay.contains('stok') ||
+        hay.contains('gudang')) {
       return (icon: Icons.inventory_2_rounded, color: const Color(0xFFD97706));
     }
     if (hay.contains('survei')) {
       return (icon: Icons.location_on_rounded, color: const Color(0xFF0284C7));
     }
-    if (hay.contains('keuangan') || hay.contains('anggaran') || hay.contains('transaksi')) {
+    if (hay.contains('keuangan') ||
+        hay.contains('anggaran') ||
+        hay.contains('transaksi')) {
       return (
         icon: Icons.account_balance_wallet_rounded,
         color: const Color(0xFF059669),
@@ -3346,8 +3409,13 @@ class _ModernActivityTile extends StatelessWidget {
     final badge = _styleForActivity();
     final actor = _cleanActor(item.user);
     final timeLabel = _friendlyTimeAgo(item.timeAgo);
-    final isSystemAdmin = AppServices.isInitialized &&
-        (AppServices.instance.currentUserNotifier.value?.role.trim().toLowerCase() ?? '') == 'admin';
+    final isSystemAdmin =
+        AppServices.isInitialized &&
+        (AppServices.instance.currentUserNotifier.value?.role
+                    .trim()
+                    .toLowerCase() ??
+                '') ==
+            'admin';
     final displayAction = item.displayAction(showIpAddress: isSystemAdmin);
 
     return Padding(
@@ -3568,27 +3636,149 @@ class _StaticBackdropSheetRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final slide = Tween<Offset>(
-      begin: const Offset(0, 1),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutQuart,
-        reverseCurve: Curves.easeInCubic,
-      ),
-    );
+    final slide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
+        .animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutQuart,
+            reverseCurve: Curves.easeInCubic,
+          ),
+        );
     final fade = CurvedAnimation(
       parent: animation,
       curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
     );
     return FadeTransition(
       opacity: fade,
-      child: SlideTransition(
-        position: slide,
-        child: child,
-      ),
+      child: SlideTransition(position: slide, child: child),
     );
   }
 }
 
+/// Shimmer skeleton bernuansa abu-biru lembut saat data Dashboard sedang dimuat.
+class DashboardSkeletonView extends StatefulWidget {
+  const DashboardSkeletonView({super.key});
+
+  @override
+  State<DashboardSkeletonView> createState() => _DashboardSkeletonViewState();
+}
+
+class _DashboardSkeletonViewState extends State<DashboardSkeletonView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final shimmerColor = Color.lerp(
+          const Color(0xFFEEF2F9),
+          const Color(0xFFF8FAFC),
+          Curves.easeInOut.transform(_controller.value),
+        )!;
+
+        Widget bar(double width, double height, {double radius = 8}) {
+          return Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: shimmerColor,
+              borderRadius: BorderRadius.circular(radius),
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  bar(40, 40, radius: 12),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        bar(110, 12),
+                        const SizedBox(height: 8),
+                        bar(160, 16),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(130, 14),
+                  const SizedBox(height: 12),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: 4,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          mainAxisExtent: 86,
+                        ),
+                    itemBuilder: (_, _) => Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.tileNeutral,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          bar(72, 10),
+                          const SizedBox(height: 8),
+                          bar(96, 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

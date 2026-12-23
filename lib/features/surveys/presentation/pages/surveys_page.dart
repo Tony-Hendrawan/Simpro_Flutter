@@ -7,6 +7,7 @@ import '../../../../core/access_control.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/outbox_queue_sheet.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
@@ -24,6 +25,7 @@ import '../blocs/surveys_bloc.dart';
 import '../blocs/surveys_state.dart';
 import '../widgets/survey_form_widget.dart';
 import '../widgets/survey_modern_widgets.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 class SurveysPage extends StatefulWidget {
   const SurveysPage({super.key});
@@ -45,7 +47,9 @@ class _SurveysPageState extends State<SurveysPage> {
   late final _updateSurvey = UpdateSurveyUseCase(_repo);
   late final SurveysBloc _bloc;
   String _selectedStatus = '';
+  int _tabDirection = 1;
   Timer? _searchDebounce;
+  bool _updatingPhotoSetting = false;
 
   static const _statusFilters = [
     ('', 'Semua'),
@@ -53,6 +57,12 @@ class _SurveysPageState extends State<SurveysPage> {
     ('approved', 'Disetujui'),
     ('rejected', 'Ditolak'),
   ];
+
+  final _tourHeaderKey = GlobalKey();
+  final _tourCreateKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourPhotoSettingKey = GlobalKey();
+  final _tourListKey = GlobalKey();
 
   @override
   void initState() {
@@ -62,6 +72,73 @@ class _SurveysPageState extends State<SurveysPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final canCreate =
+        _isOwnerOrAdmin &&
+        (AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
+            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+    final hasSurveys = _bloc.state.surveys.isNotEmpty;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'surveys_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.location_on_outlined,
+          title: 'Survei Lokasi',
+          description:
+              'Pantau seluruh laporan survei lokasi proyek, lengkap dengan status peninjauan dan catatan revisi.',
+          borderRadius: 14,
+        ),
+        if (canCreate)
+          SpotlightStep(
+            targetKey: _tourCreateKey,
+            icon: Icons.add_location_alt_outlined,
+            title: 'Tambah Survei Baru',
+            description:
+                'Ketuk tombol ini untuk membuat laporan survei lokasi baru langsung dari lapangan.',
+            borderRadius: 20,
+          ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_alt_outlined,
+          title: 'Cari & Pindah Kategori Status',
+          description:
+              'Ketik nama proyek atau pindah kategori status (Semua, Menunggu, Ditolak, Disetujui). Badge angka menunjukkan jumlah yang perlu diperhatikan.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourPhotoSettingKey,
+          icon: Icons.photo_camera_outlined,
+          title: 'Pengaturan Wajib Foto Survei',
+          description:
+              'Atur apakah tim survei wajib mengunggah foto lokasi saat mengirim laporan.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.fact_check_outlined,
+          title: hasSurveys
+              ? 'Kartu Survei & Catatan Revisi'
+              : 'Daftar Survei Masih Kosong',
+          description: hasSurveys
+              ? 'Ketuk kartu untuk melihat foto & detail. Jika ditolak, catatan revisi akan disorot merah dan tombol Revisi langsung tersedia.'
+              : 'Belum ada laporan survei pada kategori ini. Nanti seluruh laporan survei akan tampil rapi di sini.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -96,6 +173,133 @@ class _SurveysPageState extends State<SurveysPage> {
 
   Future<void> _load() =>
       _bloc.load(status: _selectedStatus, search: _searchCtrl.text);
+
+  bool get _canManagePhotoSetting {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUserNotifier.value;
+    if (user == null) return false;
+    return user.isOwner ||
+        user.role.trim().toLowerCase() == 'owner' ||
+        AccessControl.canPermission(AppPermissions.siteSurveysPhotoSetting);
+  }
+
+  Future<void> _togglePhotoSetting(bool nextVal) async {
+    if (_updatingPhotoSetting) return;
+    setState(() => _updatingPhotoSetting = true);
+    try {
+      await _repo.updatePhotoRequired(nextVal);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    nextVal
+                        ? 'Wajib foto saat survei diaktifkan.'
+                        : 'Wajib foto saat survei dinonaktifkan.',
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Gagal mengubah pengaturan: $e')),
+              ],
+            ),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _updatingPhotoSetting = false);
+    }
+  }
+
+  Widget _buildPhotoSettingCard(bool photoRequired) {
+    return Container(
+      key: _tourPhotoSettingKey,
+      child: Container(
+        key: const Key('surveys_photo_setting_card'),
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.photo_camera_outlined,
+              size: 18,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Wajib Foto Saat Survei',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                SizedBox(height: 1),
+                Text(
+                  'Petugas wajib melampirkan foto lokasi',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          Switch.adaptive(
+            key: const Key('surveys_photo_required_switch'),
+            value: photoRequired,
+            activeTrackColor: AppColors.primary,
+            onChanged: _updatingPhotoSetting ? null : _togglePhotoSetting,
+          ),
+        ],
+      ),
+    ),
+    );
+  }
 
   Future<void> _openSurveyForm({SurveyEntity? existing}) async {
     List<ProjectModel> projects = const [];
@@ -139,7 +343,7 @@ class _SurveysPageState extends State<SurveysPage> {
               ),
               child: SingleChildScrollView(
                 controller: scrollCtrl,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                 child: SurveySubmissionForm(
                   createSurvey: _createSurvey,
@@ -176,69 +380,178 @@ class _SurveysPageState extends State<SurveysPage> {
     }
   }
 
-  Future<void> _submitDraft(SurveyEntity s) async {
-    final outcome = await _submitSurveyDraft(
-      s.id,
-      label: 'Ajukan Survei — ${s.projectName}',
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(outcome.message),
-        backgroundColor: outcome.status == SurveyMutationStatus.rejectedByServer
-            ? AppColors.danger
-            : (outcome.status == SurveyMutationStatus.syncedImmediately
-                  ? AppColors.success
-                  : AppColors.warning),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-    if (outcome.status == SurveyMutationStatus.syncedImmediately) {
-      unawaited(_load());
-    }
-  }
-
   Future<void> _confirmDelete(SurveyEntity s) async {
-    final ok = await showDialog<bool>(
+    final ok = await showGeneralDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Laporan Survei?'),
-        content: Text(
-          'Laporan survei "${s.projectName}" beserta seluruh lampirannya akan dihapus permanen.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Hapus'),
-          ),
-        ],
+      barrierDismissible: true,
+      barrierLabel: 'Tutup',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      transitionDuration: AppMotion.resolveDuration(
+        context,
+        AppMotion.popupDuration,
       ),
+      pageBuilder: (ctx, _, _) => Center(
+        child: Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerSoft,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.danger,
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Hapus Laporan Survei?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Laporan survei "${s.projectName}" beserta seluruh lampirannya akan dihapus permanen.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SpringPressButton(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.pop(ctx, false),
+                        child: Container(
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: const Text(
+                            'Batal',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SpringPressButton(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.pop(ctx, true),
+                        child: Container(
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'Hapus',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.easeOut,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
     if (ok != true || !mounted) return;
 
     try {
       final msg = await _deleteSurvey(s.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: AppColors.success),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(msg)),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       unawaited(_load());
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: AppColors.danger,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(e.toString())),
+              ],
+            ),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
     }
   }
 
@@ -251,7 +564,8 @@ class _SurveysPageState extends State<SurveysPage> {
     return AccessControl.isOwner ||
         AccessControl.canPermission(AppPermissions.siteSurveysEdit) ||
         (isAuthor &&
-            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
+            (AccessControl.canPermission(AppPermissions.siteSurveysRequestsEdit) ||
+                AccessControl.canPermission(AppPermissions.siteSurveysEdit)));
   }
 
   bool get _canDeleteSurvey =>
@@ -265,57 +579,99 @@ class _SurveysPageState extends State<SurveysPage> {
       fetchSurveyDetail: _fetchSurveyDetail,
       actionsBuilder: (sheetCtx, current) {
         final canEdit = _canEditSurvey(current);
-        final canSubmit =
-            (current.status == 'draft' || current.status == 'rejected') &&
-            (canEdit ||
-                AccessControl.canPermission(AppPermissions.siteSurveysCreate));
         return [
           if (canEdit)
-            OutlinedButton.icon(
+            SpringPressButton(
               key: Key('survey_edit_${current.id}'),
-              onPressed: () {
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
                 Navigator.pop(sheetCtx);
                 _openSurveyForm(existing: current);
               },
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('Ubah / Revisi'),
-            ),
-          if (canSubmit)
-            ElevatedButton.icon(
-              key: Key('survey_submit_${current.id}'),
-              onPressed: () {
-                Navigator.pop(sheetCtx);
-                _submitDraft(current);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1D4ED8),
-                foregroundColor: Colors.white,
-                elevation: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.edit_outlined, size: 16, color: Colors.white),
+                    SizedBox(width: 6),
+                    Text(
+                      'Ubah / Revisi',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              icon: const Icon(Icons.send_rounded, size: 16),
-              label: const Text('Ajukan Peninjauan'),
             ),
           if (_canDeleteSurvey)
-            TextButton.icon(
+            SpringPressButton(
               key: Key('survey_delete_${current.id}'),
-              onPressed: () {
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
                 Navigator.pop(sheetCtx);
                 _confirmDelete(current);
               },
-              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-              icon: const Icon(Icons.delete_outline_rounded, size: 16),
-              label: const Text('Hapus'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF1F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFECDD3)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      size: 16,
+                      color: AppColors.danger,
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'Hapus',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
         ];
       },
     );
   }
 
+  bool get _isOwnerOrAdmin {
+    if (!AppServices.isInitialized) return false;
+    final user = AppServices.instance.currentUser;
+    if (user == null) return false;
+    final r = user.role.trim().toLowerCase();
+    return user.isOwner || r == 'owner' || r == 'admin';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final canCreate = AccessControl.canPermission(
-      AppPermissions.siteSurveysCreate,
-    );
+    final canCreate =
+        _isOwnerOrAdmin &&
+        (AccessControl.canPermission(AppPermissions.siteSurveysRequestsCreate) ||
+            AccessControl.canPermission(AppPermissions.siteSurveysCreate));
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -323,27 +679,61 @@ class _SurveysPageState extends State<SurveysPage> {
         bottom: false,
         child: Column(
           children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Survei Lokasi',
-              backButtonKey: const Key('surveys_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              solidCard: true,
-              trailing: canCreate ? _buildCreateButton() : null,
+            Container(
+              key: _tourHeaderKey,
+              child: ProgressModernHeader(
+                eyebrow: '',
+                title: 'Survei Lokasi',
+                backButtonKey: const Key('surveys_back_button'),
+                onBack: () => Navigator.maybePop(context),
+                solidCard: true,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _startSpotlightTour(force: true),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    if (canCreate) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        key: _tourCreateKey,
+                        child: _buildCreateButton(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-            const OfflineSyncBanner(),
-            _buildFilterPanel(),
+            Container(
+              key: _tourFilterKey,
+              child: _buildFilterPanel(),
+            ),
             Expanded(
               child: RefreshIndicator(
-                color: const Color(0xFF1D4ED8),
+                color: AppColors.primary,
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
-                    4,
+                    8,
                     0,
                     MediaQuery.paddingOf(context).bottom + 28,
                   ),
@@ -352,11 +742,50 @@ class _SurveysPageState extends State<SurveysPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: _buildOutboxBanner(),
                     ),
-                    AnimatedSwitcher(
+                    if (_canManagePhotoSetting)
+                      BlocBuilder<SurveysBloc, SurveysState>(
+                        bloc: _bloc,
+                        builder: (_, state) =>
+                            _buildPhotoSettingCard(state.photoRequired),
+                      ),
+                    Container(
+                      key: _tourListKey,
+                      child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
-                      switchInCurve: Curves.easeOutCubic,
+                      switchInCurve: AppMotion.easeOut,
                       switchOutCurve: Curves.easeInCubic,
-                      child: _buildBody(),
+                      layoutBuilder: (currentChild, previousChildren) => Stack(
+                        alignment: Alignment.topCenter,
+                        children: [
+                          ...previousChildren,
+                          ?currentChild,
+                        ],
+                      ),
+                      transitionBuilder: (child, animation) {
+                        final isIncoming =
+                            child.key == ValueKey('surveys_tab_$_selectedStatus');
+                        final offsetTween = Tween<Offset>(
+                          begin: Offset(
+                            isIncoming
+                                ? 0.16 * _tabDirection
+                                : -0.16 * _tabDirection,
+                            0,
+                          ),
+                          end: Offset.zero,
+                        );
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: offsetTween.animate(animation),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: KeyedSubtree(
+                        key: ValueKey('surveys_tab_$_selectedStatus'),
+                        child: _buildBody(),
+                      ),
+                    ),
                     ),
                   ],
                 ),
@@ -385,7 +814,7 @@ class _SurveysPageState extends State<SurveysPage> {
       return const Padding(
         key: ValueKey('surveys_skeleton'),
         padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-        child: AppLoadingSkeleton(itemCount: 3),
+        child: AppShimmerSkeleton(itemCount: 3),
       );
     }
     if (state.error != null && state.surveys.isEmpty) {
@@ -401,31 +830,64 @@ class _SurveysPageState extends State<SurveysPage> {
     if (state.surveys.isEmpty) {
       return Padding(
         key: const ValueKey('surveys_empty'),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 64),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Belum ada survei ditemukan',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.muted,
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Icon(
+                Icons.location_on_outlined,
+                color: AppColors.primary,
+                size: 28,
               ),
             ),
+            const SizedBox(height: 12),
+            const Text(
+              'Belum ada data survei',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _selectedStatus.isEmpty
+                  ? 'Semua hasil survei lokasi akan tampil di sini.'
+                  : 'Tidak ada survei pada kategori ini.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+            ),
             if (hasActiveFilter) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: _resetFilters,
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF1D4ED8),
-                  textStyle: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+              const SizedBox(height: 12),
+              SpringPressButton(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _resetFilters,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    'Reset Filter',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
                   ),
                 ),
-                child: const Text('Reset Filter'),
               ),
             ],
           ],
@@ -436,7 +898,7 @@ class _SurveysPageState extends State<SurveysPage> {
       key: ValueKey('surveys_list_${state.surveys.length}_$_selectedStatus'),
       children: [
         for (var i = 0; i < state.surveys.length; i++)
-          ProgressRevealItem(
+          StaggeredEntrance(
             index: i,
             child: _buildSurveyCard(state.surveys[i]),
           ),
@@ -444,60 +906,83 @@ class _SurveysPageState extends State<SurveysPage> {
     );
   }
 
-  /// Tombol ajukan survei pill biru korporat di header.
+  /// Tombol catat survei pill di header (khusus Owner/Admin).
   Widget _buildCreateButton() {
-    return ProgressTapScale(
-      child: Tooltip(
-        message: 'Ajukan Survei',
-        child: Material(
-          key: const Key('surveys_create_button'),
-          color: const Color(0xFF1D4ED8),
-          borderRadius: BorderRadius.circular(999),
-          child: InkWell(
+    return Tooltip(
+      message: 'Survei Baru',
+      child: SpringPressButton(
+        key: const Key('surveys_create_button'),
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => _openSurveyForm(),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppColors.primary,
             borderRadius: BorderRadius.circular(999),
-            onTap: () => _openSurveyForm(),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.add_rounded, color: Colors.white, size: 16),
-                  SizedBox(width: 4),
-                  Text(
-                    'Ajukan',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, color: Colors.white, size: 16),
+              SizedBox(width: 4),
+              Text(
+                'Survei Baru',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  /// Panel pencarian pill putih dan tab status survei.
+  /// Panel pencarian filled modern dan kategori pill status survei dengan badge jumlah.
   Widget _buildFilterPanel() {
-    return SurveyFilterPanel(
-      controller: _searchCtrl,
-      hint: 'Cari proyek, jenis tanah, atau keterangan...',
-      filters: _statusFilters,
-      selected: _selectedStatus,
-      onTextChanged: _onSearchChanged,
-      onSubmit: _load,
-      onClear: () {
-        _searchDebounce?.cancel();
-        _searchCtrl.clear();
-        setState(() {});
-        _load();
-      },
-      onSelect: (status) {
-        setState(() => _selectedStatus = status);
-        _load();
+    return BlocBuilder<SurveysBloc, SurveysState>(
+      bloc: _bloc,
+      builder: (_, state) {
+        final pendingCount = state.surveys
+            .where((s) => s.status == 'pending')
+            .length;
+        final rejectedCount = state.surveys
+            .where((s) => s.status == 'rejected')
+            .length;
+        final badges = <String, int>{
+          if (pendingCount > 0) 'pending': pendingCount,
+          if (rejectedCount > 0) 'rejected': rejectedCount,
+        };
+        return SurveyFilterPanel(
+          controller: _searchCtrl,
+          hint: 'Cari proyek, jenis tanah, atau keterangan...',
+          filters: _statusFilters,
+          selected: _selectedStatus,
+          pillStyle: true,
+          badgeCounts: badges,
+          onTextChanged: _onSearchChanged,
+          onSubmit: _load,
+          onClear: () {
+            _searchDebounce?.cancel();
+            _searchCtrl.clear();
+            setState(() {});
+            _load();
+          },
+          onSelect: (status) {
+            if (status == _selectedStatus) return;
+            final oldIdx = _statusFilters.indexWhere(
+              (e) => e.$1 == _selectedStatus,
+            );
+            final newIdx = _statusFilters.indexWhere((e) => e.$1 == status);
+            setState(() {
+              _tabDirection = newIdx >= oldIdx ? 1 : -1;
+              _selectedStatus = status;
+            });
+            _load();
+          },
+        );
       },
     );
   }
@@ -550,106 +1035,191 @@ class _SurveysPageState extends State<SurveysPage> {
 
   Widget _buildSurveyCard(SurveyEntity s) {
     final statusColor = surveyStatusColor(s.status);
+    final isRejected = s.status == 'rejected';
+    final canQuickRevise = isRejected && _canEditSurvey(s);
+    final initial = s.surveyorName.trim().isEmpty
+        ? '?'
+        : s.surveyorName.trim()[0].toUpperCase();
 
-    return Container(
-      key: Key('survey_card_${s.id}'),
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: SpringPressButton(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Material(
-          color: Colors.white,
-          child: InkWell(
-            onTap: () => _openDetail(s),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.fact_check_rounded,
-                size: 22,
-                color: statusColor,
-              ),
+        onTap: () => _openDetail(s),
+        child: Container(
+          key: Key('survey_card_${s.id}'),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isRejected
+                  ? const Color(0xFFFECDD3)
+                  : const Color(0xFFE2E8F0),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          s.projectName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        initial,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: statusColor,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      SurveyStatusBadge(status: s.status),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.projectName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${s.surveyorName} · ${s.surveyDate}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SurveyStatusBadge(status: s.status),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SurveyLandSpecsBox(survey: s),
+                if ((s.accessibility ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
                   Text(
-                    '${s.surveyorName} · ${s.surveyDate}',
+                    'Keterangan: ${s.accessibility}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
-                  if ((s.accessibility ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Keterangan: ${s.accessibility}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                  if (s.notes.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Catatan peninjau: ${s.notes}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.danger,
-                      ),
-                    ),
-                  ],
-                  if (s.documents.isNotEmpty && AppServices.isInitialized) ...[
-                    const SizedBox(height: 10),
-                    SurveyDocumentsStrip(survey: s),
-                  ],
                 ],
-              ),
-            ),
-          ],
-              ),
+                if (s.notes.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFECDD3)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 17,
+                          color: AppColors.danger,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Catatan Revisi',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                s.notes,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF9F1239),
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (s.documents.isNotEmpty && AppServices.isInitialized) ...[
+                  const SizedBox(height: 10),
+                  SurveyDocumentsStrip(survey: s),
+                ],
+                if (canQuickRevise) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: SpringPressButton(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _openSurveyForm(existing: s),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Revisi',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),

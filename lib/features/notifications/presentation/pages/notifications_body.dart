@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../dashboard/presentation/widgets/dashboard_bottom_nav.dart';
 import '../../../equipments/presentation/pages/equipments_page.dart';
 import '../../../finance/presentation/pages/finance_page.dart';
@@ -26,12 +27,16 @@ class NotificationsBody extends StatefulWidget {
   final ValueChanged<int>? onUnreadCountChanged;
   final NotificationRepositoryContract repository;
   final ValueListenable<int>? refreshSignal;
+  final int staggerEpoch;
+  final GlobalKey? headerTourKey;
 
   const NotificationsBody({
     super.key,
     required this.repository,
     this.onUnreadCountChanged,
     this.refreshSignal,
+    this.staggerEpoch = 0,
+    this.headerTourKey,
   });
 
   @override
@@ -40,6 +45,7 @@ class NotificationsBody extends StatefulWidget {
 
 class _NotificationsBodyState extends State<NotificationsBody> {
   late final NotificationsBloc _bloc;
+  int _localEpoch = 0;
 
   @override
   void initState() {
@@ -79,6 +85,9 @@ class _NotificationsBodyState extends State<NotificationsBody> {
   Future<void> _load({bool silent = false}) async {
     if (!mounted || _bloc.isClosed) return;
     await _bloc.load(silent: silent);
+    if (mounted && !silent) {
+      setState(() => _localEpoch++);
+    }
   }
 
   Future<void> _markAllRead() {
@@ -198,33 +207,38 @@ class _NotificationsBodyState extends State<NotificationsBody> {
       builder: (context, state) {
         final hasAnyUnread =
             state.unreadCount > 0 || state.items.any((item) => !item.isRead);
+        final effectiveEpoch = '${widget.staggerEpoch}_$_localEpoch';
 
         return ColoredBox(
-          color: Colors.white,
+          color: AppColors.background,
           child: RefreshIndicator(
-            color: const Color(0xFF1D4ED8),
+            color: AppColors.primary,
             onRefresh: _load,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
+                parent: ClampingScrollPhysics(),
               ),
               padding: EdgeInsets.fromLTRB(
                 0,
-                14,
+                12,
                 0,
                 DashboardBottomNavBar.reservedScrollBottomPadding(context),
               ),
               children: [
-                _NotificationHeaderSection(
-                  unreadOnly: state.unreadOnly,
-                  unreadCount: state.unreadCount,
-                  hasAnyUnread: hasAnyUnread,
-                  markingAll: state.markingAll,
-                  onSelectFilter: (unreadOnly) {
-                    if (state.unreadOnly == unreadOnly) return;
-                    unawaited(_bloc.load(unreadOnly: unreadOnly));
-                  },
-                  onMarkAllRead: _markAllRead,
+                Container(
+                  key: widget.headerTourKey,
+                  child: _NotificationHeaderSection(
+                    unreadOnly: state.unreadOnly,
+                    unreadCount: state.unreadCount,
+                    hasAnyUnread: hasAnyUnread,
+                    markingAll: state.markingAll,
+                    onSelectFilter: (unreadOnly) {
+                      if (state.unreadOnly == unreadOnly) return;
+                      setState(() => _localEpoch++);
+                      unawaited(_bloc.load(unreadOnly: unreadOnly));
+                    },
+                    onMarkAllRead: _markAllRead,
+                  ),
                 ),
                 if (state.loading && state.items.isEmpty)
                   const Padding(
@@ -240,19 +254,33 @@ class _NotificationsBodyState extends State<NotificationsBody> {
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,
-                      vertical: 64,
+                      vertical: 72,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: const BoxDecoration(
+                            color: AppColors.primarySoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.notifications_none_rounded,
+                            size: 28,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         Text(
                           state.unreadOnly
                               ? 'Semua notifikasi sudah dibaca'
                               : 'Belum ada notifikasi',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.ink,
                           ),
                         ),
@@ -275,6 +303,7 @@ class _NotificationsBodyState extends State<NotificationsBody> {
                     _CleanNotificationRow(
                       item: state.items[i],
                       index: i,
+                      staggerEpoch: effectiveEpoch,
                       visual: _visualFor(state.items[i].targetType),
                       onTap: () => _handleTap(state.items[i]),
                     ),
@@ -284,7 +313,7 @@ class _NotificationsBodyState extends State<NotificationsBody> {
                         thickness: 1,
                         indent: 78,
                         endIndent: 20,
-                        color: Color(0xFFE2E8F0),
+                        color: AppColors.border,
                       ),
                   ],
               ],
@@ -320,88 +349,82 @@ class _NotificationHeaderSection extends StatelessWidget {
         : 'Belum Dibaca';
 
     return ColoredBox(
-      color: Colors.white,
+      color: AppColors.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text(
-                    'Notifikasi',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  key: const Key('notifications_mark_all_read_button'),
-                  onPressed: (hasAnyUnread && !markingAll)
-                      ? onMarkAllRead
-                      : null,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF1D4ED8),
-                    disabledForegroundColor: AppColors.subtle,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: markingAll
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text(
-                          'Tandai semua dibaca',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _NotificationPillTab(
+                          label: 'Semua',
+                          selected: !unreadOnly,
+                          onTap: () => onSelectFilter(false),
                         ),
+                        const SizedBox(width: 8),
+                        _NotificationPillTab(
+                          label: unreadTabLabel,
+                          selected: unreadOnly,
+                          onTap: () => onSelectFilter(true),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
+                if (hasAnyUnread) ...[
+                  const SizedBox(width: 8),
+                  SpringPressButton(
+                    borderRadius: BorderRadius.circular(10),
+                    enabled: !markingAll,
+                    onTap: onMarkAllRead,
+                    child: Padding(
+                      key: const Key('notifications_mark_all_read_button'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      child: markingAll
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primary,
+                              ),
+                            )
+                          : const Text(
+                              'Tandai dibaca',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                _NotificationUnderlineTab(
-                  label: 'Semua',
-                  selected: !unreadOnly,
-                  onTap: () => onSelectFilter(false),
-                ),
-                const SizedBox(width: 22),
-                _NotificationUnderlineTab(
-                  label: unreadTabLabel,
-                  selected: unreadOnly,
-                  onTap: () => onSelectFilter(true),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+          const Divider(height: 1, thickness: 1, color: AppColors.border),
         ],
       ),
     );
   }
 }
 
-class _NotificationUnderlineTab extends StatelessWidget {
+class _NotificationPillTab extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
-  const _NotificationUnderlineTab({
+  const _NotificationPillTab({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -409,183 +432,151 @@ class _NotificationUnderlineTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return SpringPressButton(
+      borderRadius: BorderRadius.circular(999),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? const Color(0xFF1D4ED8) : AppColors.muted,
-              ),
-            ),
-            const SizedBox(height: 8),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              height: 2.5,
-              width: selected ? 28 : 0,
-              decoration: BoxDecoration(
-                color: const Color(0xFF1D4ED8),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
+      child: AnimatedContainer(
+        duration: AppMotion.resolveDuration(
+          context,
+          const Duration(milliseconds: 180),
+        ),
+        curve: AppMotion.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primarySoft : AppColors.tileNeutral,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? AppColors.primary.withValues(alpha: 0.25)
+                : AppColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? AppColors.primary : AppColors.muted,
+          ),
         ),
       ),
     );
   }
 }
 
-class _CleanNotificationRow extends StatefulWidget {
+class _CleanNotificationRow extends StatelessWidget {
   final AppNotificationEntity item;
   final int index;
+  final Object staggerEpoch;
   final ({IconData icon, Color color, String label}) visual;
   final VoidCallback onTap;
 
   const _CleanNotificationRow({
     required this.item,
     required this.index,
+    required this.staggerEpoch,
     required this.visual,
     required this.onTap,
   });
 
   @override
-  State<_CleanNotificationRow> createState() => _CleanNotificationRowState();
-}
-
-class _CleanNotificationRowState extends State<_CleanNotificationRow> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final unread = !widget.item.isRead;
-    final revealMs = 180 + (widget.index.clamp(0, 8) * 26);
+    final unread = !item.isRead;
 
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: revealMs),
-      curve: Curves.easeOutCubic,
-      builder: (context, t, child) {
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, 8 * (1 - t)),
-            child: child,
-          ),
-        );
-      },
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        child: AnimatedScale(
-          scale: _pressed ? 0.97 : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
-          child: Material(
-            color: unread ? const Color(0xFFF1F5F9) : Colors.white,
-            child: InkWell(
-              onTap: widget.onTap,
-              splashColor: const Color(0xFF1D4ED8).withValues(alpha: 0.06),
-              highlightColor: const Color(0xFF1D4ED8).withValues(alpha: 0.03),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 13,
+    return StaggeredEntrance(
+      index: index,
+      triggerKey: staggerEpoch,
+      child: SpringPressButton(
+        borderRadius: BorderRadius.zero,
+        onTap: onTap,
+        child: ColoredBox(
+          color: unread
+              ? AppColors.primarySoft.withValues(alpha: 0.45)
+              : AppColors.surface,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 13,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: unread
+                        ? AppColors.primarySoft
+                        : visual.color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    visual.icon,
+                    size: 22,
+                    color: unread ? AppColors.primary : visual.color,
+                  ),
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: widget.visual.color.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        widget.visual.icon,
-                        size: 22,
-                        color: widget.visual.color,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        widget.item.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: unread
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: AppColors.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    if (unread) ...[
-                                      const SizedBox(width: 4),
-                                      const Text(
-                                        '*',
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFFDC2626),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                widget.item.timeAgo,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  color: AppColors.subtle,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (widget.item.message.trim().isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              widget.item.message,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.muted,
-                                height: 1.35,
+                          if (unread) ...[
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle,
                               ),
                             ),
+                            const SizedBox(width: 7),
                           ],
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: unread
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            item.timeAgo,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.subtle,
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
+                      if (item.message.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          item.message,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),

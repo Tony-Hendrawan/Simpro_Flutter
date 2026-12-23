@@ -117,6 +117,7 @@ class ReportsExportBloc extends Bloc<ReportsExportEvent, ReportsExportState> {
         includeSummary: event.includeSummary,
         includeNotes: event.includeNotes,
         includeDetails: event.includeDetails,
+        reportSections: event.reportSections,
       );
       emit(
         state.copyWith(
@@ -149,6 +150,7 @@ class ReportsExportBloc extends Bloc<ReportsExportEvent, ReportsExportState> {
         exporting: true,
         exportProgress: 5,
         exportStage: 'Menyiapkan data laporan...',
+        exportStatus: ReportExportStatus.processing,
         clearExportResult: true,
         feedback: null,
       ),
@@ -165,6 +167,7 @@ class ReportsExportBloc extends Bloc<ReportsExportEvent, ReportsExportState> {
         includeSummary: event.includeSummary,
         includeNotes: event.includeNotes,
         includeDetails: event.includeDetails,
+        reportSections: event.reportSections,
         onProgress: (pct, stage) {
           if (!isClosed) {
             emit(
@@ -182,15 +185,22 @@ class ReportsExportBloc extends Bloc<ReportsExportEvent, ReportsExportState> {
           exporting: false,
           exportProgress: 100,
           exportStage: 'Laporan selesai dibuat!',
+          exportStatus: ReportExportStatus.success,
           exportResult: result,
         ),
       );
     } catch (error) {
+      final waiting = error is ApiException && error.isRetryable;
       emit(
         state.copyWith(
           exporting: false,
           exportProgress: 0,
-          exportStage: '',
+          exportStage: waiting
+              ? 'Menunggu koneksi untuk memproses laporan...'
+              : '',
+          exportStatus: waiting
+              ? ReportExportStatus.waitingConnection
+              : ReportExportStatus.failed,
           feedback: error.toString(),
           feedbackSuccess: false,
           feedbackId: ++_feedbackId,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'app_components.dart';
+import 'app_motion.dart';
 
 /// Batas ukuran maksimal unggahan gambar per file (20 MB).
 const int kMaxImageUploadBytes = 20 * 1024 * 1024;
@@ -79,42 +80,22 @@ class AppModernDropdownField<T> extends StatelessWidget {
   }
 }
 
-/// Efek skala tekan mikro berbasis GPU untuk interaksi tombol & chip agar responsif tanpa lag.
-class AppTapScale extends StatefulWidget {
+/// Efek skala tekan premium (0.96 + spring physics) terhubung ke AppMotion.
+class AppTapScale extends StatelessWidget {
   final Widget child;
 
   const AppTapScale({super.key, required this.child});
 
   @override
-  State<AppTapScale> createState() => _AppTapScaleState();
-}
-
-class _AppTapScaleState extends State<AppTapScale> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) {
-        if (!_pressed) setState(() => _pressed = true);
-      },
-      onPointerUp: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      onPointerCancel: (_) {
-        if (_pressed) setState(() => _pressed = false);
-      },
-      child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
+    return SpringPressButton(
+      borderRadius: BorderRadius.circular(14),
+      child: child,
     );
   }
 }
 
-/// Animasi masuk halus (fade + slide ringan) yang dibatasi stagger-nya agar bebas lag.
+/// Animasi masuk halus (fade + slide 10px, jeda 50ms/item) terhubung ke AppMotion.
 class AppRevealItem extends StatelessWidget {
   final int index;
   final Widget child;
@@ -123,20 +104,7 @@ class AppRevealItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ms = 200 + (index.clamp(0, 6) * 35);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: ms),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(0, 10 * (1 - value)),
-          child: child,
-        ),
-      ),
-      child: child,
-    );
+    return StaggeredEntrance(index: index, child: child);
   }
 }
 

@@ -15,6 +15,7 @@ class RecordMaterialTransactionUseCase {
     int? projectId,
     String? deliveryOrderPath,
     MaterialAttachment? deliveryOrderFile,
+    bool skipFinanceCharge = false,
   }) {
     return _repository.recordTransaction(
       materialId: materialId,
@@ -25,6 +26,7 @@ class RecordMaterialTransactionUseCase {
       projectId: projectId,
       deliveryOrderPath: deliveryOrderPath,
       deliveryOrderFile: deliveryOrderFile,
+      skipFinanceCharge: skipFinanceCharge,
     );
   }
 }

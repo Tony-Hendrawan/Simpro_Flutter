@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/access_control.dart';
@@ -10,13 +11,14 @@ import '../../../../core/db/app_database.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/sync/outbox_service.dart';
-import '../../../../core/ui/app_components.dart';
-import '../../../../core/ui/modern_form_widgets.dart';
-import '../../../../core/ui/outbox_queue_sheet.dart';
+import '../../../../core/ui/core_ui.dart';
 import '../../../projects/data/models/project_model.dart';
 import '../../../projects/data/repositories/projects_repository.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../domain/entities/progress_report_entity.dart';
+import '../../domain/use_cases/get_progress_reports_use_case.dart';
+import '../../domain/use_cases/submit_progress_use_case.dart';
+import '../blocs/progress_report_bloc.dart';
 import '../widgets/progress_modern_chrome.dart';
 import 'progress_history_page.dart';
 
@@ -33,26 +35,109 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
   final _progressRepo = ProgressRepository();
   final _projectsRepo = ProjectsRepository();
   final _picker = ImagePicker();
+  late final ProgressReportBloc _bloc;
 
-  List<ProjectModel> _projects = const [];
-  List<ProgressReportEntity> _reports = const [];
   ProjectModel? _selectedProject;
   double _targetProgress = 0;
   final _notesCtrl = TextEditingController();
   final List<XFile> _pickedPhotos = [];
 
-  bool _loading = true;
-  bool _submitting = false;
-  bool _fromCache = false;
-  String? _error;
+  List<ProjectModel> get _projects => _bloc.state.projects;
+  List<ProgressReportEntity> get _reports => _bloc.state.reports;
+  bool get _loading => _bloc.state.loading;
+  bool get _submitting => _bloc.state.submitting;
+  bool get _fromCache => _bloc.state.fromCache;
+  String? get _error => _bloc.state.error;
 
   @override
   void initState() {
     super.initState();
+    _bloc = ProgressReportBloc(
+      getReportsUseCase: GetProgressReportsUseCase(_progressRepo),
+      submitProgressUseCase: SubmitProgressUseCase(_progressRepo),
+      projectsRepository: _projectsRepo,
+    );
     _load();
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  final _tourHeaderKey = GlobalKey();
+  final _tourHistoryKey = GlobalKey();
+  final _tourProjectKey = GlobalKey();
+  final _tourNotesKey = GlobalKey();
+  final _tourSubmitKey = GlobalKey();
+  final _tourListKey = GlobalKey();
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    final hasReports = _reports.isNotEmpty;
+
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'progress_report_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.trending_up_rounded,
+          title: 'Laporan Progres Lapangan',
+          description:
+              'Catat perkembangan pekerjaan harian di lapangan lengkap dengan catatan dan foto bukti.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourHistoryKey,
+          icon: Icons.history_rounded,
+          title: 'Buka Riwayat Laporan',
+          description:
+              'Ketuk tombol Riwayat di pojok kanan atas untuk melihat seluruh laporan progres sebelumnya.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourProjectKey,
+          icon: Icons.apartment_rounded,
+          title: 'Pilih Proyek',
+          description:
+              'Ketuk di sini untuk memilih proyek yang akan dilaporkan progres pengerjaannya.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourNotesKey,
+          icon: Icons.edit_note_rounded,
+          title: 'Tulis Catatan Pekerjaan',
+          description:
+              'Jelaskan secara singkat pekerjaan apa saja yang sudah diselesaikan di lapangan hari ini.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourSubmitKey,
+          icon: Icons.cloud_upload_outlined,
+          title: 'Kirim Laporan Progres',
+          description:
+              'Setelah data dan foto siap, ketuk tombol ini untuk mengirim laporan progres proyek.',
+          borderRadius: 12,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.list_alt_rounded,
+          title: hasReports
+              ? 'Daftar Laporan Terbaru'
+              : 'Belum Ada Laporan Terbaru',
+          description: hasReports
+              ? 'Pantau laporan progres terbaru yang sudah masuk pada daftar di bawah formulir.'
+              : 'Belum ada laporan progres yang masuk. Setelah Anda mengirim laporan, hasilnya akan tampil di sini.',
+          borderRadius: 14,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -65,63 +150,46 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       AppServices.instance.syncTickNotifier.removeListener(_onOutboxSynced);
     }
     _notesCtrl.dispose();
+    unawaited(_bloc.close());
     super.dispose();
   }
 
+  double _suggestedTargetProgress(ProjectModel project) {
+    final budget = project.budget ?? 0;
+    final spent = project.spent ?? 0;
+    final financePct = budget > 0
+        ? ((spent / budget) * 100).round().clamp(0, 100)
+        : 0;
+    final minNext = (project.progress + 1).clamp(0, 100);
+    return (financePct > project.progress ? financePct : minNext)
+        .toDouble()
+        .clamp(0, 100);
+  }
+
   Future<void> _load() async {
+    final result = await _bloc.load();
+    if (!mounted || result.error != null) return;
+    final projects = result.projects;
     setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      List<ProjectModel> projects = const [];
-      try {
-        final projRes = await _projectsRepo.fetchProjects();
-        projects = projRes.projects
-            .where((p) => p.status != 'selesai' && p.status != 'tertunda')
-            .toList();
-      } catch (_) {
-        final cached = await _projectsRepo.readCached();
-        if (cached != null) {
-          projects = cached.projects
-              .where((p) => p.status != 'selesai' && p.status != 'tertunda')
-              .toList();
+      if (projects.isEmpty) {
+        _selectedProject = null;
+        _targetProgress = 0;
+      } else if (_selectedProject == null) {
+        _selectedProject = projects.first;
+        _targetProgress = _suggestedTargetProgress(_selectedProject!);
+      } else {
+        final updated = projects.where((p) => p.id == _selectedProject!.id);
+        if (updated.isNotEmpty) {
+          _selectedProject = updated.first;
+          if (_targetProgress <= _selectedProject!.progress) {
+            _targetProgress = _suggestedTargetProgress(_selectedProject!);
+          }
+        } else {
+          _selectedProject = projects.first;
+          _targetProgress = _suggestedTargetProgress(_selectedProject!);
         }
       }
-
-      final progRes = await _progressRepo.fetchReports();
-      if (!mounted) return;
-      setState(() {
-        _projects = projects;
-        _reports = progRes.reports;
-        _fromCache = progRes.fromCache;
-        if (projects.isEmpty) {
-          _selectedProject = null;
-          _targetProgress = 0;
-        } else if (_selectedProject == null) {
-          _selectedProject = projects.first;
-          _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
-        } else {
-          final updated = projects.where((p) => p.id == _selectedProject!.id);
-          if (updated.isNotEmpty) {
-            _selectedProject = updated.first;
-            if (_targetProgress <= _selectedProject!.progress) {
-              _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
-            }
-          } else {
-            _selectedProject = projects.first;
-            _targetProgress = (_selectedProject!.progress + 1).clamp(0, 100);
-          }
-        }
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+    });
   }
 
   Future<void> _addValidatedPhotos(List<XFile> candidates) async {
@@ -151,7 +219,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
     if (picked != null && mounted) {
       setState(() {
         _selectedProject = picked;
-        _targetProgress = (picked.progress + 1).clamp(0, 100);
+        _targetProgress = _suggestedTargetProgress(picked);
       });
     }
   }
@@ -311,7 +379,6 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       return;
     }
 
-    setState(() => _submitting = true);
     final photoFiles = <ApiFile>[];
     for (final x in _pickedPhotos.take(5)) {
       photoFiles.add(
@@ -323,7 +390,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
         ),
       );
     }
-    final outcome = await _progressRepo.submitProgress(
+    final outcome = await _bloc.submit(
       projectId: project.id,
       projectName: project.name,
       newProgress: intVal,
@@ -331,7 +398,6 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       photoFiles: photoFiles,
     );
     if (!mounted) return;
-    setState(() => _submitting = false);
 
     if (outcome.status == EnqueueStatus.rejectedByServer) {
       if (outcome.isPayloadTooLarge) {
@@ -368,47 +434,83 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
       AppPermissions.progressCreate,
     );
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
+    return BlocProvider.value(
+      value: _bloc,
+      child: BlocBuilder<ProgressReportBloc, ProgressReportState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Laporan Progres',
-              backButtonKey: const Key('progress_back_button'),
-              onBack: () => Navigator.maybePop(context),
-              trailing: TextButton.icon(
-                key: const Key('progress_history_button'),
-                onPressed: () => Navigator.pushNamed(
-                  context,
-                  ProgressHistoryPage.routeName,
-                ),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF1D4ED8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.history_rounded, size: 17),
-                label: const Text(
-                  'Riwayat',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            Container(
+              key: _tourHeaderKey,
+              child: ProgressModernHeader(
+                eyebrow: '',
+                title: 'Laporan Progres',
+                backButtonKey: const Key('progress_back_button'),
+                onBack: () => Navigator.maybePop(context),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _startSpotlightTour(force: true),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 17,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Container(
+                      key: _tourHistoryKey,
+                      child: TextButton.icon(
+                        key: const Key('progress_history_button'),
+                        onPressed: () => Navigator.pushNamed(
+                          context,
+                          ProgressHistoryPage.routeName,
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.history_rounded, size: 17),
+                        label: const Text(
+                          'Riwayat',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const OfflineSyncBanner(),
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFF1D4ED8),
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
@@ -467,7 +569,9 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                       thickness: 1,
                       color: Color(0xFFE2E8F0),
                     ),
-                    AnimatedSwitcher(
+                    Container(
+                      key: _tourListKey,
+                      child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
                       switchInCurve: Curves.easeOutCubic,
                       switchOutCurve: Curves.easeInCubic,
@@ -475,7 +579,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                           ? const Padding(
                               key: ValueKey('prog_skeleton'),
                               padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-                              child: AppLoadingSkeleton(itemCount: 3),
+                              child: AppShimmerSkeleton(itemCount: 3),
                             )
                           : (_error != null && _reports.isEmpty)
                           ? Padding(
@@ -519,12 +623,16 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                               ],
                             ),
                     ),
+                    ),
                   ],
                 ),
               ),
             ),
           ],
         ),
+      ),
+    );
+        },
       ),
     );
   }
@@ -563,14 +671,28 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Catat Progres Baru',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Catat Progres Baru',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if ((_selectedProject?.budget ?? 0) > 0)
+                        Text(
+                          'Otomatis dari realisasi biaya: ${(((_selectedProject!.spent ?? 0) / _selectedProject!.budget!) * 100).round().clamp(0, 100)}% (dapat disesuaikan)',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -592,6 +714,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
               )
             else
               Material(
+                key: _tourProjectKey,
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
                 child: InkWell(
@@ -767,9 +890,11 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: const Key('progress_notes_field'),
-              controller: _notesCtrl,
+            Container(
+              key: _tourNotesKey,
+              child: TextField(
+                key: const Key('progress_notes_field'),
+                controller: _notesCtrl,
               maxLines: 3,
               maxLength: 1000,
               style: const TextStyle(fontSize: 13),
@@ -797,6 +922,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
                   ),
                 ),
               ),
+            ),
             ),
             const SizedBox(height: 10),
             Row(
@@ -982,6 +1108,7 @@ class _ProgressReportPageState extends State<ProgressReportPage> {
             const SizedBox(height: 14),
             ProgressTapScale(
               child: SizedBox(
+                key: _tourSubmitKey,
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   key: const Key('progress_submit_button'),
@@ -1179,7 +1306,7 @@ class _ProgressProjectPickerSheetState
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.only(top: 4, bottom: 16),
                 itemCount: filtered.length,
                 separatorBuilder: (_, _) => const Divider(

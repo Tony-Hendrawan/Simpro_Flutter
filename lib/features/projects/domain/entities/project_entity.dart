@@ -15,6 +15,8 @@ class ProjectEntity {
   final String manager;
   final String? startDate;
   final String? endDate;
+  final bool isPendingSync;
+  final DateTime? localCreatedAt;
 
   const ProjectEntity({
     required this.id,
@@ -33,6 +35,8 @@ class ProjectEntity {
     required this.manager,
     this.startDate,
     this.endDate,
+    this.isPendingSync = false,
+    this.localCreatedAt,
   });
 
   bool get hasFinanceData => budget != null;

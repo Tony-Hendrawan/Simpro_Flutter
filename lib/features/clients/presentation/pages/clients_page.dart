@@ -1,18 +1,23 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
 import '../../../../core/ui/modern_form_widgets.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
+import '../../../surveys/presentation/widgets/survey_modern_widgets.dart';
 import '../../data/repositories/clients_repository.dart';
 import '../../domain/entities/client_entity.dart';
 import '../../domain/use_cases/get_clients_use_case.dart';
 import '../blocs/clients_bloc.dart';
 import '../blocs/clients_state.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 
 /// Halaman manajemen Klien, Vendor & Subkontraktor bergaya kartu solid modern.
 class ClientsPage extends StatefulWidget {
@@ -29,12 +34,18 @@ class _ClientsPageState extends State<ClientsPage> {
   final _searchCtrl = TextEditingController();
   late final ClientsBloc _bloc;
   String _selectedCategory = '';
+  int _tabDirection = 1;
 
   List<ClientEntity> get _clients => _bloc.state.clients;
   List<String> get _categories => _bloc.state.categories;
   bool get _loading => _bloc.state.loading;
   bool get _fromCache => _bloc.state.fromCache;
   String? get _error => _bloc.state.error;
+
+  final _tourHeaderKey = GlobalKey();
+  final _tourCreateKey = GlobalKey();
+  final _tourFilterKey = GlobalKey();
+  final _tourListKey = GlobalKey();
 
   @override
   void initState() {
@@ -44,6 +55,55 @@ class _ClientsPageState extends State<ClientsPage> {
     if (AppServices.isInitialized) {
       AppServices.instance.syncTickNotifier.addListener(_onOutboxSynced);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'clients_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.groups_rounded,
+          title: 'Klien & Vendor',
+          description:
+              'Halaman ini dipakai untuk menyimpan dan mengelola seluruh kontak Klien, Vendor, dan Subkontraktor. Anda bisa mencari data lama atau menghubungi langsung lewat WhatsApp.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourCreateKey,
+          icon: Icons.person_add_alt_1_rounded,
+          title: 'Tambah Kontak Baru',
+          description:
+              'Ketuk tombol + Tambah untuk mendaftarkan Klien, Vendor, atau Subkontraktor baru lengkap dengan nama, perusahaan, nomor telepon, dan email.',
+          borderRadius: 999,
+        ),
+        SpotlightStep(
+          targetKey: _tourFilterKey,
+          icon: Icons.filter_list_rounded,
+          title: 'Cari & Pindah Kategori',
+          description:
+              'Ketik nama, perusahaan, atau email di kolom pencarian. Geser pill kategori (Klien, Vendor, Subkontraktor, Semua) untuk pindah tampilan. Angka di samping pill menunjukkan jumlah kontak pada kategori tersebut.',
+          borderRadius: 16,
+        ),
+        SpotlightStep(
+          targetKey: _tourListKey,
+          icon: Icons.contact_phone_outlined,
+          title: 'Kartu Kontak, WhatsApp & Aksi',
+          description:
+              'Ketuk ikon WhatsApp pada kartu untuk langsung membuka obrolan dengan nomor kontak tersebut. Gunakan tombol ubah atau hapus sesuai hak akses Anda, dan tarik layar ke bawah untuk memuat ulang data. Jika belum ada kontak, area ini menampilkan pesan kosong.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   void _onOutboxSynced() {
@@ -64,11 +124,15 @@ class _ClientsPageState extends State<ClientsPage> {
       _bloc.load(search: _searchCtrl.text, category: _selectedCategory);
 
   Future<void> _openFormSheet([ClientEntity? existing]) async {
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showModalBottomSheet<ClientEntity?>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0x66091020),
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       builder: (_) => _ClientFormSheet(
         repo: _repo,
         categories: _categories,
@@ -76,35 +140,113 @@ class _ClientsPageState extends State<ClientsPage> {
       ),
     );
 
-    if (saved == true && mounted) {
+    if (saved != null && mounted) {
       unawaited(_load());
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                Icon(
+                  saved.isPendingSync
+                      ? Icons.cloud_upload_outlined
+                      : Icons.check_circle_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    saved.isPendingSync
+                        ? 'Data ${saved.category.toLowerCase()} disimpan ke antrean offline.'
+                        : 'Data ${saved.category.toLowerCase()} berhasil disimpan.',
+                  ),
+                ),
+              ],
+            ),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: saved.isPendingSync
+                ? AppColors.warning
+                : AppColors.success,
+          ),
+        );
     }
   }
 
   Future<void> _delete(ClientEntity client) async {
-    final ok = await showDialog<bool>(
+    final ok = await showGeneralDialog<bool>(
       context: context,
-      barrierColor: const Color(0x66091020),
-      builder: (ctx) => _ClientDeleteDialog(client: client),
+      barrierDismissible: true,
+      barrierLabel: 'Tutup',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      transitionDuration: AppMotion.resolveDuration(
+        context,
+        AppMotion.popupDuration,
+      ),
+      pageBuilder: (_, _, _) => Center(
+        child: _ClientDeleteDialog(client: client),
+      ),
+      transitionBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.easeOut,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
     if (ok != true || !mounted) return;
 
     try {
       final msg = await _repo.deleteClient(client.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(msg)),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       unawaited(_load());
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: AppColors.danger,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(e.toString())),
+              ],
+            ),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
     }
   }
 
@@ -118,6 +260,10 @@ class _ClientsPageState extends State<ClientsPage> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0x66091020),
+      sheetAnimationStyle: AnimationStyle(
+        duration: AppMotion.popupDuration,
+        reverseDuration: const Duration(milliseconds: 200),
+      ),
       builder: (sheetCtx) => _ClientDetailSheet(
         client: c,
         canEdit: canEdit,
@@ -139,9 +285,12 @@ class _ClientsPageState extends State<ClientsPage> {
     final canCreate = AccessControl.canPermission(AppPermissions.clientsCreate);
     final canEdit = AccessControl.canPermission(AppPermissions.clientsEdit);
     final canDelete = AccessControl.canPermission(AppPermissions.clientsDelete);
+    final orderedCats = _categories.isNotEmpty
+        ? _categories
+        : const ['Klien', 'Vendor', 'Subkontraktor'];
     final filters = <(String, String)>[
+      for (final cat in orderedCats) (cat, cat),
       ('', 'Semua'),
-      for (final cat in _categories) (cat, cat),
     ];
 
     return BlocProvider.value(
@@ -153,27 +302,69 @@ class _ClientsPageState extends State<ClientsPage> {
             bottom: false,
             child: Column(
               children: [
-                ProgressModernHeader(
-                  eyebrow: '',
-                  title: 'Klien & Vendor',
-                  backButtonKey: const Key('clients_back_button'),
-                  onBack: () => Navigator.maybePop(context),
-                  solidCard: true,
-                  trailing: canCreate ? _buildCreateButton() : null,
+                Container(
+                  key: _tourHeaderKey,
+                  child: ProgressModernHeader(
+                    eyebrow: '',
+                    title: 'Klien & Vendor',
+                    backButtonKey: const Key('clients_back_button'),
+                    onBack: () => Navigator.maybePop(context),
+                    solidCard: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpringPressButton(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _startSpotlightTour(force: true),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFBFDBFE),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.help_outline_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        if (canCreate) ...[
+                          const SizedBox(width: 6),
+                          _buildCreateButton(),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-                const OfflineSyncBanner(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                  child: Column(
-                    children: [
-                      _buildSummaryStrip(),
-                      const SizedBox(height: 10),
-                      AppModernFilterPanel(
-                        revealIndex: 2,
+                Builder(
+                  builder: (_) {
+                    final badgeCounts = <String, int>{};
+                    for (final cat in orderedCats) {
+                      final c = _clients
+                          .where(
+                            (e) =>
+                                e.category.toLowerCase() == cat.toLowerCase(),
+                          )
+                          .length;
+                      if (c > 0) badgeCounts[cat] = c;
+                    }
+                    if (_clients.isNotEmpty) {
+                      badgeCounts[''] = _clients.length;
+                    }
+                    return Container(
+                      key: _tourFilterKey,
+                      child: SurveyFilterPanel(
                         controller: _searchCtrl,
                         hint: 'Cari nama, perusahaan, atau email...',
                         filters: filters,
                         selected: _selectedCategory,
+                        pillStyle: true,
+                        badgeCounts: badgeCounts,
                         onTextChanged: () => setState(() {}),
                         onSubmit: _load,
                         onClear: () {
@@ -182,45 +373,87 @@ class _ClientsPageState extends State<ClientsPage> {
                           _load();
                         },
                         onSelect: (cat) {
-                          setState(() => _selectedCategory = cat);
+                          if (cat == _selectedCategory) return;
+                          final oldIdx = filters.indexWhere(
+                            (e) => e.$1 == _selectedCategory,
+                          );
+                          final newIdx = filters.indexWhere((e) => e.$1 == cat);
+                          setState(() {
+                            _tabDirection = newIdx >= oldIdx ? 1 : -1;
+                            _selectedCategory = cat;
+                          });
                           _load();
                         },
                         footer: _fromCache
-                            ? const Text(
-                                'Menampilkan daftar tersimpan (offline)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.warning,
+                            ? const Padding(
+                                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                                child: Text(
+                                  'Menampilkan daftar tersimpan (offline)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.warning,
+                                  ),
                                 ),
                               )
                             : null,
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-                const SizedBox(height: 6),
                 Expanded(
                   child: RefreshIndicator(
-                    color: const Color(0xFF1D4ED8),
+                    color: AppColors.primary,
                     onRefresh: _load,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
+                        parent: ClampingScrollPhysics(),
                       ),
                       padding: EdgeInsets.fromLTRB(
                         0,
-                        4,
+                        8,
                         0,
                         MediaQuery.paddingOf(context).bottom + 28,
                       ),
                       children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 240),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: _buildBody(
-                            canEdit: canEdit,
-                            canDelete: canDelete,
+                        Container(
+                          key: _tourListKey,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            switchInCurve: AppMotion.easeOut,
+                            switchOutCurve: Curves.easeInCubic,
+                            layoutBuilder: (currentChild, previousChildren) =>
+                                Stack(
+                              alignment: Alignment.topCenter,
+                              children: [...previousChildren, ?currentChild],
+                            ),
+                            transitionBuilder: (child, animation) {
+                              final isIncoming =
+                                  child.key ==
+                                  ValueKey('clients_tab_$_selectedCategory');
+                              final offsetTween = Tween<Offset>(
+                                begin: Offset(
+                                  isIncoming
+                                      ? 0.16 * _tabDirection
+                                      : -0.16 * _tabDirection,
+                                  0,
+                                ),
+                                end: Offset.zero,
+                              );
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: offsetTween.animate(animation),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: KeyedSubtree(
+                              key: ValueKey('clients_tab_$_selectedCategory'),
+                              child: _buildBody(
+                                canEdit: canEdit,
+                                canDelete: canDelete,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -236,133 +469,33 @@ class _ClientsPageState extends State<ClientsPage> {
   }
 
   Widget _buildCreateButton() {
-    return AppTapScale(
-      child: Material(
+    return Container(
+      key: _tourCreateKey,
+      child: SpringPressButton(
         key: const Key('clients_create_button'),
-        color: const Color(0xFF1D4ED8),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _openFormSheet(),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.add_rounded, color: Colors.white, size: 17),
-                SizedBox(width: 4),
-                Text(
-                  'Tambah',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => _openFormSheet(),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, color: Colors.white, size: 16),
+              SizedBox(width: 4),
+              Text(
+                'Tambah',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryStrip() {
-    int countCat(String target) => _clients
-        .where((c) => c.category.toLowerCase() == target.toLowerCase())
-        .length;
-    final totalProjects = _clients.fold<int>(
-      0,
-      (sum, c) => sum + c.projectsCount,
-    );
-
-    Widget stat(
-      String label,
-      int value,
-      Color color, {
-      String? filterCategory,
-    }) {
-      final selected =
-          filterCategory != null &&
-          _selectedCategory.toLowerCase() == filterCategory.toLowerCase();
-      return Expanded(
-        child: Material(
-          color: selected ? color.withValues(alpha: 0.08) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: filterCategory == null
-                ? null
-                : () {
-                    final next = selected ? '' : filterCategory;
-                    setState(() => _selectedCategory = next);
-                    _load();
-                  },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-              child: Column(
-                children: [
-                  Text(
-                    '$value',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: color,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      color: selected ? AppColors.ink : AppColors.muted,
-                    ),
-                  ),
-                ],
               ),
-            ),
+            ],
           ),
-        ),
-      );
-    }
-
-    return AppRevealItem(
-      index: 1,
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: Row(
-          children: [
-            stat(
-              'Klien',
-              countCat('Klien'),
-              AppColors.primary,
-              filterCategory: 'Klien',
-            ),
-            const SizedBox(width: 4),
-            stat(
-              'Vendor',
-              countCat('Vendor'),
-              AppColors.success,
-              filterCategory: 'Vendor',
-            ),
-            const SizedBox(width: 4),
-            stat(
-              'Subkon',
-              countCat('Subkontraktor'),
-              AppColors.warning,
-              filterCategory: 'Subkontraktor',
-            ),
-            const SizedBox(width: 4),
-            stat('Proyek', totalProjects, const Color(0xFF1D4ED8)),
-          ],
         ),
       ),
     );
@@ -373,7 +506,7 @@ class _ClientsPageState extends State<ClientsPage> {
       return const Padding(
         key: ValueKey('clients_skeleton'),
         padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-        child: AppLoadingSkeleton(itemCount: 4),
+        child: AppShimmerSkeleton(itemCount: 4),
       );
     }
     if (_error != null && _clients.isEmpty) {
@@ -384,29 +517,72 @@ class _ClientsPageState extends State<ClientsPage> {
       );
     }
     if (_clients.isEmpty) {
+      final hasFilter =
+          _searchCtrl.text.trim().isNotEmpty || _selectedCategory.isNotEmpty;
       return Padding(
         key: const ValueKey('clients_empty'),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
         child: Column(
           children: [
             Container(
-              padding: const EdgeInsets.all(14),
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(18),
               ),
               child: const Icon(
                 Icons.handshake_outlined,
-                color: Color(0xFF1D4ED8),
+                color: AppColors.primary,
                 size: 28,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             const Text(
-              'Belum ada data klien atau vendor.',
-              style: TextStyle(color: AppColors.muted, fontSize: 13),
+              'Belum ada data klien',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
             ),
+            const SizedBox(height: 4),
+            Text(
+              _selectedCategory.isEmpty
+                  ? 'Semua data klien, vendor, dan subkontraktor akan tampil di sini.'
+                  : 'Tidak ada mitra pada kategori $_selectedCategory.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
+            ),
+            if (hasFilter) ...[
+              const SizedBox(height: 12),
+              SpringPressButton(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () {
+                  _searchCtrl.clear();
+                  setState(() => _selectedCategory = '');
+                  _load();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    'Reset Filter',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       );
@@ -414,8 +590,8 @@ class _ClientsPageState extends State<ClientsPage> {
     return Column(
       key: ValueKey('clients_list_${_clients.length}_$_selectedCategory'),
       children: [
-        for (var i = 0; i < _clients.length; i++) ...[
-          AppRevealItem(
+        for (var i = 0; i < _clients.length; i++)
+          StaggeredEntrance(
             index: i,
             child: _ClientCardTile(
               client: _clients[i],
@@ -430,15 +606,6 @@ class _ClientsPageState extends State<ClientsPage> {
               onDelete: () => _delete(_clients[i]),
             ),
           ),
-          if (i < _clients.length - 1)
-            const Divider(
-              height: 1,
-              thickness: 1,
-              indent: 20,
-              endIndent: 20,
-              color: Color(0xFFE2E8F0),
-            ),
-        ],
       ],
     );
   }
@@ -450,6 +617,14 @@ Color _categoryAccent(String category) => switch (category.toLowerCase()) {
   'klien' => AppColors.primary,
   _ => AppColors.primary,
 };
+
+String _normalizeClientPhone(String input) {
+  var digits = input.trim().replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.startsWith('08')) {
+    digits = '62${digits.substring(1)}';
+  }
+  return digits;
+}
 
 String _clientInitials(String name) {
   final parts = name
@@ -480,18 +655,74 @@ class _ClientCardTile extends StatelessWidget {
     required this.onDelete,
   });
 
+  Future<void> _openWhatsApp(BuildContext context, String phone) async {
+    final digits = _normalizeClientPhone(phone);
+    if (digits.isEmpty) return;
+    final uri = Uri.parse('https://wa.me/$digits');
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                SizedBox(width: 8),
+                Expanded(child: Text('Tidak dapat membuka WhatsApp.')),
+              ],
+            ),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  Future<void> _copyPhone(BuildContext context, String phone) async {
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Expanded(child: Text('Nomor kontak disalin.')),
+            ],
+          ),
+          backgroundColor: AppColors.primary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final accent = _categoryAccent(client.category);
     final initials = _clientInitials(client.name);
+    final hasPhone = _normalizeClientPhone(client.phone).isNotEmpty;
 
-    return Material(
-      color: Colors.white,
-      child: InkWell(
-        key: Key('client_card_${client.id}'),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: SpringPressButton(
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+        child: Container(
+          key: Key('client_card_${client.id}'),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -615,9 +846,34 @@ class _ClientCardTile extends StatelessWidget {
                       icon: Icons.mail_outline_rounded,
                       label: client.email,
                     ),
-                  AppInfoPill(
-                    icon: Icons.apartment_rounded,
-                    label: '${client.projectsCount} proyek',
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.apartment_rounded,
+                          size: 12,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${client.projectsCount} Proyek',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -645,56 +901,101 @@ class _ClientCardTile extends StatelessWidget {
                   ],
                 ),
               ],
-              if (canEdit || canDelete) ...[
+              if (hasPhone || canEdit) ...[
                 const SizedBox(height: 10),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (canDelete)
-                      AppTapScale(
-                        child: TextButton.icon(
-                          key: Key('client_delete_${client.id}'),
-                          onPressed: onDelete,
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 16,
+                    if (hasPhone) ...[
+                      SpringPressButton(
+                        key: Key('client_whatsapp_${client.id}'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _openWhatsApp(context, client.phone),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
                           ),
-                          label: const Text(
-                            'Hapus',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFA7F3D0)),
                           ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.danger,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.chat_rounded,
+                                size: 14,
+                                color: Color(0xFF059669),
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'WhatsApp',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF059669),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    if (canEdit && canDelete) const SizedBox(width: 8),
-                    if (canEdit)
-                      AppTapScale(
-                        child: OutlinedButton.icon(
-                          key: Key('client_edit_${client.id}'),
-                          onPressed: onEdit,
-                          icon: const Icon(Icons.edit_outlined, size: 15),
-                          label: const Text(
-                            'Edit',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
+                      const SizedBox(width: 6),
+                      SpringPressButton(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _copyPhone(context, client.phone),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 6,
                           ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF1D4ED8),
-                            side: const BorderSide(color: Color(0xFFE2E8F0)),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(11),
-                            ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: const Icon(
+                            Icons.copy_rounded,
+                            size: 14,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    if (canEdit)
+                      SpringPressButton(
+                        key: Key('client_edit_${client.id}'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: onEdit,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 14,
+                                color: AppColors.primary,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Ubah',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -704,6 +1005,7 @@ class _ClientCardTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -874,19 +1176,35 @@ class _ClientDetailSheet extends StatelessWidget {
                 children: [
                   if (canDelete)
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: onDelete,
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 17,
-                        ),
-                        label: const Text('Hapus'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.danger,
-                          side: const BorderSide(color: Color(0xFFFECDD3)),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
+                      child: SpringPressButton(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: onDelete,
+                        child: Container(
+                          height: 46,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF1F2),
                             borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFFECDD3)),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.delete_outline_rounded,
+                                size: 17,
+                                color: AppColors.danger,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Hapus',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -895,17 +1213,34 @@ class _ClientDetailSheet extends StatelessWidget {
                   if (canEdit)
                     Expanded(
                       flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: onEdit,
-                        icon: const Icon(Icons.edit_outlined, size: 17),
-                        label: const Text('Edit Mitra'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
+                      child: SpringPressButton(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: onEdit,
+                        child: Container(
+                          height: 46,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
                             borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Edit Mitra',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -1118,7 +1453,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
       'category': _category,
-      'phone': _phoneCtrl.text.trim(),
+      'phone': _normalizeClientPhone(_phoneCtrl.text),
       if (isEdit) ...{
         'company': company.isEmpty ? null : company,
         'email': email.isEmpty ? null : email,
@@ -1132,13 +1467,11 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
       },
     };
     try {
-      if (!isEdit) {
-        await widget.repo.createClient(payload);
-      } else {
-        await widget.repo.updateClient(widget.existing!.id, payload);
-      }
+      final savedClient = !isEdit
+          ? await widget.repo.createClient(payload)
+          : await widget.repo.updateClient(widget.existing!.id, payload);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, savedClient);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -1153,7 +1486,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
   }
 
   Widget _section(int index, Widget child) =>
-      AppRevealItem(index: index, child: child);
+      StaggeredEntrance(index: index, child: child);
 
   Widget _buildHeader(ClientEntity? existing, String selectedCat) {
     final accent = _categoryAccent(selectedCat);
@@ -1390,8 +1723,11 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                           ),
                           validator: (v) {
                             final val = (v ?? '').trim();
-                            if (!RegExp(r'^[0-9+\-\s]{8,20}$').hasMatch(val)) {
-                              return 'Nomor telepon tidak valid (8-20 digit)';
+                            final normalized = _normalizeClientPhone(val);
+                            if (!RegExp(
+                              r'^62[0-9]{7,18}$',
+                            ).hasMatch(normalized)) {
+                              return 'Nomor telepon harus diawali 08 atau 62 dan berisi 9-20 digit';
                             }
                             return null;
                           },
@@ -1452,40 +1788,90 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                 const SizedBox(height: 16),
                 _section(
                   6,
-                  AppTapScale(
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        key: const Key('client_form_submit_button'),
-                        onPressed: _saving ? null : _submit,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _categoryAccent(selectedCat),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: SpringPressButton(
+                          enabled: !_saving,
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: _saving ? null : () => Navigator.pop(context),
+                          child: Container(
+                            height: 48,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.border,
+                                width: 1.2,
+                              ),
+                            ),
+                            child: const Text(
+                              'Batal',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
                           ),
                         ),
-                        child: _saving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Text(
-                                existing == null
-                                    ? 'Simpan $selectedCat'
-                                    : 'Perbarui $selectedCat',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: SpringPressButton(
+                          key: const Key('client_form_submit_button'),
+                          enabled: !_saving,
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: _saving ? null : _submit,
+                          child: Container(
+                            height: 48,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: _saving
+                                  ? AppColors.primary.withValues(alpha: 0.72)
+                                  : AppColors.primary,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: _saving
+                                ? const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      SizedBox(width: 8),
+                                      Text(
+                                        'Menyimpan...',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Text(
+                                    existing == null
+                                        ? 'Simpan $selectedCat'
+                                        : 'Perbarui $selectedCat',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

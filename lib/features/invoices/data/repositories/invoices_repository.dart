@@ -481,6 +481,13 @@ class InvoicesRepository implements InvoicesRepositoryContract {
         'billing_category': billingCategory.trim(),
       if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
     };
+    for (var i = 0; i < customFields.length; i++) {
+      final cf = customFields[i];
+      fields['custom_fields[$i][label]'] = cf.label;
+      fields['custom_fields[$i][type]'] = cf.type;
+      fields['custom_fields[$i][options]'] = cf.options;
+      fields['custom_fields[$i][value]'] = cf.value;
+    }
     for (var i = 0; i < items.length; i++) {
       final it = items[i];
       fields['items[$i][item_type]'] = it.itemType;

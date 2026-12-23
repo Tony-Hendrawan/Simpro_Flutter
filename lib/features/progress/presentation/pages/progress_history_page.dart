@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/di/app_services.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../domain/use_cases/get_progress_reports_use_case.dart';
 import '../blocs/progress_history_bloc.dart';
@@ -20,6 +25,8 @@ class ProgressHistoryPage extends StatefulWidget {
 class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
   late final ProgressHistoryBloc _bloc;
   final _searchCtrl = TextEditingController();
+  final _tourHeaderKey = GlobalKey();
+  final _tourSearchKey = GlobalKey();
 
   @override
   void initState() {
@@ -28,6 +35,39 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
       GetProgressReportsUseCase(ProgressRepository()),
     );
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startSpotlightTour(force: false));
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'progress_history_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourHeaderKey,
+          icon: Icons.history_rounded,
+          title: 'Riwayat Progres Proyek',
+          description:
+              'Seluruh laporan perkembangan proyek yang pernah dikirim tampil berurutan di halaman ini.',
+          borderRadius: 14,
+        ),
+        SpotlightStep(
+          targetKey: _tourSearchKey,
+          icon: Icons.search_rounded,
+          title: 'Cari Proyek atau Pelapor',
+          description:
+              'Ketik nama proyek atau nama pelapor untuk menemukan riwayat progres tertentu lebih cepat.',
+          borderRadius: 20,
+        ),
+      ],
+    );
   }
 
   @override
@@ -47,14 +87,35 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
         bottom: false,
         child: Column(
           children: [
-            ProgressModernHeader(
-              eyebrow: '',
-              title: 'Riwayat Progres Proyek',
-              backButtonKey: const Key('progress_history_back_button'),
-              onBack: () => Navigator.maybePop(context),
+            Container(
+              key: _tourHeaderKey,
+              child: ProgressModernHeader(
+                eyebrow: '',
+                title: 'Riwayat Progres Proyek',
+                backButtonKey: const Key('progress_history_back_button'),
+                onBack: () => Navigator.maybePop(context),
+                trailing: SpringPressButton(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _startSpotlightTour(force: true),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Icon(
+                      Icons.help_outline_rounded,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
             ),
-            const OfflineSyncBanner(),
             Padding(
+              key: _tourSearchKey,
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -132,7 +193,7 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                    parent: ClampingScrollPhysics(),
                   ),
                   padding: EdgeInsets.fromLTRB(
                     0,
@@ -155,7 +216,7 @@ class _ProgressHistoryPageState extends State<ProgressHistoryPage> {
                               ? const Padding(
                                   key: ValueKey('hist_skeleton'),
                                   padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-                                  child: AppLoadingSkeleton(itemCount: 4),
+                                  child: AppShimmerSkeleton(itemCount: 4),
                                 )
                               : (state.error != null && state.reports.isEmpty)
                               ? Padding(

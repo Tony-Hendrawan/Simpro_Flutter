@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../domain/entities/document_entity.dart';
@@ -5,21 +8,10 @@ import '../../domain/use_cases/delete_document_use_case.dart';
 import '../../domain/use_cases/get_documents_use_case.dart';
 import '../../domain/use_cases/toggle_document_archive_use_case.dart';
 
-class DocumentsState {
-  final List<DocumentEntity> documents;
-  final bool loading;
-  final bool fromCache;
-  final String? error;
+part 'documents_event.dart';
+part 'documents_state.dart';
 
-  const DocumentsState({
-    this.documents = const [],
-    this.loading = true,
-    this.fromCache = false,
-    this.error,
-  });
-}
-
-class DocumentsBloc extends Cubit<DocumentsState> {
+class DocumentsBloc extends Bloc<DocumentsEvent, DocumentsState> {
   final GetDocumentsUseCase getDocumentsUseCase;
   final ToggleDocumentArchiveUseCase toggleArchiveUseCase;
   final DeleteDocumentUseCase deleteDocumentUseCase;
@@ -29,13 +21,46 @@ class DocumentsBloc extends Cubit<DocumentsState> {
     required this.getDocumentsUseCase,
     required this.toggleArchiveUseCase,
     required this.deleteDocumentUseCase,
-  }) : super(const DocumentsState());
+  }) : super(const DocumentsState()) {
+    on<DocumentsLoadRequested>(_onLoadRequested);
+    on<DocumentsToggleArchiveRequested>(_onToggleArchiveRequested);
+    on<DocumentsDeleteRequested>(_onDeleteRequested);
+  }
 
   Future<DocumentsState> load({
     required String tab,
     required String category,
     required String search,
   }) async {
+    final completer = Completer<void>();
+    add(
+      DocumentsLoadRequested(
+        tab: tab,
+        category: category,
+        search: search,
+        completer: completer,
+      ),
+    );
+    await completer.future;
+    return state;
+  }
+
+  Future<String> toggleArchive(DocumentEntity document) {
+    final completer = Completer<String>();
+    add(DocumentsToggleArchiveRequested(document, completer: completer));
+    return completer.future;
+  }
+
+  Future<String> delete(int id) {
+    final completer = Completer<String>();
+    add(DocumentsDeleteRequested(id, completer: completer));
+    return completer.future;
+  }
+
+  Future<void> _onLoadRequested(
+    DocumentsLoadRequested event,
+    Emitter<DocumentsState> emit,
+  ) async {
     final sequence = ++_loadSequence;
     emit(
       DocumentsState(
@@ -46,35 +71,56 @@ class DocumentsBloc extends Cubit<DocumentsState> {
     );
     try {
       final result = await getDocumentsUseCase(
-        tab: tab,
-        category: category,
-        search: search,
+        tab: event.tab,
+        category: event.category,
+        search: event.search,
       );
-      if (sequence != _loadSequence) return state;
-      emit(
-        DocumentsState(
-          documents: result.documents,
-          loading: false,
-          fromCache: result.fromCache,
-        ),
-      );
-      return state;
+      if (sequence == _loadSequence) {
+        emit(
+          DocumentsState(
+            documents: result.documents,
+            loading: false,
+            fromCache: result.fromCache,
+          ),
+        );
+      }
     } catch (error) {
-      if (sequence != _loadSequence) return state;
-      emit(
-        DocumentsState(
-          documents: state.documents,
-          loading: false,
-          fromCache: state.fromCache,
-          error: error.toString(),
-        ),
-      );
-      return state;
+      if (sequence == _loadSequence) {
+        emit(
+          DocumentsState(
+            documents: state.documents,
+            loading: false,
+            fromCache: state.fromCache,
+            error: error.toString(),
+          ),
+        );
+      }
+    } finally {
+      event.completer?.complete();
     }
   }
 
-  Future<String> toggleArchive(DocumentEntity document) =>
-      toggleArchiveUseCase(document);
+  Future<void> _onToggleArchiveRequested(
+    DocumentsToggleArchiveRequested event,
+    Emitter<DocumentsState> emit,
+  ) async {
+    try {
+      final msg = await toggleArchiveUseCase(event.document);
+      event.completer?.complete(msg);
+    } catch (error, stackTrace) {
+      event.completer?.completeError(error, stackTrace);
+    }
+  }
 
-  Future<String> delete(int id) => deleteDocumentUseCase(id);
+  Future<void> _onDeleteRequested(
+    DocumentsDeleteRequested event,
+    Emitter<DocumentsState> emit,
+  ) async {
+    try {
+      final msg = await deleteDocumentUseCase(event.id);
+      event.completer?.complete(msg);
+    } catch (error, stackTrace) {
+      event.completer?.completeError(error, stackTrace);
+    }
+  }
 }

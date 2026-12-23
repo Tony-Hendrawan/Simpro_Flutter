@@ -125,6 +125,15 @@ class SurveysRepository implements SurveysRepositoryContract {
           submission.accessibility!.trim().isNotEmpty)
         'accessibility': submission.accessibility!.trim(),
       'submit_type': ?submission.submitType,
+      if (submission.instantClientName != null &&
+          submission.instantClientName!.trim().isNotEmpty)
+        'instant_client_name': submission.instantClientName!.trim(),
+      if (submission.instantClientPhone != null &&
+          submission.instantClientPhone!.trim().isNotEmpty)
+        'instant_client_phone': submission.instantClientPhone!.trim(),
+      if (submission.instantLocation != null &&
+          submission.instantLocation!.trim().isNotEmpty)
+        'instant_location': submission.instantLocation!.trim(),
     };
   }
 
@@ -268,5 +277,17 @@ class SurveysRepository implements SurveysRepositoryContract {
       throw ApiException(outcome.message);
     }
     return outcome.message;
+  }
+
+  Future<bool> updatePhotoRequired(bool required) async {
+    if (!AppServices.isInitialized) {
+      throw const ApiException('Layanan aplikasi belum siap.');
+    }
+    final res = await AppServices.instance.apiClient.post(
+      '/site-surveys/photo-setting',
+      body: {'photo_required': required},
+    );
+    final data = res.dataMap;
+    return data['photo_required'] == true || required;
   }
 }

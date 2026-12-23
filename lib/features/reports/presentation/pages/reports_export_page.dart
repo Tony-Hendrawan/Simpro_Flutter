@@ -7,7 +7,10 @@ import '../../../../core/access_control.dart';
 import '../../../../core/di/app_services.dart';
 import '../../../../core/platform/platform_io.dart';
 import '../../../../core/ui/app_components.dart';
+import '../../../../core/ui/app_motion.dart';
+import '../../../../core/ui/modern_select_field.dart';
 import '../../../../core/ui/pdf_preview_page.dart';
+import '../../../../core/ui/spotlight_tutorial_overlay.dart';
 import '../../../progress/presentation/widgets/progress_modern_chrome.dart';
 import '../../data/repositories/reports_repository.dart';
 import '../../domain/entities/report_export_result.dart';
@@ -43,7 +46,20 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
   bool _includeSummary = true;
   bool _includeNotes = true;
   bool _includeDetails = true;
+  final Set<String> _reportSections = {
+    'keuangan',
+    'material',
+    'invoice',
+    'aset',
+    'proyek',
+    'progres',
+  };
   int _tabIndex = 0;
+  bool _guideExpanded = false;
+  bool _tourChecked = false;
+
+  final _tourSummaryKey = GlobalKey();
+  final _tourExportKey = GlobalKey();
 
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
@@ -54,6 +70,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     'keuangan': 'Keuangan',
     'material': 'Material',
     'progres': 'Progres',
+    'invoice': 'Invoice & Kwitansi',
+    'aset': 'Alat Berat & Aset',
+    'bulanan': 'Laporan Lengkap Bulanan',
   };
 
   static const _typeIcons = {
@@ -61,6 +80,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
     'keuangan': Icons.account_balance_wallet_rounded,
     'material': Icons.inventory_2_rounded,
     'progres': Icons.trending_up_rounded,
+    'invoice': Icons.receipt_long_rounded,
+    'aset': Icons.construction_rounded,
+    'bulanan': Icons.summarize_rounded,
   };
 
   static const Map<String, Map<String, String>> _fallbackFilterOptions = {
@@ -71,22 +93,17 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
       'selesai': 'Selesai',
       'dibatalkan': 'Dibatalkan',
     },
-    'keuangan': {
-      'income': 'Pemasukan',
-      'expense': 'Pengeluaran',
-    },
+    'keuangan': {'income': 'Pemasukan', 'expense': 'Pengeluaran'},
     'material': {
       'pending': 'Menunggu ACC',
       'approved': 'Disetujui',
       'delivered': 'Diterima / Terkirim',
       'rejected': 'Ditolak',
     },
-    'progres': {
-      'completed': 'Selesai (100%)',
-      'ongoing': 'Sedang Berjalan',
-    },
+    'progres': {'completed': 'Selesai (100%)', 'ongoing': 'Sedang Berjalan'},
   };
 
+  @override
   @override
   void initState() {
     super.initState();
@@ -96,6 +113,42 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
       exportReportUseCase: ExportReportUseCase(repo),
       repository: repo,
     )..add(const ReportsMetadataLoadRequested());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_tourChecked) {
+        _tourChecked = true;
+        unawaited(_startSpotlightTour(force: false));
+      }
+    });
+  }
+
+  Future<void> _startSpotlightTour({required bool force}) async {
+    final userId = AppServices.isInitialized
+        ? AppServices.instance.currentUser?.id.toString()
+        : null;
+    await SpotlightTutorialOverlay.show(
+      context,
+      storageKey: 'reports_export_page',
+      userId: userId,
+      force: force,
+      steps: [
+        SpotlightStep(
+          targetKey: _tourSummaryKey,
+          icon: Icons.summarize_outlined,
+          title: 'Ringkasan Laporan',
+          description:
+              'Lihat jenis laporan yang sedang dipilih, jumlah data yang siap dicetak, dan format file aktif.',
+          borderRadius: 18,
+        ),
+        SpotlightStep(
+          targetKey: _tourExportKey,
+          icon: Icons.file_download_outlined,
+          title: 'Unduh Laporan PDF / Excel',
+          description:
+              'Pilih jenis laporan, proyek, dan periode waktu, lalu tekan tombol Unduh Laporan untuk membuat file siap pakai.',
+          borderRadius: 16,
+        ),
+      ],
+    );
   }
 
   @override
@@ -142,6 +195,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
           includeSummary: _includeSummary,
           includeNotes: _includeNotes,
           includeDetails: _includeDetails,
+          reportSections: _selectedType == 'bulanan'
+              ? _reportSections.toList()
+              : const [],
         ),
       );
     }
@@ -222,12 +278,24 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
       _includeSummary = true;
       _includeNotes = true;
       _includeDetails = true;
+      _reportSections
+        ..clear()
+        ..addAll(const [
+          'keuangan',
+          'material',
+          'invoice',
+          'aset',
+          'proyek',
+          'progres',
+        ]);
       _searchCtrl.clear();
     });
     _loadPreview();
   }
 
-  Future<void> _openProjectPickerSheet(List<ReportProjectEntity> projects) async {
+  Future<void> _openProjectPickerSheet(
+    List<ReportProjectEntity> projects,
+  ) async {
     final searchCtrl = TextEditingController();
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -378,6 +446,9 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         includeSummary: _includeSummary,
         includeNotes: _includeNotes,
         includeDetails: _includeDetails,
+        reportSections: _selectedType == 'bulanan'
+            ? _reportSections.toList()
+            : const [],
       ),
     );
   }
@@ -393,7 +464,8 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         await PdfPreviewPage.openBytes(
           context,
           bytes: result.bytes!,
-          title: 'Laporan ${_typeLabels[result.reportType] ?? result.reportType}',
+          title:
+              'Laporan ${_typeLabels[result.reportType] ?? result.reportType}',
           savedLocationHint: savedLocation,
         );
         return;
@@ -570,29 +642,57 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         final selectedProjectLabel = _selectedProject == 'all'
             ? 'Semua Proyek'
             : projects
-                  .where((p) => p.id == _selectedProject)
-                  .map(
-                    (p) => p.projectCode != null && p.projectCode!.isNotEmpty
-                        ? '${p.projectCode} — ${p.name}'
-                        : p.name,
-                  )
-                  .firstOrNull ??
-              'Semua Proyek';
+                      .where((p) => p.id == _selectedProject)
+                      .map(
+                        (p) =>
+                            p.projectCode != null && p.projectCode!.isNotEmpty
+                            ? '${p.projectCode} — ${p.name}'
+                            : p.name,
+                      )
+                      .firstOrNull ??
+                  'Semua Proyek';
 
         return Scaffold(
           backgroundColor: AppColors.background,
           body: Column(
             children: [
               ProgressModernHeader(
-                eyebrow: 'LAPORAN & EKSPOR',
-                title: 'Pusat Laporan & Ekspor',
-                subtitle: 'Filter dinamis, pratinjau data & unduh PDF/Excel',
+                eyebrow: '',
+                title: 'Laporan Proyek',
                 backButtonKey: const Key('reports_back_button'),
                 onBack: () => Navigator.of(context).pop(),
-                trailing: IconButton(
-                  onPressed: _loadMeta,
-                  icon: const Icon(Icons.refresh_rounded, color: AppColors.ink),
-                  tooltip: 'Muat Ulang',
+                solidCard: true,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SpringPressButton(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _startSpotlightTour(force: true),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                        ),
+                        child: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _loadMeta,
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: AppColors.ink,
+                        size: 20,
+                      ),
+                      tooltip: 'Muat Ulang',
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -629,12 +729,138 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
                         ),
                       )
                     : ListView(
+                        physics: const ClampingScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                         children: [
-                          _buildMonitorStrip(
-                            types.length,
-                            state.preview?.totalCount ?? 0,
-                            recentExports.length,
+                          StaggeredEntrance(
+                            index: 0,
+                            child: _buildMonitorStrip(
+                              types.length,
+                              state.preview?.totalCount ?? 0,
+                              recentExports.length,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          // Panduan singkat collapsible untuk user non-IT
+                          SpringPressButton(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(
+                              () => _guideExpanded = !_guideExpanded,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.lightbulb_outline_rounded,
+                                    size: 16,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Panduan singkat pemakaian',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  AnimatedRotation(
+                                    turns: _guideExpanded ? 0.5 : 0.0,
+                                    duration: const Duration(milliseconds: 180),
+                                    curve: AppMotion.easeOut,
+                                    child: const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 18,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: AppMotion.easeOut,
+                            alignment: Alignment.topCenter,
+                            child: _guideExpanded
+                                ? Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(top: 6),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primarySoft,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: const Color(0xFFBFDBFE),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          '1. Pilih jenis laporan & proyek.\n2. Atur periode waktu bila perlu.\n3. Pilih PDF (siap cetak) atau Excel (bisa diedit), lalu tekan Unduh Laporan.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.45,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        SpringPressButton(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          onTap: () =>
+                                              _startSpotlightTour(force: true),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 11,
+                                              vertical: 6,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primary,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.play_arrow_rounded,
+                                                  size: 15,
+                                                  color: Colors.white,
+                                                ),
+                                                SizedBox(width: 4),
+                                                Text(
+                                                  'Mulai Tur Panduan',
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
                           ),
                           const SizedBox(height: 12),
                           if (state.isOffline) ...[
@@ -702,56 +928,150 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
   }
 
   Widget _buildMonitorStrip(int typesCount, int totalRows, int historyCount) {
-    Widget cell(String label, String value, Color color) {
-      return Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(11),
+    final activeTypeLabel = _typeLabels[_selectedType] ?? _selectedType;
+    return Container(
+      key: _tourSummaryKey,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF000080), Color(0xFF1E3A8A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26000080),
+            blurRadius: 14,
+            offset: Offset(0, 5),
           ),
-          child: Column(
+        ],
+      ),
+      child: Column(
+        key: const Key('reports_monitor_strip'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: color,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Jenis Laporan Aktif',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDCE7FF),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      activeTypeLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 1),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.muted,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _selectedFormat.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-      );
-    }
-
-    return Container(
-      key: const Key('reports_monitor_strip'),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          cell('Jenis Laporan', '$typesCount', const Color(0xFF1D4ED8)),
-          const SizedBox(width: 8),
-          cell('Total Data', '$totalRows', const Color(0xFF047857)),
-          const SizedBox(width: 8),
-          cell('Riwayat Ekspor', '$historyCount', const Color(0xFFD97706)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Total Data',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFFDCE7FF),
+                        ),
+                      ),
+                      Text(
+                        '$totalRows baris',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF86EFAC),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Riwayat Unduh',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFFDCE7FF),
+                        ),
+                      ),
+                      Text(
+                        '$historyCount file ($typesCount jenis)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -793,10 +1113,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
         border: Border.all(color: AppColors.border),
       ),
       child: Row(
-        children: [
-          tabBtn(0, 'Buat & Pratinjau'),
-          tabBtn(1, 'Riwayat Ekspor'),
-        ],
+        children: [tabBtn(0, 'Buat & Pratinjau'), tabBtn(1, 'Riwayat Ekspor')],
       ),
     );
   }
@@ -883,6 +1200,69 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
               }).toList(),
             ),
           ),
+          if (_selectedType == 'bulanan') ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Bagian Laporan Bulanan',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Pilih data yang ingin dimasukkan ke laporan terpadu.',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 0,
+                    children:
+                        const [
+                              ('keuangan', 'Keuangan'),
+                              ('material', 'Material'),
+                              ('invoice', 'Invoice & Kwitansi'),
+                              ('aset', 'Alat & Aset'),
+                              ('proyek', 'Proyek'),
+                              ('progres', 'Progres'),
+                            ]
+                            .map(
+                              (entry) => FilterChip(
+                                label: Text(
+                                  entry.$2,
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                                selected: _reportSections.contains(entry.$1),
+                                onSelected: (selected) {
+                                  setState(() {
+                                    if (selected) {
+                                      _reportSections.add(entry.$1);
+                                    } else if (_reportSections.length > 1) {
+                                      _reportSections.remove(entry.$1);
+                                    }
+                                  });
+                                  _loadPreview();
+                                },
+                              ),
+                            )
+                            .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1075,36 +1455,26 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
           ),
           if (statusOptions.isNotEmpty) ...[
             const SizedBox(height: 12),
-            const Text(
-              'Filter Status',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 5),
-            DropdownButtonFormField<String>(
+            ModernSelectField<String>(
               key: Key('report_status_dropdown_$_selectedType'),
-              initialValue: statusOptions.containsKey(_selectedStatus)
+              label: 'Filter Status',
+              hint: 'Semua',
+              icon: Icons.filter_list_rounded,
+              value: statusOptions.containsKey(_selectedStatus)
                   ? _selectedStatus
                   : '',
-              isExpanded: true,
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: const Color(0xFFF8FAFC),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: AppColors.border),
+              options: [
+                const ModernSelectOption<String>(
+                  value: '',
+                  label: 'Semua',
+                  subtitle: 'Tampilkan seluruh status',
+                  icon: Icons.apps_rounded,
                 ),
-              ),
-              items: [
-                const DropdownMenuItem<String>(value: '', child: Text('Semua')),
                 ...statusOptions.entries.map(
-                  (e) => DropdownMenuItem<String>(
+                  (e) => ModernSelectOption<String>(
                     value: e.key,
-                    child: Text(e.value),
+                    label: e.value,
+                    icon: Icons.label_outline_rounded,
                   ),
                 ),
               ],
@@ -1118,17 +1488,22 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
           TextField(
             controller: _searchCtrl,
             onChanged: (_) => _loadPreview(debounced: true),
-            decoration: InputDecoration(
-              hintText: 'Cari kata kunci (nama, catatan, petugas)...',
-              prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              isDense: true,
-              filled: true,
-              fillColor: const Color(0xFFF8FAFC),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-            ),
+            decoration:
+                appCleanInputDecoration(
+                  'Cari nama, catatan, atau petugas...',
+                  icon: Icons.search_rounded,
+                ).copyWith(
+                  suffixIcon: _searchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 17),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() {});
+                            _loadPreview();
+                          },
+                        )
+                      : null,
+                ),
           ),
           const SizedBox(height: 12),
           const Text(
@@ -1262,6 +1637,7 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
           if (canExport) ...[
             const SizedBox(height: 14),
             SizedBox(
+              key: _tourExportKey,
               width: double.infinity,
               child: ElevatedButton.icon(
                 key: const Key('reports_export_submit_button'),
@@ -1269,12 +1645,12 @@ class _ReportsExportPageState extends State<ReportsExportPage> {
                     ? null
                     : _export,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1D4ED8),
+                  backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 13.5),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
                 icon: const Icon(Icons.download_rounded, size: 18),
