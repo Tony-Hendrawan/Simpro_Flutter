@@ -1796,38 +1796,41 @@ class _UploadDocumentSheetState extends State<_UploadDocumentSheet> {
     ],
   };
 
-  static const Map<String, List<(String key, String label, String hint)>>
-      _categoryFields = {
-    'legal': [
-      ('nomor_izin', 'Nomor Izin / Registrasi', 'Cth: SK-PBG/2026/001'),
-      ('instansi', 'Instansi Penerbit', 'Cth: DPMPTSP / Pemda'),
-      ('masa_berlaku', 'Masa Berlaku', 'Cth: 31 Des 2028 / Permanen'),
-    ],
-    'kontrak': [
-      ('nomor_kontrak', 'Nomor Kontrak / SPK', 'Cth: SPK/AG/2026/014'),
-      ('pihak_terkait', 'Pihak Terkait / Vendor', 'Cth: PT Mitra Konstruksi'),
-      ('nilai_kontrak', 'Nilai Kontrak (Rp)', 'Cth: 1.500.000.000'),
-    ],
-    'gambar_kerja': [
-      ('nomor_gambar', 'Nomor Lembar / Kode Gambar', 'Cth: STR-01 / MEP-04'),
-      ('revisi', 'Versi Revisi', 'Cth: Rev. 02 (Final)'),
-      ('skala', 'Skala / Format', 'Cth: 1:100 (A1)'),
-    ],
-    'rab': [
-      ('versi_rab', 'Versi / Tahap RAB', 'Cth: RAB Addendum 1'),
-      ('total_anggaran', 'Total Anggaran (Rp)', 'Cth: 850.000.000'),
-      ('periode_rab', 'Periode / Lingkup', 'Cth: Tahap Pondasi & Struktur'),
-    ],
-    'laporan': [
-      ('periode_laporan', 'Periode Laporan', 'Cth: Minggu ke-12 / Des 2026'),
-      ('penulis', 'Disusun Oleh', 'Cth: Site Manager / Pengawas'),
-      ('ringkasan', 'Ringkasan Singkat', 'Cth: Progres fisik mencapai 72%'),
-    ],
-    'lainnya': [
-      ('nomor_referensi', 'Nomor Referensi', 'Cth: DOC-REF-2026'),
-      ('keterangan', 'Keterangan Tambahan', 'Catatan singkat dokumen...'),
-    ],
-  };
+  static Map<String, List<(String key, String label, String hint)>>
+      get _categoryFields {
+    final year = DateTime.now().year;
+    return {
+      'legal': [
+        ('nomor_izin', 'Nomor Izin / Registrasi', 'Cth: SK-PBG/$year/001'),
+        ('instansi', 'Instansi Penerbit', 'Cth: DPMPTSP / Pemda'),
+        ('masa_berlaku', 'Masa Berlaku', 'Cth: 31 Des ${year + 2} / Permanen'),
+      ],
+      'kontrak': [
+        ('nomor_kontrak', 'Nomor Kontrak / SPK', 'Cth: SPK/AG/$year/014'),
+        ('pihak_terkait', 'Pihak Terkait / Vendor', 'Cth: PT Mitra Konstruksi'),
+        ('nilai_kontrak', 'Nilai Kontrak (Rp)', 'Cth: 1.500.000.000'),
+      ],
+      'gambar_kerja': [
+        ('nomor_gambar', 'Nomor Lembar / Kode Gambar', 'Cth: STR-01 / MEP-04'),
+        ('revisi', 'Versi Revisi', 'Cth: Rev. 02 (Final)'),
+        ('skala', 'Skala / Format', 'Cth: 1:100 (A1)'),
+      ],
+      'rab': [
+        ('versi_rab', 'Versi / Tahap RAB', 'Cth: RAB Addendum 1'),
+        ('total_anggaran', 'Total Anggaran (Rp)', 'Cth: 850.000.000'),
+        ('periode_rab', 'Periode / Lingkup', 'Cth: Tahap Pondasi & Struktur'),
+      ],
+      'laporan': [
+        ('periode_laporan', 'Periode Laporan', 'Cth: Minggu ke-12 / Des $year'),
+        ('penulis', 'Disusun Oleh', 'Cth: Site Manager / Pengawas'),
+        ('ringkasan', 'Ringkasan Singkat', 'Cth: Progres fisik mencapai 72%'),
+      ],
+      'lainnya': [
+        ('nomor_referensi', 'Nomor Referensi', 'Cth: DOC-REF-$year'),
+        ('keterangan', 'Keterangan Tambahan', 'Catatan singkat dokumen...'),
+      ],
+    };
+  }
 
   bool get _isEdit => widget.initialDoc != null;
 
