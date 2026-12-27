@@ -37,7 +37,7 @@ Secara keseluruhan, sistem memiliki **9 akun inti produksi** yang dibuat oleh `U
 
 | No | Username | Nama Tampilan | Kode Peran | Ringkasan Wewenang Utama |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `m_yulianti` | Direktur | `owner` | Akses penuh ke seluruh 55 izin sistem, pemegang eksklusif Keuangan, Invoice, Kwitansi, Validasi Material, manajemen peran jabatan, log aktivitas sistem, serta pengatur akses dokumen sensitif. |
+| 1 | `m_yulianto` | Direktur | `owner` | Akses penuh ke seluruh 55 izin sistem, pemegang eksklusif Keuangan, Invoice, Kwitansi, Validasi Material, manajemen peran jabatan, log aktivitas sistem, serta pengatur akses dokumen sensitif. |
 | 2 | `it_admin` | IT Admin | `admin_it` | Jabatan pengelola teknis sistem dengan cakupan seluruh 55 izin operasional dan pemeliharaan cadangan database bulanan melalui cPanel. |
 | 3 | `komanditer` | Komanditer | `komanditer` | Penghubung pengawasan lintas divisi: memantau beranda, aktivitas, klien, daftar dan detail proyek tanpa nominal keuangan, progres, stok gudang, pengajuan material, alat berat, dokumen, laporan, serta validasi survei lokasi. |
 | 4 | `administrasi` | Administrasi Proyek | `administrasi` | Mengelola pendataan klien, pembukaan dan pembaruan proyek konstruksi, pengunggahan serta pengarsipan dokumen proyek, dan ekspor laporan. |
