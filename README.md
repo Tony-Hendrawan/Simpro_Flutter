@@ -11,7 +11,7 @@
 
 # SIMPRO Mobile
 
-**Sistem Informasi Manajemen Proyek untuk CV Arthamas Graha**
+**Sistem Informasi Manajemen Proyek (SIMPRO) yang dirancang khusus untuk CV Arthamas Graha, sebuah perusahaan yang bergerak di bidang konstruksi bangunan dan renovasi rumah.**
 
 ## 1. Tentang Aplikasi
 
